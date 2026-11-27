@@ -25,6 +25,12 @@ do $$ begin update reservations set party_size = 6 where id='60000000-0000-0000-
 exception when sqlstate '55000' then raise notice 'IL04 PASS even the owner cannot change party_size after finalize'; end $$;
 do $$ begin update reservations set no_show_count = 0 where id='60000000-0000-0000-0000-000000000001'; raise exception 'IL05 FAIL';
 exception when sqlstate '55000' then raise notice 'IL05 PASS no_show_count frozen too'; end $$;
+do $$ begin update reservations set arrived_count = 3 where id='60000000-0000-0000-0000-000000000001'; raise exception 'IL05b FAIL';
+exception when sqlstate '55000' then raise notice 'IL05b PASS arrived_count frozen for the owner'; end $$;
+set role service_role;
+do $$ begin update public.reservations set arrived_count = 3 where id='60000000-0000-0000-0000-000000000001'; raise exception 'IL05c FAIL';
+exception when sqlstate '55000' then raise notice 'IL05c PASS arrived_count frozen for service_role'; end $$;
+reset role;
 update reservations set guest_request = 'Thank-you note sent' where id='60000000-0000-0000-0000-000000000001';
 select 'IL06 other fields still editable: ' || (guest_request = 'Thank-you note sent') || ', covers ' || party_size || '/' || arrived_count || '/' || no_show_count
   from reservations where id='60000000-0000-0000-0000-000000000001';
