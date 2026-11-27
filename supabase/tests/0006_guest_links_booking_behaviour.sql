@@ -76,10 +76,10 @@ reset role;
 
 -- ---------- guest page ----------
 set role service_role;
-select 'G20 guest page keys: ' || (select string_agg(k, ',' order by k) from jsonb_object_keys(get_guest_reservation((select v from tok where name='t2'))) k);
-select 'G21 status after arrival: ' || (get_guest_reservation((select v from tok where name='t2'))->>'status')
-  || ', ref is TV- code not token: ' || ((get_guest_reservation((select v from tok where name='t2'))->>'ref') ~ '^TV-' );
-select 'G22 no contact PII in payload: ' || (get_guest_reservation((select v from tok where name='t2'))::text !~ '504405504|Al-Rashidi');
+select 'G20 guest page keys: ' || (select string_agg(k, ',' order by k) from jsonb_object_keys(get_guest_reservation((select v from tok where name='t3'))) k);
+select 'G21 status of a confirmed booking: ' || (get_guest_reservation((select v from tok where name='t3'))->>'status')
+  || ', ref is TV- code not token: ' || ((get_guest_reservation((select v from tok where name='t3'))->>'ref') ~ '^TV-' );
+select 'G22 no contact PII in payload: ' || (get_guest_reservation((select v from tok where name='t3'))::text !~ '504405504|Al-Rashidi');
 reset role;
 
 -- ---------- revocation ----------
