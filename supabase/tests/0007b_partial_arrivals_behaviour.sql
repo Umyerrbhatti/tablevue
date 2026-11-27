@@ -126,19 +126,17 @@ select 'P33 stragglers scan after the cutoff: ' || (check_in_by_token('20000000-
 -- ---------- party size changes (B1-B5) ----------
 select 'P34 change days ahead, no approval: ' || (change_party_size('60000000-0000-0000-0000-000000000003',5,'phone','guests_added')->>'result');
 select 'P35 change after arrival: ' || (change_party_size('60000000-0000-0000-0000-000000000001',7,'desk','guests_added'))::text;
-do $$ begin perform grant_manager_approval('60000000-0000-0000-0000-000000000001'); raise exception 'P36 FAIL';
+do $$ begin perform grant_manager_approval('60000000-0000-0000-0000-000000000001',7); raise exception 'P36 FAIL';
 exception when insufficient_privilege then raise notice 'P36 PASS a host cannot create approval codes'; end $$;
 reset role;
 set role authenticated; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000a2',false);
-insert into tok values ('code', grant_manager_approval('60000000-0000-0000-0000-000000000001')->>'code');
-do $$ begin perform change_party_size('60000000-0000-0000-0000-000000000001',7,'desk','guests_added',null,(select v from tok where name='code')); raise exception 'P37 FAIL';
-exception when insufficient_privilege then raise notice 'P37 PASS manager cannot approve their own change'; end $$;
+insert into tok values ('code', grant_manager_approval('60000000-0000-0000-0000-000000000001',7)->>'code');
+select 'P37 manager redeeming their own code: ' || (change_party_size('60000000-0000-0000-0000-000000000001',7,'desk','guests_added',null,(select v from tok where name='code')))::text || ' (expect approval_invalid / self_approval)';
 reset role;
 set role authenticated; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000a3',false);
 select 'P38 host applies with the manager''s code: ' || (change_party_size('60000000-0000-0000-0000-000000000001',7,'desk','guests_added',null,(select v from tok where name='code'))->>'result')
   || ' / ' || pg_temp.st('60000000-0000-0000-0000-000000000001') || ' (expect changed / arrived 6/7 link stays revoked)';
-do $$ begin perform change_party_size('60000000-0000-0000-0000-000000000001',8,'desk','guests_added',null,(select v from tok where name='code')); raise exception 'P39 FAIL';
-exception when insufficient_privilege then raise notice 'P39 PASS approval code is single-use'; end $$;
+select 'P39 used code again: ' || (change_party_size('60000000-0000-0000-0000-000000000001',8,'desk','guests_added',null,(select v from tok where name='code'))->>'result') || ' (expect approval_invalid)';
 reset role;
 select 'P40 guest page after increase on a full party: ' || coalesce((select get_guest_reservation(v)::text from tok where name='r1'), 'null') || ' (expect null)';
 select 'P41 change log: ' || old_size || '->' || new_size || ' reasons=' || array_to_string(approval_reasons, ',')
