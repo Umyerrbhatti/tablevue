@@ -98,3 +98,39 @@ select 'S20 table move in one transaction: ' || pg_temp.jobs('60000000-0000-0000
        where j.payload->>'reservation_id'='60000000-0000-0000-0000-000000000004'
          and (j.payload->>'seq')::int = (select max((payload->>'seq')::int) from integration_jobs where payload->>'reservation_id'='60000000-0000-0000-0000-000000000004'))
   || ' (expect open_table,update_table / T9)';
+
+-- ---------- QA follow-ups P-1, P-2, P-3 ----------
+-- S21 (P-1/Z1): all tables removed from a seated party -> cancel_table (no ghost table on the POS)
+delete from reservation_tables where reservation_id='60000000-0000-0000-0000-000000000004';
+select 'S21 all tables removed: ' || pg_temp.jobs('60000000-0000-0000-0000-000000000004') || ' (expect +cancel_table)';
+-- S22: table given back -> open again
+insert into reservation_tables (reservation_id,table_id) values ('60000000-0000-0000-0000-000000000004','40000000-0000-0000-0000-000000000001');
+select 'S22 table assigned again: ' || pg_temp.jobs('60000000-0000-0000-0000-000000000004') || ' (expect +open_table)';
+-- S23 (P-1): status seated + table in the same transaction -> one open with the table, not open then update
+insert into reservations (id,restaurant_id,party_size,starts_at,status) values
+ ('60000000-0000-0000-0000-000000000005','20000000-0000-0000-0000-00000000000a',2,now()+interval '12 hours','confirmed');
+begin;
+update reservations set status='seated' where id='60000000-0000-0000-0000-000000000005';
+insert into reservation_tables (reservation_id,table_id) values ('60000000-0000-0000-0000-000000000005','40000000-0000-0000-0000-000000000002');
+commit;
+select 'S23 seat + assign in one transaction: ' || pg_temp.jobs('60000000-0000-0000-0000-000000000005') || ' (expect open_table)';
+
+-- S24-S26 (P-2): integration paused mid-service, then re-activated
+update pos_integrations set status='paused' where id='70000000-0000-0000-0000-000000000001';
+update reservations set status='cancelled' where id='60000000-0000-0000-0000-000000000005';   -- open table cancelled while paused
+insert into reservations (id,restaurant_id,party_size,starts_at,status) values
+ ('60000000-0000-0000-0000-000000000006','20000000-0000-0000-0000-00000000000a',3,now()+interval '16 hours','seated');
+insert into reservation_tables (reservation_id,table_id) values ('60000000-0000-0000-0000-000000000006','40000000-0000-0000-0000-000000000001');
+select 'S24 while paused: ' || pg_temp.jobs('60000000-0000-0000-0000-000000000006') || ' (expect none)';
+update pos_integrations set status='active' where id='70000000-0000-0000-0000-000000000001';
+select 'S25 re-activated: party seated while paused is opened: ' || pg_temp.jobs('60000000-0000-0000-0000-000000000006') || ' (expect open_table)';
+select 'S26 re-activated: table cancelled while paused is closed: ' || pg_temp.jobs('60000000-0000-0000-0000-000000000005') || ' (expect open_table,cancel_table)';
+select 'S27 re-activation does not duplicate unchanged parties: ' || pg_temp.jobs('60000000-0000-0000-0000-000000000004') || ' (expect unchanged from S22)';
+
+-- S28 (P-3): purging old jobs never reuses a sequence or drops an event
+delete from integration_jobs where payload->>'reservation_id'='60000000-0000-0000-0000-000000000006';
+update reservations set party_size = 4 where id='60000000-0000-0000-0000-000000000006';
+select 'S28 after purge, covers change still sent: ' || kind || ' seq ' || (payload->>'seq') || ' covers ' || (payload->>'covers') || ' (expect pos.update_table seq 2 covers 4)'
+  from integration_jobs where payload->>'reservation_id'='60000000-0000-0000-0000-000000000006';
+do $$ begin truncate public.pos_sync_state; raise exception 'S29 FAIL';
+exception when insufficient_privilege then raise notice 'S29 PASS sync state cannot be truncated'; end $$;
