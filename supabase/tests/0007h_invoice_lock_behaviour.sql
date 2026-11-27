@@ -31,6 +31,8 @@ set role service_role;
 do $$ begin update public.reservations set arrived_count = 3 where id='60000000-0000-0000-0000-000000000001'; raise exception 'IL05c FAIL';
 exception when sqlstate '55000' then raise notice 'IL05c PASS arrived_count frozen for service_role'; end $$;
 reset role;
+do $$ begin update reservations set status = 'seated' where id='60000000-0000-0000-0000-000000000001'; raise exception 'IL07 FAIL';
+exception when sqlstate '55000' then raise notice 'IL07 PASS a finalized booking cannot be reopened (0007i)'; end $$;
 update reservations set guest_request = 'Thank-you note sent' where id='60000000-0000-0000-0000-000000000001';
 select 'IL06 other fields still editable: ' || (guest_request = 'Thank-you note sent') || ', covers ' || party_size || '/' || arrived_count || '/' || no_show_count
   from reservations where id='60000000-0000-0000-0000-000000000001';
