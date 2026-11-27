@@ -25,7 +25,7 @@ create function pg_temp.req(p_name text, p_phone text, p_party int, p_key text, 
                             p_consent boolean default false, p_slot text default 'slot', p_client text default null)
 returns jsonb language sql as $$
   select create_booking_request('kilo-jeddah', (select v from k where name = p_slot)::timestamptz, p_party, p_name,
-                                p_phone, null, p_note, p_consent, p_key, p_client) $$;
+                                p_phone, null, p_note, p_consent, p_key, coalesce(p_client, 'client-' || p_key)) $$;
 grant execute on function pg_temp.req(text,text,int,text,text,boolean,text,text) to service_role;
 
 -- ---------- R-02: an anonymous request never touches an existing profile ----------

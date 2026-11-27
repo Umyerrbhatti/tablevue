@@ -13,3 +13,13 @@ Run (isolated PostgreSQL 15 or 16 only, never a shared or live database):
 Test data is fictional. Do not run against production.
 
 Status reports live in `docs/reports/`. Nothing in this repo has been applied to staging or production yet.
+
+## Deploy checklist (staging/production)
+1. Apply the migrations in filename order, with one named owner. Never apply them from a laptop to production.
+2. Enable `pg_cron` before 0007c so the three daily purges are scheduled. Otherwise schedule these daily:
+   - `app.purge_rate_limits()`
+   - `app.purge_booking_requests()` (PDPL: contact details of unconfirmed web requests after 30 days)
+   - `app.purge_health_notes()` (PDPL: companion allergy notes 30 days after the visit)
+3. Create the Vault secret `tv_rate_limit_pepper` (32+ random bytes). Without it, a locked in-database pepper is used.
+4. The Edge Function must pass `p_client_key` (the client IP) to `create_booking_request`, and the host app must retry on SQLSTATE `40001`.
+5. Run `supabase/run_all.sh` against the target only if it is a throwaway copy. On staging, run the catalogue checks (P09–P12, H27) instead.

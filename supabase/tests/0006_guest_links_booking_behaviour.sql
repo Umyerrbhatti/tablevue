@@ -113,18 +113,18 @@ select 'G30 Kilo in 2 days: slots=' || jsonb_array_length(get_booking_page('kilo
   || ' last=' || (get_booking_page('kilo-jeddah', current_date + 2)->'slots'->-1->>'time')
   || ' contact phone/email=' || coalesce(get_booking_page('kilo-jeddah', current_date + 2)->'restaurant'->>'phone','-') || '/' || coalesce(get_booking_page('kilo-jeddah', current_date + 2)->'restaurant'->>'email','hidden');
 insert into tok values ('slot', get_booking_page('kilo-jeddah', current_date + 2)->'slots'->4->>'starts_at');
-select 'G31 request: ' || create_booking_request('kilo-jeddah',(select v from tok where name='slot')::timestamptz,4,'Maya Chen','+966 56 156 7715',null,'Window please',false,'idem-key-0001')::text;
-select 'G32 same idempotency key, no duplicate: ' || (create_booking_request('kilo-jeddah',(select v from tok where name='slot')::timestamptz,4,'Maya Chen','+966561567715',null,'Window please',false,'idem-key-0001')->>'request_ref')
+select 'G31 request: ' || create_booking_request('kilo-jeddah',(select v from tok where name='slot')::timestamptz,4,'Maya Chen','+966 56 156 7715',null,'Window please',false,'idem-key-0001','client-idem-key-0001')::text;
+select 'G32 same idempotency key, no duplicate: ' || (create_booking_request('kilo-jeddah',(select v from tok where name='slot')::timestamptz,4,'Maya Chen','+966561567715',null,'Window please',false,'idem-key-0001','client-idem-key-0001')->>'request_ref')
   || ' rows=' || (select count(*) from reservations where source='website');
-do $$ begin perform create_booking_request('kilo-jeddah',(select v from tok where name='slot')::timestamptz,2,'X','+966561111111',null,'Severe nut allergy',false,'idem-key-0002'); raise exception 'G33 FAIL';
+do $$ begin perform create_booking_request('kilo-jeddah',(select v from tok where name='slot')::timestamptz,2,'X','+966561111111',null,'Severe nut allergy',false,'idem-key-0002','client-idem-key-0002'); raise exception 'G33 FAIL';
 exception when invalid_parameter_value then raise notice 'G33 PASS allergy text without consent: %', sqlerrm; end $$;
-select 'G34 with consent: ' || (create_booking_request('kilo-jeddah',(select v from tok where name='slot')::timestamptz,2,'Sara','+966562222222',null,'Severe nut allergy',true,'idem-key-0003')->>'status');
+select 'G34 with consent: ' || (create_booking_request('kilo-jeddah',(select v from tok where name='slot')::timestamptz,2,'Sara','+966562222222',null,'Severe nut allergy',true,'idem-key-0003','client-idem-key-0003')->>'status');
 select 'G34b consent recorded on the request, not on any profile: ' || count(*) || ' (expect 0 profile consents; 0007a keeps it on booking_requests until a host confirms)' from consents where purpose='health_data_allergy';
-do $$ begin perform create_booking_request('kilo-jeddah',(select v from tok where name='slot')::timestamptz,12,'Big','+966563333333',null,null,false,'idem-key-0004'); raise exception 'G35 FAIL';
+do $$ begin perform create_booking_request('kilo-jeddah',(select v from tok where name='slot')::timestamptz,12,'Big','+966563333333',null,null,false,'idem-key-0004','client-idem-key-0004'); raise exception 'G35 FAIL';
 exception when invalid_parameter_value then raise notice 'G35 PASS party above max rejected: %', sqlerrm; end $$;
-do $$ begin perform create_booking_request('kilo-jeddah',(select v from tok where name='slot')::timestamptz + interval '7 minutes',2,'Odd','+966564444444',null,null,false,'idem-key-0005'); raise exception 'G36 FAIL';
+do $$ begin perform create_booking_request('kilo-jeddah',(select v from tok where name='slot')::timestamptz + interval '7 minutes',2,'Odd','+966564444444',null,null,false,'idem-key-0005','client-idem-key-0005'); raise exception 'G36 FAIL';
 exception when invalid_parameter_value then raise notice 'G36 PASS off-grid time rejected: %', sqlerrm; end $$;
-do $$ begin perform create_booking_request('cielo',now()+interval '3 days',2,'Closed','+966565555555',null,null,false,'idem-key-0006'); raise exception 'G37 FAIL';
+do $$ begin perform create_booking_request('cielo',now()+interval '3 days',2,'Closed','+966565555555',null,null,false,'idem-key-0006','client-idem-key-0006'); raise exception 'G37 FAIL';
 exception when invalid_parameter_value then raise notice 'G37 PASS closed restaurant rejected: %', sqlerrm; end $$;
 select 'G38 pacing: covers in slot=' || (select sum(party_size) from reservations where source='website') || ', slot offered for 6 more (cap 10, expect false): '
   || exists (select 1 from jsonb_array_elements(get_booking_page('kilo-jeddah', current_date + 2, 6)->'slots') s where s->>'starts_at' = (select v from tok where name='slot'));
