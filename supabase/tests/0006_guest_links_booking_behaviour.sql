@@ -119,7 +119,7 @@ select 'G32 same idempotency key, no duplicate: ' || (create_booking_request('ki
 do $$ begin perform create_booking_request('kilo-jeddah',(select v from tok where name='slot')::timestamptz,2,'X','+966561111111',null,'Severe nut allergy',false,'idem-key-0002'); raise exception 'G33 FAIL';
 exception when invalid_parameter_value then raise notice 'G33 PASS allergy text without consent: %', sqlerrm; end $$;
 select 'G34 with consent: ' || (create_booking_request('kilo-jeddah',(select v from tok where name='slot')::timestamptz,2,'Sara','+966562222222',null,'Severe nut allergy',true,'idem-key-0003')->>'status');
-select 'G34b consent recorded for the health data: ' || count(*) || ' (expect 1)' from consents where purpose='health_data_allergy';
+select 'G34b consent recorded on the request, not on any profile: ' || count(*) || ' (expect 0 profile consents; 0007a keeps it on booking_requests until a host confirms)' from consents where purpose='health_data_allergy';
 do $$ begin perform create_booking_request('kilo-jeddah',(select v from tok where name='slot')::timestamptz,12,'Big','+966563333333',null,null,false,'idem-key-0004'); raise exception 'G35 FAIL';
 exception when invalid_parameter_value then raise notice 'G35 PASS party above max rejected: %', sqlerrm; end $$;
 do $$ begin perform create_booking_request('kilo-jeddah',(select v from tok where name='slot')::timestamptz + interval '7 minutes',2,'Odd','+966564444444',null,null,false,'idem-key-0005'); raise exception 'G36 FAIL';
