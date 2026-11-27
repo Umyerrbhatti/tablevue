@@ -18,7 +18,7 @@ insert into consents (guest_id,purpose,granted,source) values ('50000000-0000-00
 insert into reviews (reservation_id,rating,comment,source) values ('60000000-0000-0000-0000-000000000001',2,'Leilani: sauce had nuts','host');
 update reviews set comment='Leilani: sauce had nuts!!' ;
 insert into table_session_events (restaurant_id,reservation_id,event) values ('20000000-0000-0000-0000-00000000000a','60000000-0000-0000-0000-000000000001','seated');
-select 'E01 audit rows mentioning guest text before erasure: ' || count(*) from audit_log where changes::text ~* 'leilani|nut|epipen';
+select 'E01 audit rows mentioning guest name or health text before erasure (0007e: health text is never copied, so only the name row remains): ' || count(*) from audit_log where changes::text ~* 'leilani|nut|epipen';
 -- append-only still holds for direct writes
 do $$ begin update table_session_events set event='paid'; raise exception 'E02 FAIL';
 exception when insufficient_privilege then raise notice 'E02 PASS direct UPDATE on session events still blocked'; end $$;
