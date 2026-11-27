@@ -61,7 +61,10 @@ begin
   update public.reservation_guest_tokens set last_used_at = now(), use_count = use_count + 1
    where token_hash = t.token_hash;
 
-  if app.business_date(r.restaurant_id, r.starts_at) <> app.business_date(r.restaurant_id, now()) then
+  -- Date check applies only to a first scan; a party already in (link revoked on arrival)
+  -- re-scanned after the business-day cutoff still gets its status, not wrong_day (QA Y1).
+  if t.revoked_at is null
+     and app.business_date(r.restaurant_id, r.starts_at) <> app.business_date(r.restaurant_id, now()) then
     return jsonb_build_object('result', 'wrong_day',
       'booking_date', app.business_date(r.restaurant_id, r.starts_at));
   end if;
