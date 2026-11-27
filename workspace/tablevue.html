@@ -1,0 +1,1247 @@
+<title>TableVue</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@300;400;500;600&display=swap">
+
+<style>
+:root {
+  --bg:#0A0A0A; --surf:#141414; --card:#1C1C1C; --bdr:#2A2A2A;
+  --gold:#C9973F; --gold-lt:#E8B55A; --gold-dk:#9A6E28;
+  --txt:#F0EBE0; --muted:#7A7570; --dim:#2E2B28;
+  --ok:#3DB87A; --warn:#E8773F; --bad:#E05252;
+  --r-sm:8px; --r-md:14px; --r-lg:20px; --r-xl:28px;
+  color-scheme:dark;
+}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;background:#050505}
+body{
+  display:flex;align-items:center;justify-content:center;
+  font-family:'Inter',system-ui,sans-serif;
+  padding-left:max(16px,env(safe-area-inset-left,0px));
+  padding-right:max(16px,env(safe-area-inset-right,0px));
+  padding-block:20px;
+}
+#app{
+  width:min(390px,100%);
+  height:min(844px,calc(100dvh - 40px));
+  background:var(--bg);
+  border-radius:40px;overflow:hidden;position:relative;
+  box-shadow:0 0 0 1px #2a2a2a,0 40px 90px rgba(0,0,0,.8),inset 0 1px 0 rgba(255,255,255,.07);
+}
+@media(max-width:430px){
+  body{padding:0;min-height:100dvh}
+  #app{border-radius:0;height:100dvh;width:100%;box-shadow:none}
+}
+
+/* Status bar */
+.sbar{
+  position:absolute;top:0;left:0;right:0;height:44px;
+  display:flex;align-items:center;justify-content:space-between;
+  padding:0 24px;z-index:200;pointer-events:none;
+  background:linear-gradient(to bottom,rgba(10,10,10,.85),transparent);
+}
+.sbar-time{font-size:14px;font-weight:600;color:var(--txt)}
+.sbar-icons{display:flex;gap:5px;align-items:center;font-size:12px;color:var(--txt)}
+
+/* Screens */
+.screen{
+  position:absolute;inset:0;background:var(--bg);
+  overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;
+  transition:transform .36s cubic-bezier(.4,0,.2,1),opacity .36s;
+  transform:translateX(100%);opacity:0;pointer-events:none;
+}
+.screen.active{transform:translateX(0);opacity:1;pointer-events:auto}
+.screen.exit{transform:translateX(-28%);opacity:0}
+
+/* Back button */
+.back-btn{
+  position:absolute;top:48px;left:16px;z-index:100;
+  width:36px;height:36px;border-radius:50%;
+  background:rgba(0,0,0,.55);backdrop-filter:blur(10px);
+  border:1px solid rgba(255,255,255,.12);
+  display:flex;align-items:center;justify-content:center;cursor:pointer;
+}
+.back-btn svg{width:18px;height:18px;stroke:var(--txt);fill:none;stroke-linecap:round;stroke-linejoin:round}
+
+/* ═══ HOME ═══ */
+#s-home{padding-bottom:80px}
+.home-top{padding:62px 20px 10px}
+.app-logo{font-family:'Space Grotesk',sans-serif;font-size:11px;font-weight:700;letter-spacing:.18em;text-transform:uppercase;color:var(--gold);margin-bottom:18px}
+.home-greet{font-family:'Space Grotesk',sans-serif;font-size:25px;font-weight:700;color:var(--txt);line-height:1.25;margin-bottom:18px}
+.home-greet em{color:var(--gold);font-style:normal}
+.search{
+  display:flex;align-items:center;gap:10px;
+  background:var(--surf);border:1px solid var(--bdr);border-radius:var(--r-lg);
+  padding:12px 15px;margin-bottom:6px;
+}
+.search svg{width:17px;height:17px;stroke:var(--muted);fill:none;flex-shrink:0}
+.search input{flex:1;background:none;border:none;outline:none;color:var(--txt);font-size:14px;font-family:inherit}
+.search input::placeholder{color:var(--muted)}
+.filters{display:flex;gap:7px;padding:12px 20px;overflow-x:auto;scrollbar-width:none}
+.filters::-webkit-scrollbar{display:none}
+.ftag{
+  padding:6px 13px;border-radius:20px;white-space:nowrap;
+  font-size:12px;font-weight:500;cursor:pointer;
+  border:1px solid var(--bdr);color:var(--muted);background:var(--surf);
+  transition:all .18s;flex-shrink:0;
+}
+.ftag.on{background:var(--gold);color:#000;border-color:var(--gold)}
+.sec-label{font-size:11px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);padding:0 20px;margin-bottom:12px}
+.rlist{padding:0 16px;display:flex;flex-direction:column;gap:14px}
+
+/* Restaurant card */
+.rcard{
+  background:var(--card);border-radius:var(--r-lg);
+  overflow:hidden;cursor:pointer;border:1px solid var(--bdr);
+  transition:transform .18s,border-color .18s;
+}
+.rcard:active{transform:scale(.985)}
+.rcard:hover{border-color:rgba(201,151,63,.35)}
+.rcard-img{
+  width:100%;height:170px;display:flex;align-items:center;justify-content:center;
+  font-size:50px;position:relative;
+}
+.rcard-badge{
+  position:absolute;top:10px;right:10px;padding:3px 9px;border-radius:20px;
+  background:rgba(0,0,0,.7);backdrop-filter:blur(8px);
+  font-size:11px;font-weight:600;color:var(--gold);
+  border:1px solid rgba(201,151,63,.3);
+}
+.rcard-body{padding:12px 14px 14px}
+.rcard-name{font-family:'Space Grotesk',sans-serif;font-size:16px;font-weight:600;color:var(--txt);margin-bottom:5px}
+.rcard-meta{display:flex;align-items:center;gap:8px;margin-bottom:9px;flex-wrap:wrap}
+.rcard-stars{display:flex;align-items:center;gap:3px;font-size:13px;font-weight:600;color:var(--gold)}
+.rcard-tag{font-size:11px;color:var(--muted)}
+.rcard-sep{width:3px;height:3px;border-radius:50%;background:var(--dim)}
+.rcard-foot{display:flex;align-items:center;justify-content:space-between}
+.avail{display:flex;align-items:center;gap:5px;font-size:12px;color:var(--ok)}
+.avail-dot{width:6px;height:6px;border-radius:50%;background:var(--ok)}
+.rcard-price{font-size:12px;color:var(--muted)}
+
+/* Bottom nav */
+.bnav{
+  position:absolute;bottom:0;left:0;right:0;height:70px;
+  background:var(--surf);border-top:1px solid var(--bdr);
+  display:flex;align-items:center;justify-content:space-around;padding:0 8px 6px;
+}
+.bni{display:flex;flex-direction:column;align-items:center;gap:2px;cursor:pointer;flex:1;padding:8px 0}
+.bni-ic{font-size:21px}
+.bni-lb{font-size:9px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.bni.on .bni-lb{color:var(--gold)}
+
+/* ═══ RESTAURANT DETAIL ═══ */
+#s-detail{padding-bottom:0}
+.det-hero{width:100%;height:290px;position:relative;overflow:hidden;flex-shrink:0}
+.det-hero-bg{width:100%;height:100%;display:flex;align-items:center;justify-content:center;font-size:80px}
+.det-hero-grad{position:absolute;inset:0;background:linear-gradient(to top,var(--bg) 0%,rgba(10,10,10,.4) 60%,transparent 100%)}
+.det-hero-acts{position:absolute;top:50px;right:14px;display:flex;gap:7px}
+.hact{
+  width:36px;height:36px;border-radius:50%;
+  background:rgba(0,0,0,.55);backdrop-filter:blur(10px);
+  border:1px solid rgba(255,255,255,.12);
+  display:flex;align-items:center;justify-content:center;cursor:pointer;
+}
+.hact svg{width:16px;height:16px;stroke:var(--txt);fill:none;stroke-linecap:round;stroke-linejoin:round}
+
+.det-body{padding:0 20px;margin-top:-12px;overflow-y:auto;flex:1}
+.det-name{font-family:'Space Grotesk',sans-serif;font-size:23px;font-weight:700;color:var(--txt);margin-bottom:6px;line-height:1.2}
+.det-meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+.det-stars{display:flex;align-items:center;gap:3px;font-size:14px;font-weight:600;color:var(--gold)}
+.det-chip{padding:3px 9px;border-radius:20px;background:var(--surf);border:1px solid var(--bdr);font-size:11px;color:var(--muted)}
+.dtabs{display:flex;gap:0;border-bottom:1px solid var(--bdr);margin:0 -20px 18px;padding:0 20px}
+.dtab{padding:9px 14px;font-size:13px;font-weight:500;color:var(--muted);cursor:pointer;position:relative;transition:color .18s;white-space:nowrap}
+.dtab.on{color:var(--gold)}
+.dtab.on::after{content:'';position:absolute;bottom:-1px;left:0;right:0;height:2px;background:var(--gold);border-radius:2px 2px 0 0}
+.tc{display:none}
+.tc.on{display:block}
+
+.igrid{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-bottom:18px}
+.icell{background:var(--surf);border:1px solid var(--bdr);border-radius:var(--r-md);padding:11px 13px}
+.icell-lb{font-size:10px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted);margin-bottom:3px}
+.icell-v{font-size:13px;font-weight:500;color:var(--txt)}
+
+.btn-360{
+  width:100%;padding:13px;border-radius:var(--r-lg);
+  background:linear-gradient(135deg,rgba(201,151,63,.12),rgba(201,151,63,.06));
+  border:1px solid rgba(201,151,63,.35);
+  display:flex;align-items:center;justify-content:center;gap:9px;
+  cursor:pointer;margin-bottom:10px;transition:border-color .18s;
+}
+.btn-360:hover{border-color:var(--gold)}
+.btn-360-txt{font-size:14px;font-weight:600;color:var(--gold)}
+.desc{font-size:13px;line-height:1.65;color:var(--muted);margin-bottom:16px}
+.am-list{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:20px}
+.am{display:flex;align-items:center;gap:5px;padding:4px 10px;border-radius:20px;background:var(--surf);border:1px solid var(--bdr);font-size:11px;color:var(--muted)}
+.am span:first-child{font-size:13px}
+
+.det-cta{
+  position:sticky;bottom:0;left:0;right:0;
+  padding:14px 20px 28px;
+  background:linear-gradient(to top,var(--bg) 65%,transparent);
+  display:flex;gap:9px;
+}
+.btn-p{
+  flex:1;padding:14px;border-radius:var(--r-lg);
+  background:var(--gold);color:#000;
+  font-size:15px;font-weight:700;font-family:'Space Grotesk',sans-serif;
+  border:none;cursor:pointer;transition:background .18s,transform .1s;
+}
+.btn-p:active{transform:scale(.98)}
+.btn-p:hover{background:var(--gold-lt)}
+.btn-p.outline{
+  background:transparent;color:var(--txt);border:1px solid var(--bdr);
+  font-weight:600;
+}
+.btn-p.outline:hover{border-color:var(--gold);background:transparent}
+
+/* ═══ 360° ═══ */
+#s-360{overflow:hidden}
+.pano-wrap{position:absolute;inset:0;background:#0a0608;overflow:hidden;cursor:grab;user-select:none}
+.pano-wrap:active{cursor:grabbing}
+#pano-canvas{position:absolute;top:0;left:0;image-rendering:pixelated}
+.pano-top{
+  position:absolute;top:0;left:0;right:0;
+  padding:50px 20px 20px;
+  background:linear-gradient(to bottom,rgba(0,0,0,.8) 0%,transparent 100%);
+  display:flex;align-items:center;justify-content:space-between;z-index:10;pointer-events:none;
+}
+.pano-top-title{font-family:'Space Grotesk',sans-serif;font-size:16px;font-weight:600;color:#fff}
+.pano-top-pill{padding:4px 10px;border-radius:20px;background:rgba(0,0,0,.55);backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.15);font-size:11px;color:rgba(255,255,255,.8)}
+.pano-hint{
+  position:absolute;bottom:36px;left:50%;transform:translateX(-50%);
+  display:flex;align-items:center;gap:7px;
+  padding:8px 15px;border-radius:20px;
+  background:rgba(0,0,0,.65);backdrop-filter:blur(10px);
+  border:1px solid rgba(255,255,255,.18);
+  font-size:12px;color:rgba(255,255,255,.85);white-space:nowrap;z-index:10;pointer-events:none;
+  animation:pfade 3.5s ease 1.5s forwards;
+}
+@keyframes pfade{to{opacity:0;transform:translateX(-50%) translateY(6px)}}
+.pano-back{position:absolute;top:50px;left:16px;z-index:20;pointer-events:auto}
+.pano-book{
+  position:absolute;bottom:36px;right:20px;z-index:10;
+  padding:11px 20px;border-radius:var(--r-lg);
+  background:var(--gold);color:#000;
+  font-family:'Space Grotesk',sans-serif;font-size:14px;font-weight:700;
+  border:none;cursor:pointer;pointer-events:auto;
+  transition:background .18s;
+}
+.pano-book:hover{background:var(--gold-lt)}
+
+/* ═══ FLOOR PLAN ═══ */
+#s-floor{padding-bottom:0}
+.fp-hd{padding:62px 20px 16px}
+.fp-ttl{font-family:'Space Grotesk',sans-serif;font-size:21px;font-weight:700;color:var(--txt);margin-bottom:4px}
+.fp-sub{font-size:13px;color:var(--muted);margin-bottom:16px}
+.fp-leg{display:flex;gap:14px;flex-wrap:wrap;margin-bottom:16px}
+.fleg{display:flex;align-items:center;gap:5px;font-size:11px;color:var(--muted)}
+.fleg-dot{width:9px;height:9px;border-radius:3px}
+.fp-cnt{padding:0 16px 20px}
+.fp-sel{
+  background:var(--surf);border:1px solid var(--bdr);border-radius:var(--r-lg);
+  overflow:auto;padding:14px;margin-bottom:14px;
+}
+.fp-sel svg{display:block}
+.tip-box{
+  background:var(--card);border:1px solid var(--gold);border-radius:var(--r-md);
+  padding:12px 15px;margin-bottom:14px;display:none;
+}
+.tip-box.on{display:block}
+.tip-nm{font-family:'Space Grotesk',sans-serif;font-size:14px;font-weight:600;color:var(--txt);margin-bottom:3px}
+.tip-mt{font-size:12px;color:var(--muted)}
+.fp-cta{padding:0 16px 100px}
+
+/* ═══ BOOKING ═══ */
+#s-book{padding-bottom:30px}
+.bk-hd{padding:62px 20px 10px}
+.bk-ttl{font-family:'Space Grotesk',sans-serif;font-size:22px;font-weight:700;color:var(--txt);margin-bottom:4px}
+.bk-sub{font-size:13px;color:var(--muted);margin-bottom:20px}
+.bk-sec{padding:0 20px;margin-bottom:20px}
+.bk-lb{font-size:11px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted);margin-bottom:9px}
+.date-row{display:flex;gap:7px;overflow-x:auto;scrollbar-width:none;padding-bottom:3px}
+.date-row::-webkit-scrollbar{display:none}
+.dpill{
+  flex-shrink:0;display:flex;flex-direction:column;align-items:center;
+  padding:9px 13px;border-radius:var(--r-md);min-width:52px;
+  background:var(--surf);border:1px solid var(--bdr);cursor:pointer;transition:all .15s;
+}
+.dpill.on{background:var(--gold);border-color:var(--gold)}
+.dpill-d{font-size:10px;color:var(--muted);margin-bottom:3px;text-transform:uppercase}
+.dpill.on .dpill-d{color:rgba(0,0,0,.65)}
+.dpill-n{font-size:17px;font-weight:700;color:var(--txt)}
+.dpill.on .dpill-n{color:#000}
+.tgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
+.tslot{
+  padding:10px 6px;border-radius:var(--r-md);text-align:center;
+  background:var(--surf);border:1px solid var(--bdr);
+  font-size:13px;font-weight:500;color:var(--txt);cursor:pointer;transition:all .15s;
+}
+.tslot.na{opacity:.3;cursor:not-allowed}
+.tslot.on{background:var(--gold);border-color:var(--gold);color:#000;font-weight:700}
+.tslot:not(.na):not(.on):hover{border-color:var(--gold)}
+.gctr{
+  display:flex;align-items:center;justify-content:space-between;
+  background:var(--surf);border:1px solid var(--bdr);border-radius:var(--r-md);padding:11px 15px;
+}
+.gc-btn{
+  width:36px;height:36px;border-radius:50%;
+  background:var(--card);border:1px solid var(--bdr);
+  display:flex;align-items:center;justify-content:center;
+  cursor:pointer;font-size:20px;color:var(--txt);line-height:1;
+  transition:background .15s;
+}
+.gc-btn:hover{background:var(--dim)}
+.gc-num{font-family:'Space Grotesk',sans-serif;font-size:24px;font-weight:700;color:var(--txt);min-width:60px;text-align:center}
+.gc-lbl{font-size:11px;color:var(--muted);text-align:center}
+.sreq{
+  width:100%;padding:11px 13px;background:var(--surf);border:1px solid var(--bdr);
+  border-radius:var(--r-md);color:var(--txt);font-size:13px;font-family:inherit;
+  resize:none;outline:none;transition:border-color .15s;
+}
+.sreq:focus{border-color:var(--gold)}
+.sreq::placeholder{color:var(--muted)}
+.bk-sum{
+  margin:0 20px 20px;background:var(--surf);border:1px solid var(--bdr);
+  border-radius:var(--r-lg);padding:15px;
+}
+.bk-sum-row{display:flex;justify-content:space-between;padding:6px 0}
+.bk-sum-row:not(:last-child){border-bottom:1px solid var(--bdr)}
+.bk-k{font-size:12px;color:var(--muted)}
+.bk-v{font-size:12px;font-weight:500;color:var(--txt)}
+.bk-cta{padding:0 20px 32px;display:flex;gap:9px}
+
+/* ═══ CONFIRM ═══ */
+#s-conf .scr-inner{
+  min-height:100%;display:flex;flex-direction:column;align-items:center;
+  justify-content:center;padding:40px 24px;text-align:center;
+}
+.conf-ic{
+  width:80px;height:80px;border-radius:50%;
+  background:rgba(61,184,122,.14);border:2px solid rgba(61,184,122,.4);
+  display:flex;align-items:center;justify-content:center;font-size:36px;
+  margin-bottom:22px;animation:cpop .5s cubic-bezier(.34,1.56,.64,1) both;
+}
+@keyframes cpop{from{transform:scale(0);opacity:0}to{transform:scale(1);opacity:1}}
+.conf-ttl{font-family:'Space Grotesk',sans-serif;font-size:25px;font-weight:700;color:var(--txt);margin-bottom:7px}
+.conf-sub{font-size:13px;color:var(--muted);margin-bottom:28px;line-height:1.6}
+.conf-card{
+  width:100%;background:var(--card);border:1px solid var(--bdr);
+  border-radius:var(--r-xl);padding:18px;margin-bottom:20px;text-align:left;
+}
+.conf-card-nm{font-family:'Space Grotesk',sans-serif;font-size:16px;font-weight:600;color:var(--txt);margin-bottom:12px}
+.crow{display:flex;align-items:center;gap:10px;padding:7px 0}
+.crow:not(:last-child){border-bottom:1px solid var(--bdr)}
+.cric{font-size:17px;width:28px}
+.cinfo{display:flex;flex-direction:column;gap:1px}
+.clb{font-size:10px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
+.cvl{font-size:13px;font-weight:500;color:var(--txt)}
+.conf-ref{font-size:11px;color:var(--muted);letter-spacing:.1em;text-transform:uppercase;margin-bottom:28px}
+.conf-ref strong{color:var(--gold)}
+.btn-s{
+  width:100%;padding:14px;border-radius:var(--r-lg);
+  background:transparent;color:var(--txt);font-size:14px;font-weight:600;
+  font-family:'Space Grotesk',sans-serif;border:1px solid var(--bdr);cursor:pointer;
+  margin-bottom:9px;transition:border-color .15s;
+}
+.btn-s:hover{border-color:var(--gold)}
+
+/* Colour helpers */
+.bg1{background:linear-gradient(135deg,#1a1208,#2d1f10,#3a2918)}
+.bg2{background:linear-gradient(135deg,#0d1520,#142035,#1a2a45)}
+.bg3{background:linear-gradient(135deg,#150d20,#251540,#1e1230)}
+.bg4{background:linear-gradient(135deg,#0d1a0d,#142514,#1a3018)}
+
+/* Scroll fix inside phone */
+.det-scroll{overflow-y:auto;height:calc(100% - 290px);padding-bottom:0}
+
+@media(prefers-reduced-motion:reduce){
+  .screen,.conf-ic{transition:none;animation:none}
+}
+</style>
+
+<!-- ═══════════ APP ═══════════ -->
+<div id="app">
+  <!-- Status bar -->
+  <div class="sbar">
+    <span class="sbar-time" id="clock">9:41</span>
+    <span class="sbar-icons">●●● 5G ⬛</span>
+  </div>
+
+  <!-- ══ HOME ══ -->
+  <div id="s-home" class="screen active">
+    <div class="home-top">
+      <div class="app-logo">TableVue · Reservations</div>
+      <div class="home-greet">Find your table,<br><em>reserve it instantly.</em></div>
+      <div class="search">
+        <svg viewBox="0 0 24 24" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <input type="text" placeholder="Search restaurants…" readonly>
+      </div>
+    </div>
+    <div class="filters">
+      <div class="ftag on">All</div>
+      <div class="ftag">Fine Dining</div>
+      <div class="ftag">Arabic</div>
+      <div class="ftag">Japanese</div>
+      <div class="ftag">Rooftop</div>
+      <div class="ftag">Italian</div>
+      <div class="ftag">Seafood</div>
+    </div>
+    <div class="sec-label">Featured Tonight</div>
+    <div class="rlist">
+      <div class="rcard" onclick="openRestaurant(0)">
+        <div class="rcard-img bg1">🍽️<div class="rcard-badge">360° Available</div></div>
+        <div class="rcard-body">
+          <div class="rcard-name">Kilo Jeddah</div>
+          <div class="rcard-meta">
+            <span class="rcard-stars">★ 4.8</span>
+            <span class="rcard-sep"></span>
+            <span class="rcard-tag">Modern Saudi</span>
+            <span class="rcard-sep"></span>
+            <span class="rcard-tag">1.2 km</span>
+          </div>
+          <div class="rcard-foot">
+            <div class="avail"><div class="avail-dot"></div>14 tables available</div>
+            <div class="rcard-price">SAR ●●●</div>
+          </div>
+        </div>
+      </div>
+      <div class="rcard" onclick="openRestaurant(1)">
+        <div class="rcard-img bg2">🍣<div class="rcard-badge">360° Available</div></div>
+        <div class="rcard-body">
+          <div class="rcard-name">Nobu Jeddah</div>
+          <div class="rcard-meta">
+            <span class="rcard-stars">★ 4.7</span>
+            <span class="rcard-sep"></span>
+            <span class="rcard-tag">Japanese Fusion</span>
+            <span class="rcard-sep"></span>
+            <span class="rcard-tag">3.4 km</span>
+          </div>
+          <div class="rcard-foot">
+            <div class="avail"><div class="avail-dot"></div>8 tables available</div>
+            <div class="rcard-price">SAR ●●●●</div>
+          </div>
+        </div>
+      </div>
+      <div class="rcard" onclick="openRestaurant(2)">
+        <div class="rcard-img bg3">🌃<div class="rcard-badge">360° Available</div></div>
+        <div class="rcard-body">
+          <div class="rcard-name">Cielo Sky Lounge</div>
+          <div class="rcard-meta">
+            <span class="rcard-stars">★ 4.6</span>
+            <span class="rcard-sep"></span>
+            <span class="rcard-tag">International · Rooftop</span>
+            <span class="rcard-sep"></span>
+            <span class="rcard-tag">0.8 km</span>
+          </div>
+          <div class="rcard-foot">
+            <div class="avail"><div class="avail-dot"></div>21 tables available</div>
+            <div class="rcard-price">SAR ●●●</div>
+          </div>
+        </div>
+      </div>
+      <div class="rcard" onclick="openRestaurant(3)">
+        <div class="rcard-img bg4">🥘<div class="rcard-badge">360° Available</div></div>
+        <div class="rcard-body">
+          <div class="rcard-name">Bab Al-Hara</div>
+          <div class="rcard-meta">
+            <span class="rcard-stars">★ 4.9</span>
+            <span class="rcard-sep"></span>
+            <span class="rcard-tag">Traditional Arabic</span>
+            <span class="rcard-sep"></span>
+            <span class="rcard-tag">2.1 km</span>
+          </div>
+          <div class="rcard-foot">
+            <div class="avail"><div class="avail-dot"></div>6 tables available</div>
+            <div class="rcard-price">SAR ●●</div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="bnav">
+      <div class="bni on"><div class="bni-ic">🏠</div><div class="bni-lb">Home</div></div>
+      <div class="bni"><div class="bni-ic">🔍</div><div class="bni-lb">Explore</div></div>
+      <div class="bni"><div class="bni-ic">📅</div><div class="bni-lb">My Bookings</div></div>
+      <div class="bni"><div class="bni-ic">👤</div><div class="bni-lb">Profile</div></div>
+    </div>
+  </div>
+
+  <!-- ══ RESTAURANT DETAIL ══ -->
+  <div id="s-detail" class="screen">
+    <div id="det-hero" class="det-hero bg1">
+      <div id="det-hero-bg" class="det-hero-bg">🍽️</div>
+      <div class="det-hero-grad"></div>
+    </div>
+    <div class="det-hero-acts">
+      <div class="hact"><svg viewBox="0 0 24 24" stroke-width="2"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg></div>
+      <div class="hact"><svg viewBox="0 0 24 24" stroke-width="2"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg></div>
+    </div>
+    <div class="back-btn" onclick="goBack('s-detail','s-home')">
+      <svg viewBox="0 0 24 24" stroke-width="2.5"><polyline points="15 18 9 12 15 6"/></svg>
+    </div>
+
+    <div class="det-scroll">
+      <div class="det-body">
+        <div id="det-name" class="det-name">Kilo Jeddah</div>
+        <div class="det-meta">
+          <span class="det-stars" id="det-stars">★ 4.8 · 1,247 reviews</span>
+          <span class="det-chip" id="det-cuisine">Modern Saudi</span>
+          <span class="det-chip" id="det-price">SAR ●●●</span>
+        </div>
+        <div class="dtabs">
+          <div class="dtab on" onclick="switchTab('overview')">Overview</div>
+          <div class="dtab" onclick="switchTab('360')">360° View</div>
+          <div class="dtab" onclick="switchTab('menu')">Menu</div>
+        </div>
+        <div id="tc-overview" class="tc on">
+          <div class="igrid">
+            <div class="icell"><div class="icell-lb">Hours</div><div class="icell-v">12pm – 1am</div></div>
+            <div class="icell"><div class="icell-lb">Capacity</div><div class="icell-v" id="det-cap">120 guests</div></div>
+            <div class="icell"><div class="icell-lb">Dress Code</div><div class="icell-v">Smart Casual</div></div>
+            <div class="icell"><div class="icell-lb">Location</div><div class="icell-v" id="det-loc">Red Sea Mall, JED</div></div>
+          </div>
+          <button class="btn-360" onclick="go360()">
+            <span>🔭</span>
+            <span class="btn-360-txt">View 360° Restaurant Tour</span>
+          </button>
+          <p class="desc" id="det-desc">Experience the finest Saudi-Mediterranean cuisine in an atmosphere that celebrates Jeddah's vibrant heritage. Award-winning cuisine, elegant interiors, and unmatched hospitality await you.</p>
+          <div class="am-list">
+            <div class="am"><span>🅿️</span><span>Valet</span></div>
+            <div class="am"><span>🍷</span><span>Full Bar</span></div>
+            <div class="am"><span>♿</span><span>Accessible</span></div>
+            <div class="am"><span>🌿</span><span>Veg Menu</span></div>
+            <div class="am"><span>📶</span><span>Free WiFi</span></div>
+            <div class="am"><span>🎵</span><span>Live Music</span></div>
+          </div>
+        </div>
+        <div id="tc-360" class="tc">
+          <p class="desc">Drag the 360° viewer to explore the dining room, private sections, bar area and outdoor terrace before making your reservation.</p>
+          <button class="btn-360" onclick="go360()" style="background:linear-gradient(135deg,rgba(201,151,63,.18),rgba(201,151,63,.08));margin-bottom:0">
+            <span>🔭</span>
+            <span class="btn-360-txt">Launch 360° Immersive Tour</span>
+          </button>
+        </div>
+        <div id="tc-menu" class="tc">
+          <p class="desc" style="margin-bottom:12px">Seasonal menu curated by Executive Chef Khalid Al-Rashidi. Highlights include Kabsa-spiced Wagyu, Truffle Hummus, and the signature Red Sea Catch.</p>
+          <div class="igrid">
+            <div class="icell"><div class="icell-lb">Starters</div><div class="icell-v">From SAR 65</div></div>
+            <div class="icell"><div class="icell-lb">Mains</div><div class="icell-v">From SAR 145</div></div>
+            <div class="icell"><div class="icell-lb">Desserts</div><div class="icell-v">From SAR 55</div></div>
+            <div class="icell"><div class="icell-lb">Set Menu</div><div class="icell-v">SAR 320/pp</div></div>
+          </div>
+        </div>
+        <div style="height:90px"></div>
+      </div>
+    </div>
+    <div class="det-cta">
+      <button class="btn-p outline" onclick="goFloor()">View Floor Plan</button>
+      <button class="btn-p" onclick="goBooking()">Reserve a Table</button>
+    </div>
+  </div>
+
+  <!-- ══ 360° ══ -->
+  <div id="s-360" class="screen">
+    <div class="pano-wrap" id="pano-wrap">
+      <canvas id="pano-canvas"></canvas>
+      <div class="pano-top">
+        <div class="pano-top-title" id="pano-rest-name">Kilo Jeddah · Dining Room</div>
+        <div class="pano-top-pill">360°</div>
+      </div>
+      <div class="pano-hint">👆 Drag to look around</div>
+      <div class="back-btn pano-back" onclick="goBack('s-360','s-detail')">
+        <svg viewBox="0 0 24 24" stroke-width="2.5" style="width:18px;height:18px;stroke:#fff;fill:none;stroke-linecap:round;stroke-linejoin:round"><polyline points="15 18 9 12 15 6"/></svg>
+      </div>
+      <button class="pano-book" onclick="goBooking()">Book This Table →</button>
+    </div>
+  </div>
+
+  <!-- ══ FLOOR PLAN ══ -->
+  <div id="s-floor" class="screen">
+    <div class="back-btn" onclick="goBack('s-floor','s-detail')">
+      <svg viewBox="0 0 24 24" stroke-width="2.5"><polyline points="15 18 9 12 15 6"/></svg>
+    </div>
+    <div class="fp-hd">
+      <div class="fp-ttl">Floor Plan</div>
+      <div class="fp-sub" id="fp-rest-name">Kilo Jeddah · Select your table</div>
+      <div class="fp-leg">
+        <div class="fleg"><div class="fleg-dot" style="background:#3DB87A"></div>Available</div>
+        <div class="fleg"><div class="fleg-dot" style="background:#E05252"></div>Occupied</div>
+        <div class="fleg"><div class="fleg-dot" style="background:#E8773F"></div>Reserved</div>
+        <div class="fleg"><div class="fleg-dot" style="background:#C9973F"></div>Selected</div>
+      </div>
+    </div>
+    <div class="fp-cnt">
+      <div class="fp-sel">
+        <svg id="floor-svg" viewBox="0 0 340 260" width="100%" style="border-radius:8px"></svg>
+      </div>
+      <div class="tip-box" id="tip-box">
+        <div class="tip-nm" id="tip-nm">Table 5</div>
+        <div class="tip-mt" id="tip-mt">Seats 4 · Window view · Available</div>
+      </div>
+      <div class="fp-cta">
+        <button class="btn-p" id="fp-confirm-btn" style="width:100%" disabled onclick="goBooking()">Select a table first</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══ BOOKING ══ -->
+  <div id="s-book" class="screen">
+    <div class="back-btn" onclick="goBack('s-book','s-detail')">
+      <svg viewBox="0 0 24 24" stroke-width="2.5"><polyline points="15 18 9 12 15 6"/></svg>
+    </div>
+    <div class="bk-hd">
+      <div class="bk-ttl">Reserve a Table</div>
+      <div class="bk-sub" id="bk-rest-name">Kilo Jeddah</div>
+    </div>
+
+    <div class="bk-sec">
+      <div class="bk-lb">Select Date</div>
+      <div class="date-row" id="date-row"></div>
+    </div>
+
+    <div class="bk-sec">
+      <div class="bk-lb">Select Time</div>
+      <div class="tgrid" id="time-grid">
+        <div class="tslot" onclick="selTime(this)">12:00 PM</div>
+        <div class="tslot" onclick="selTime(this)">12:30 PM</div>
+        <div class="tslot na">1:00 PM</div>
+        <div class="tslot" onclick="selTime(this)">1:30 PM</div>
+        <div class="tslot na">2:00 PM</div>
+        <div class="tslot" onclick="selTime(this)">7:00 PM</div>
+        <div class="tslot" onclick="selTime(this)">7:30 PM</div>
+        <div class="tslot" onclick="selTime(this)">8:00 PM</div>
+        <div class="tslot na">8:30 PM</div>
+        <div class="tslot" onclick="selTime(this)">9:00 PM</div>
+        <div class="tslot" onclick="selTime(this)">9:30 PM</div>
+        <div class="tslot" onclick="selTime(this)">10:00 PM</div>
+      </div>
+    </div>
+
+    <div class="bk-sec">
+      <div class="bk-lb">Number of Guests</div>
+      <div class="gctr">
+        <div class="gc-btn" onclick="adjGuests(-1)">−</div>
+        <div>
+          <div class="gc-num" id="guest-num">2</div>
+          <div class="gc-lbl">guests</div>
+        </div>
+        <div class="gc-btn" onclick="adjGuests(1)">+</div>
+      </div>
+    </div>
+
+    <div class="bk-sec">
+      <div class="bk-lb">Special Requests</div>
+      <textarea class="sreq" rows="3" placeholder="Allergies, dietary needs, occasion, seating preferences…"></textarea>
+    </div>
+
+    <div class="bk-sum">
+      <div class="bk-sum-row"><span class="bk-k">Restaurant</span><span class="bk-v" id="sum-rest">Kilo Jeddah</span></div>
+      <div class="bk-sum-row"><span class="bk-k">Date</span><span class="bk-v" id="sum-date">—</span></div>
+      <div class="bk-sum-row"><span class="bk-k">Time</span><span class="bk-v" id="sum-time">—</span></div>
+      <div class="bk-sum-row"><span class="bk-k">Guests</span><span class="bk-v" id="sum-guests">2 guests</span></div>
+      <div class="bk-sum-row"><span class="bk-k">Table</span><span class="bk-v" id="sum-table">Any available</span></div>
+    </div>
+
+    <div class="bk-cta">
+      <button class="btn-p outline" onclick="goBack('s-book','s-detail')" style="max-width:90px">Back</button>
+      <button class="btn-p" onclick="confirmBooking()">Confirm Reservation</button>
+    </div>
+  </div>
+
+  <!-- ══ CONFIRMATION ══ -->
+  <div id="s-conf" class="screen">
+    <div class="scr-inner">
+      <div class="conf-ic">✓</div>
+      <div class="conf-ttl">You're confirmed!</div>
+      <div class="conf-sub">Your reservation has been placed.<br>A confirmation has been sent to your email.</div>
+      <div class="conf-card">
+        <div class="conf-card-nm" id="conf-rest-nm">Kilo Jeddah</div>
+        <div class="crow">
+          <div class="cric">📅</div>
+          <div class="cinfo"><div class="clb">Date</div><div class="cvl" id="conf-date">—</div></div>
+        </div>
+        <div class="crow">
+          <div class="cric">🕗</div>
+          <div class="cinfo"><div class="clb">Time</div><div class="cvl" id="conf-time">—</div></div>
+        </div>
+        <div class="crow">
+          <div class="cric">👥</div>
+          <div class="cinfo"><div class="clb">Guests</div><div class="cvl" id="conf-guests">—</div></div>
+        </div>
+        <div class="crow">
+          <div class="cric">🪑</div>
+          <div class="cinfo"><div class="clb">Table</div><div class="cvl" id="conf-table">—</div></div>
+        </div>
+      </div>
+      <div class="conf-ref">Reservation ID: <strong id="conf-id">TV-000000</strong></div>
+      <button class="btn-p" style="width:100%;margin-bottom:10px" onclick="goHome()">Done</button>
+      <button class="btn-s" onclick="goHome()">View My Bookings</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ═══════════════════════════════════════
+   APP STATE
+═══════════════════════════════════════ */
+var state = {
+  restIdx: 0,
+  guests: 2,
+  selDate: null,
+  selTime: null,
+  selTable: null,
+  history: []
+};
+
+var RESTAURANTS = [
+  {
+    name:'Kilo Jeddah', stars:'4.8 · 1,247 reviews', cuisine:'Modern Saudi', price:'SAR ●●●',
+    cap:'120 guests', loc:'Red Sea Mall, Jeddah', avail:14,
+    desc:'Experience the finest Saudi-Mediterranean cuisine in an atmosphere that celebrates Jeddah\'s vibrant heritage. Award-winning dishes, elegant interiors, and unmatched hospitality await.',
+    emoji:'🍽️', bg:'bg1', panoColors:['#1a0f06','#2d1a08','#3a2010','#c47a2a','#8b4513','#f4a460'],
+    panoLabel:'Main Dining Room'
+  },
+  {
+    name:'Nobu Jeddah', stars:'4.7 · 892 reviews', cuisine:'Japanese Fusion', price:'SAR ●●●●',
+    cap:'80 guests', loc:'Four Seasons, Jeddah', avail:8,
+    desc:'Nobu Jeddah brings Nobu Matsuhisa\'s globally acclaimed Japanese-Peruvian cuisine to the Red Sea. A stunning oceanfront setting with impeccable service.',
+    emoji:'🍣', bg:'bg2', panoColors:['#060d1a','#0d1f35','#152a45','#1e3f6a','#2a4a6b','#4a7fa5'],
+    panoLabel:'Sushi Bar & Dining'
+  },
+  {
+    name:'Cielo Sky Lounge', stars:'4.6 · 634 reviews', cuisine:'International · Rooftop', price:'SAR ●●●',
+    cap:'200 guests', loc:'Corniche Tower, Jeddah', avail:21,
+    desc:'Perched 32 floors above the Corniche, Cielo offers panoramic Red Sea views, craft cocktails and international small plates in a sophisticated open-air setting.',
+    emoji:'🌃', bg:'bg3', panoColors:['#0a0515','#150a2a','#1f1040','#2a1550','#1a0a35','#4a2a7a'],
+    panoLabel:'Rooftop Terrace'
+  },
+  {
+    name:'Bab Al-Hara', stars:'4.9 · 2,103 reviews', cuisine:'Traditional Arabic', price:'SAR ●●',
+    cap:'160 guests', loc:'Al-Balad District, Jeddah', avail:6,
+    desc:'Immerse yourself in authentic Saudi hospitality inside a lovingly restored Ottoman-era building in historic Al-Balad. The ultimate traditional Hejazi dining experience.',
+    emoji:'🥘', bg:'bg4', panoColors:['#060f06','#0d1a0d','#142514','#1e350d','#2a4a1a','#3d6a2a'],
+    panoLabel:'Heritage Dining Hall'
+  }
+];
+
+/* ═══ CLOCK ═══ */
+function updateClock() {
+  var d = new Date(), h = d.getHours(), m = d.getMinutes();
+  var ap = h >= 12 ? 'PM' : 'AM'; h = h % 12 || 12;
+  document.getElementById('clock').textContent = h + ':' + (m<10?'0':'')+m;
+}
+updateClock(); setInterval(updateClock, 10000);
+
+/* ═══ NAVIGATION ═══ */
+function showScreen(id, back) {
+  var screens = document.querySelectorAll('.screen');
+  screens.forEach(function(s) {
+    if (s.id !== id) {
+      if (s.classList.contains('active')) {
+        s.classList.remove('active');
+        if (!back) s.classList.add('exit');
+        else s.classList.remove('exit');
+      }
+    }
+  });
+  setTimeout(function() {
+    document.querySelectorAll('.screen.exit').forEach(function(s){ s.classList.remove('exit'); });
+  }, 400);
+  var target = document.getElementById(id);
+  target.classList.remove('exit');
+  target.classList.add('active');
+  target.scrollTop = 0;
+}
+function goBack(from, to) {
+  var f = document.getElementById(from);
+  f.classList.remove('active');
+  var t = document.getElementById(to);
+  t.classList.remove('exit');
+  t.classList.add('active');
+}
+function goHome() {
+  showScreen('s-home');
+  state.history=[];
+  selectedTableId=null; state.selTable=null; state.selTime=null; guests=2;
+  var btn=document.getElementById('fp-confirm-btn');
+  if(btn){btn.textContent='Select a table first';btn.disabled=true;}
+}
+
+/* ═══ RESTAURANT OPEN ═══ */
+function openRestaurant(idx) {
+  selectedTableId=null; state.selTable=null; state.selTime=null; guests=2;
+  var btn=document.getElementById('fp-confirm-btn');
+  if(btn){btn.textContent='Select a table first';btn.disabled=true;}
+  state.restIdx = idx;
+  var r = RESTAURANTS[idx];
+  document.getElementById('det-hero-bg').className = 'det-hero-bg ' + r.bg;
+  document.getElementById('det-hero-bg').textContent = r.emoji;
+  document.getElementById('det-hero').className = 'det-hero ' + r.bg;
+  document.getElementById('det-name').textContent = r.name;
+  document.getElementById('det-stars').textContent = '★ ' + r.stars;
+  document.getElementById('det-cuisine').textContent = r.cuisine;
+  document.getElementById('det-price').textContent = r.price;
+  document.getElementById('det-cap').textContent = r.cap;
+  document.getElementById('det-loc').textContent = r.loc;
+  document.getElementById('det-desc').textContent = r.desc;
+  document.getElementById('sum-rest').textContent = r.name;
+  document.getElementById('bk-rest-name').textContent = r.name;
+  document.getElementById('fp-rest-name').textContent = r.name + ' · Select your table';
+  showScreen('s-detail');
+  switchTab('overview');
+}
+
+/* ═══ TABS ═══ */
+function switchTab(id) {
+  document.querySelectorAll('.dtab').forEach(function(t,i){
+    var ids=['overview','360','menu'];
+    t.classList.toggle('on', ids[i]===id);
+  });
+  document.querySelectorAll('.tc').forEach(function(c){c.classList.remove('on')});
+  document.getElementById('tc-'+id).classList.add('on');
+}
+
+/* ═══ 360° PANORAMA ═══ */
+var pano = { x:0, dragging:false, startX:0, startPX:0, speed:0, raf:null };
+
+function go360() {
+  var r = RESTAURANTS[state.restIdx];
+  document.getElementById('pano-rest-name').textContent = r.name + ' · ' + r.panoLabel;
+  showScreen('s-360');
+  drawPanorama(r);
+}
+
+function drawPanorama(r) {
+  var wrap = document.getElementById('pano-wrap');
+  var canvas = document.getElementById('pano-canvas');
+  var W = wrap.clientWidth, H = wrap.clientHeight;
+  var PW = W * 4; // panoramic width = 4× viewport
+
+  canvas.width = PW; canvas.height = H;
+  canvas.style.width = PW + 'px'; canvas.style.height = H + 'px';
+
+  var ctx = canvas.getContext('2d');
+  var cols = r.panoColors;
+
+  // ── Sky / ceiling gradient
+  var ceiling = ctx.createLinearGradient(0, 0, 0, H * 0.45);
+  ceiling.addColorStop(0, cols[0]);
+  ceiling.addColorStop(1, cols[1]);
+  ctx.fillStyle = ceiling;
+  ctx.fillRect(0, 0, PW, H * 0.45);
+
+  // ── Floor gradient
+  var floor = ctx.createLinearGradient(0, H * 0.6, 0, H);
+  floor.addColorStop(0, cols[2]);
+  floor.addColorStop(1, cols[0]);
+  ctx.fillStyle = floor;
+  ctx.fillRect(0, H * 0.55, PW, H * 0.45);
+
+  // ── Mid-wall fill
+  var wall = ctx.createLinearGradient(0, H * 0.35, 0, H * 0.65);
+  wall.addColorStop(0, cols[1]);
+  wall.addColorStop(0.4, cols[2]);
+  wall.addColorStop(1, cols[3] || cols[2]);
+  ctx.fillStyle = wall;
+  ctx.fillRect(0, H * 0.35, PW, H * 0.3);
+
+  // ── Windows / openings at intervals
+  var winCount = 10;
+  for (var w = 0; w < winCount; w++) {
+    var wx = (PW / winCount) * w + 30;
+    var ww = 60, wh = 90, wy = H * 0.2;
+    var glow = ctx.createLinearGradient(wx, wy, wx + ww, wy + wh);
+    glow.addColorStop(0, 'rgba(255,220,150,.35)');
+    glow.addColorStop(1, 'rgba(255,180,80,.08)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(wx, wy, ww, wh);
+    ctx.strokeStyle = 'rgba(255,220,150,.2)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(wx, wy, ww, wh);
+    // Cross bars
+    ctx.beginPath();
+    ctx.moveTo(wx + ww/2, wy); ctx.lineTo(wx + ww/2, wy + wh);
+    ctx.moveTo(wx, wy + wh/2); ctx.lineTo(wx + ww, wy + wh/2);
+    ctx.stroke();
+    // Soft glow below window
+    var halo = ctx.createRadialGradient(wx+ww/2, wy+wh+10, 0, wx+ww/2, wy+wh+10, 60);
+    halo.addColorStop(0, 'rgba(255,200,100,.12)');
+    halo.addColorStop(1, 'rgba(255,200,100,0)');
+    ctx.fillStyle = halo;
+    ctx.fillRect(wx-20, wy, ww+40, wh+40);
+  }
+
+  // ── Ceiling lights
+  var lightCount = 20;
+  for (var l = 0; l < lightCount; l++) {
+    var lx = (PW / lightCount) * l + 40;
+    var ly = H * 0.08;
+    // Pendant drop
+    ctx.beginPath();
+    ctx.moveTo(lx, 0); ctx.lineTo(lx, ly);
+    ctx.strokeStyle = 'rgba(255,255,255,.12)';
+    ctx.lineWidth = 1; ctx.stroke();
+    // Bulb
+    var lg = ctx.createRadialGradient(lx, ly, 0, lx, ly, 20);
+    lg.addColorStop(0, 'rgba(255,235,180,.9)');
+    lg.addColorStop(0.3, 'rgba(255,210,120,.5)');
+    lg.addColorStop(1, 'rgba(255,180,80,0)');
+    ctx.fillStyle = lg;
+    ctx.beginPath(); ctx.arc(lx, ly, 20, 0, Math.PI*2); ctx.fill();
+    ctx.fillStyle = 'rgba(255,245,220,.95)';
+    ctx.beginPath(); ctx.arc(lx, ly, 4, 0, Math.PI*2); ctx.fill();
+  }
+
+  // ── Tables with chairs (3 rows, perspective scaled)
+  var tableData = [
+    {y:0.72, scale:1.0, count:12},
+    {y:0.63, scale:0.78, count:10},
+    {y:0.57, scale:0.6,  count:8}
+  ];
+  tableData.forEach(function(row) {
+    var ty = H * row.y;
+    var ts = row.scale;
+    var spacing = PW / (row.count + 1);
+    for (var t = 0; t < row.count; t++) {
+      var tx = spacing * (t + 1);
+      // Table cloth
+      var tr = 20 * ts;
+      var tg = ctx.createRadialGradient(tx, ty, 0, tx, ty, tr);
+      tg.addColorStop(0, 'rgba(255,255,255,.18)');
+      tg.addColorStop(1, 'rgba(255,255,255,.04)');
+      ctx.fillStyle = tg;
+      ctx.beginPath(); ctx.ellipse(tx, ty, tr*1.2, tr*0.6, 0, 0, Math.PI*2); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,.12)';
+      ctx.lineWidth = 0.5 * ts;
+      ctx.beginPath(); ctx.ellipse(tx, ty, tr*1.2, tr*0.6, 0, 0, Math.PI*2); ctx.stroke();
+      // Candle
+      ctx.fillStyle = 'rgba(255,200,80,.6)';
+      ctx.beginPath(); ctx.arc(tx, ty - 2*ts, 2*ts, 0, Math.PI*2); ctx.fill();
+      // Chairs (top/bottom)
+      ctx.fillStyle = 'rgba(100,70,40,.5)';
+      ctx.fillRect(tx-8*ts, ty-tr*0.6-7*ts, 16*ts, 6*ts);
+      ctx.fillRect(tx-8*ts, ty+tr*0.6+1*ts, 16*ts, 6*ts);
+    }
+  });
+
+  // ── Floor reflection strip
+  var ref = ctx.createLinearGradient(0, H*0.56, 0, H*0.65);
+  ref.addColorStop(0, 'rgba(255,255,255,.04)');
+  ref.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = ref;
+  ctx.fillRect(0, H*0.56, PW, H*0.09);
+
+  // Start centered
+  pano.x = -(PW/2 - W/2);
+  canvas.style.transform = 'translateX(' + pano.x + 'px)';
+  initPanoDrag();
+}
+
+function initPanoDrag() {
+  var wrap = document.getElementById('pano-wrap');
+  var canvas = document.getElementById('pano-canvas');
+  var W = wrap.clientWidth, PW = canvas.width;
+  var minX = -(PW - W), maxX = 0;
+
+  function clamp(v) { return Math.max(minX, Math.min(maxX, v)); }
+  function applyX() { canvas.style.transform = 'translateX('+pano.x+'px)'; }
+
+  function onDown(e) {
+    pano.dragging = true;
+    var cx = e.touches ? e.touches[0].clientX : e.clientX;
+    pano.startX = cx; pano.startPX = pano.x; pano.speed = 0;
+    if (pano.raf) { cancelAnimationFrame(pano.raf); pano.raf = null; }
+  }
+  function onMove(e) {
+    if (!pano.dragging) return;
+    e.preventDefault();
+    var cx = e.touches ? e.touches[0].clientX : e.clientX;
+    var dx = cx - pano.startX;
+    pano.speed = dx - (pano.x - pano.startPX);
+    pano.x = clamp(pano.startPX + dx);
+    applyX();
+  }
+  function onUp() {
+    if (!pano.dragging) return;
+    pano.dragging = false;
+    // Momentum
+    function coast() {
+      pano.speed *= 0.92;
+      if (Math.abs(pano.speed) < 0.5) return;
+      pano.x = clamp(pano.x + pano.speed);
+      applyX();
+      pano.raf = requestAnimationFrame(coast);
+    }
+    coast();
+  }
+  wrap.removeEventListener('mousedown', wrap._md);
+  wrap.removeEventListener('mousemove', wrap._mm);
+  wrap.removeEventListener('mouseup', wrap._mu);
+  wrap.removeEventListener('touchstart', wrap._ts);
+  wrap.removeEventListener('touchmove', wrap._tm);
+  wrap.removeEventListener('touchend', wrap._te);
+  wrap._md = onDown; wrap._mm = onMove; wrap._mu = onUp;
+  wrap._ts = onDown; wrap._tm = onMove; wrap._te = onUp;
+  wrap.addEventListener('mousedown', onDown);
+  wrap.addEventListener('mousemove', onMove);
+  wrap.addEventListener('mouseup', onUp);
+  wrap.addEventListener('touchstart', onDown, {passive:true});
+  wrap.addEventListener('touchmove', onMove, {passive:false});
+  wrap.addEventListener('touchend', onUp);
+}
+
+/* ═══ FLOOR PLAN ═══ */
+var selectedTableId = null;
+
+var TABLES = [
+  {id:'T1',  x:28,  y:28,  r:14, seats:2,  status:'ok',  label:'T1',  view:'Bar view'},
+  {id:'T2',  x:60,  y:28,  r:14, seats:2,  status:'ok',  label:'T2',  view:'Bar view'},
+  {id:'T3',  x:95,  y:28,  r:16, seats:4,  status:'occ', label:'T3',  view:'Bar view'},
+  {id:'T4',  x:135, y:28,  r:16, seats:4,  status:'res', label:'T4',  view:'Bar view'},
+  {id:'T5',  x:175, y:28,  r:16, seats:4,  status:'ok',  label:'T5',  view:'Window view'},
+  {id:'T6',  x:215, y:28,  r:16, seats:4,  status:'ok',  label:'T6',  view:'Window view'},
+  {id:'T7',  x:255, y:28,  r:16, seats:4,  status:'occ', label:'T7',  view:'Window view'},
+  {id:'T8',  x:295, y:28,  r:16, seats:4,  status:'ok',  label:'T8',  view:'Window view'},
+  {id:'T9',  x:28,  y:85,  r:16, seats:4,  status:'ok',  label:'T9',  view:'Garden view'},
+  {id:'T10', x:68,  y:85,  r:16, seats:4,  status:'res', label:'T10', view:'Garden view'},
+  {id:'T11', x:108, y:85,  r:18, seats:6,  status:'ok',  label:'T11', view:'Centre'},
+  {id:'T12', x:155, y:85,  r:18, seats:6,  status:'occ', label:'T12', view:'Centre'},
+  {id:'T13', x:202, y:85,  r:18, seats:6,  status:'ok',  label:'T13', view:'Centre'},
+  {id:'T14', x:249, y:85,  r:18, seats:6,  status:'res', label:'T14', view:'Centre'},
+  {id:'T15', x:296, y:85,  r:16, seats:4,  status:'ok',  label:'T15', view:'Garden view'},
+  {id:'T16', x:28,  y:148, r:20, seats:8,  status:'ok',  label:'T16', view:'Private'},
+  {id:'T17', x:80,  y:148, r:20, seats:8,  status:'occ', label:'T17', view:'Private'},
+  {id:'T18', x:140, y:148, r:16, seats:4,  status:'ok',  label:'T18', view:'Centre'},
+  {id:'T19', x:185, y:148, r:16, seats:4,  status:'ok',  label:'T19', view:'Centre'},
+  {id:'T20', x:230, y:148, r:16, seats:4,  status:'res', label:'T20', view:'Centre'},
+  {id:'T21', x:275, y:148, r:16, seats:4,  status:'ok',  label:'T21', view:'Centre'},
+  {id:'T22', x:316, y:148, r:14, seats:2,  status:'ok',  label:'T22', view:'Corner'},
+  {id:'T23', x:60,  y:210, r:16, seats:4,  status:'ok',  label:'T23', view:'Terrace'},
+  {id:'T24', x:105, y:210, r:16, seats:4,  status:'ok',  label:'T24', view:'Terrace'},
+  {id:'T25', x:155, y:210, r:20, seats:8,  status:'occ', label:'T25', view:'Terrace'},
+  {id:'T26', x:210, y:210, r:16, seats:4,  status:'ok',  label:'T26', view:'Terrace'},
+  {id:'T27', x:255, y:210, r:16, seats:4,  status:'ok',  label:'T27', view:'Terrace'},
+  {id:'T28', x:300, y:210, r:16, seats:4,  status:'res', label:'T28', view:'Terrace'},
+];
+
+function statusColor(s) {
+  if (s==='ok')  return '#3DB87A';
+  if (s==='occ') return '#E05252';
+  if (s==='res') return '#E8773F';
+  if (s==='sel') return '#C9973F';
+  return '#7A7570';
+}
+
+function buildFloorPlan() {
+  var svg = document.getElementById('floor-svg');
+  var ns = 'http://www.w3.org/2000/svg';
+
+  // Clear
+  while (svg.firstChild) svg.removeChild(svg.firstChild);
+
+  // Background
+  var bg = document.createElementNS(ns, 'rect');
+  bg.setAttribute('width','340'); bg.setAttribute('height','260');
+  bg.setAttribute('fill','#111'); bg.setAttribute('rx','8');
+  svg.appendChild(bg);
+
+  // Zones
+  function zone(x,y,w,h,label,fill) {
+    var r = document.createElementNS(ns,'rect');
+    r.setAttribute('x',x); r.setAttribute('y',y);
+    r.setAttribute('width',w); r.setAttribute('height',h);
+    r.setAttribute('fill',fill); r.setAttribute('rx','4');
+    svg.appendChild(r);
+    var t = document.createElementNS(ns,'text');
+    t.setAttribute('x',x+w/2); t.setAttribute('y',y+h/2+4);
+    t.setAttribute('text-anchor','middle');
+    t.setAttribute('font-size','8'); t.setAttribute('fill','rgba(255,255,255,.3)');
+    t.setAttribute('font-family','Inter,sans-serif');
+    t.textContent = label; svg.appendChild(t);
+  }
+  zone(0,0,340,15,'','#1a1a1a');   // Top wall indicator
+  zone(0,245,340,15,'','#1a1a1a'); // Bottom
+  zone(0,0,15,260,'','#1a1a1a');   // Left wall
+  zone(325,0,15,260,'','#1a1a1a');// Right wall
+  zone(260,0,80,55,'BAR','rgba(201,151,63,.08)'); // Bar zone (top right)
+  zone(0,180,55,80,'TERRACE','rgba(61,184,122,.06)'); // Terrace
+
+  // Grid lines (subtle)
+  for (var gx = 20; gx < 340; gx += 60) {
+    var gl = document.createElementNS(ns,'line');
+    gl.setAttribute('x1',gx); gl.setAttribute('y1',0);
+    gl.setAttribute('x2',gx); gl.setAttribute('y2',260);
+    gl.setAttribute('stroke','rgba(255,255,255,.03)'); gl.setAttribute('stroke-width','1');
+    svg.appendChild(gl);
+  }
+
+  // Tables
+  TABLES.forEach(function(t) {
+    var col = t.id === selectedTableId ? '#C9973F' : statusColor(t.status);
+    var alpha = (t.status==='ok'||t.id===selectedTableId) ? '0.18' : '0.09';
+
+    var g = document.createElementNS(ns,'g');
+    g.setAttribute('cursor', t.status==='ok'||t.id===selectedTableId ? 'pointer' : 'default');
+    g.setAttribute('data-id', t.id);
+
+    // Glow
+    var glow = document.createElementNS(ns,'circle');
+    glow.setAttribute('cx',t.x); glow.setAttribute('cy',t.y); glow.setAttribute('r',t.r+4);
+    glow.setAttribute('fill', col); glow.setAttribute('opacity',alpha);
+    g.appendChild(glow);
+
+    // Table circle
+    var c = document.createElementNS(ns,'circle');
+    c.setAttribute('cx',t.x); c.setAttribute('cy',t.y); c.setAttribute('r',t.r);
+    c.setAttribute('fill','rgba(255,255,255,.06)');
+    c.setAttribute('stroke', col);
+    c.setAttribute('stroke-width', t.id===selectedTableId ? '2.5' : '1.5');
+    g.appendChild(c);
+
+    // Chairs (dots around table)
+    var chairCount = t.seats > 6 ? 8 : t.seats > 4 ? 6 : t.seats > 2 ? 4 : 2;
+    for (var ci = 0; ci < chairCount; ci++) {
+      var angle = (Math.PI * 2 / chairCount) * ci - Math.PI/2;
+      var cr = t.r + 5;
+      var cd = document.createElementNS(ns,'circle');
+      cd.setAttribute('cx', t.x + Math.cos(angle)*cr);
+      cd.setAttribute('cy', t.y + Math.sin(angle)*cr);
+      cd.setAttribute('r', 2.5);
+      cd.setAttribute('fill', col); cd.setAttribute('opacity','0.5');
+      g.appendChild(cd);
+    }
+
+    // Label
+    var lbl = document.createElementNS(ns,'text');
+    lbl.setAttribute('x',t.x); lbl.setAttribute('y',t.y+3.5);
+    lbl.setAttribute('text-anchor','middle');
+    lbl.setAttribute('font-size','7.5');
+    lbl.setAttribute('font-weight','600');
+    lbl.setAttribute('fill', col);
+    lbl.setAttribute('font-family','Inter,sans-serif');
+    lbl.textContent = t.label;
+    g.appendChild(lbl);
+
+    if (t.status==='ok' || t.id===selectedTableId) {
+      g.addEventListener('click', function(id){ return function(){ selectTable(id); }; }(t.id));
+    }
+    svg.appendChild(g);
+  });
+
+  // Legend zone labels
+  var barLabel = document.createElementNS(ns,'text');
+  barLabel.setAttribute('x','290'); barLabel.setAttribute('y','12');
+  barLabel.setAttribute('text-anchor','middle');
+  barLabel.setAttribute('font-size','7'); barLabel.setAttribute('fill','rgba(201,151,63,.5)');
+  barLabel.setAttribute('font-family','Inter,sans-serif');
+  barLabel.textContent='BAR AREA'; svg.appendChild(barLabel);
+}
+
+function selectTable(id) {
+  if (selectedTableId === id) {
+    selectedTableId = null;
+    state.selTable = null;
+    document.getElementById('tip-box').classList.remove('on');
+    var btn = document.getElementById('fp-confirm-btn');
+    btn.textContent='Select a table first';
+    btn.style.opacity='.4'; btn.style.cursor='not-allowed';
+    btn.onclick=null;
+  } else {
+    selectedTableId = id;
+    var t = TABLES.find(function(x){return x.id===id});
+    state.selTable = t;
+    document.getElementById('tip-nm').textContent = 'Table ' + id.replace('T','') + ' — Seats ' + t.seats;
+    document.getElementById('tip-mt').textContent = t.view + ' · Available tonight';
+    document.getElementById('tip-box').classList.add('on');
+    document.getElementById('sum-table').textContent = 'Table ' + id.replace('T','') + ' (' + t.seats + ' seats)';
+    var btn = document.getElementById('fp-confirm-btn');
+    btn.textContent='Continue with Table ' + id.replace('T','');
+    btn.disabled = false;
+  }
+  buildFloorPlan();
+}
+
+function goFloor() {
+  buildFloorPlan();
+  showScreen('s-floor');
+}
+
+/* ═══ BOOKING ═══ */
+function buildDates() {
+  var row = document.getElementById('date-row');
+  row.innerHTML = '';
+  var days = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+  var months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  var today = new Date();
+  for (var i = 0; i < 10; i++) {
+    var d = new Date(today); d.setDate(today.getDate()+i);
+    var pill = document.createElement('div');
+    pill.className = 'dpill' + (i===0?' on':'');
+    pill.innerHTML = '<div class="dpill-d">'+days[d.getDay()]+'</div><div class="dpill-n">'+d.getDate()+'</div>';
+    if (i===0) state.selDate = days[d.getDay()]+', '+d.getDate()+' '+months[d.getMonth()];
+    pill.dataset.label = days[d.getDay()]+', '+d.getDate()+' '+months[d.getMonth()];
+    pill.onclick = (function(el, lbl) { return function() {
+      document.querySelectorAll('.dpill').forEach(function(p){p.classList.remove('on')});
+      el.classList.add('on');
+      state.selDate = lbl;
+      document.getElementById('sum-date').textContent = lbl;
+    }; })(pill, pill.dataset.label);
+    row.appendChild(pill);
+  }
+  document.getElementById('sum-date').textContent = state.selDate || '—';
+}
+
+function selTime(el) {
+  document.querySelectorAll('.tslot').forEach(function(t){t.classList.remove('on')});
+  el.classList.add('on');
+  state.selTime = el.textContent.trim();
+  document.getElementById('sum-time').textContent = state.selTime;
+}
+
+var guests = 2;
+function adjGuests(d) {
+  guests = Math.max(1, Math.min(20, guests + d));
+  document.getElementById('guest-num').textContent = guests;
+  document.getElementById('sum-guests').textContent = guests + (guests===1?' guest':' guests');
+  document.getElementById('conf-guests').textContent = guests + (guests===1?' guest':' guests');
+}
+
+function goBooking() {
+  buildDates();
+  var r = RESTAURANTS[state.restIdx];
+  document.getElementById('sum-rest').textContent = r.name;
+  document.getElementById('bk-rest-name').textContent = r.name;
+  if (state.selTable) {
+    document.getElementById('sum-table').textContent = 'Table ' + state.selTable.id.replace('T','') + ' (' + state.selTable.seats + ' seats)';
+  }
+  showScreen('s-book');
+}
+
+function confirmBooking() {
+  if (!state.selDate) {
+    var el=document.getElementById('sum-date'); if(el){el.style.color='#E05252'; el.textContent='← Select a date';}
+    return;
+  }
+  if (!state.selTime) {
+    var el=document.getElementById('sum-time'); if(el){el.style.color='#E05252'; el.textContent='← Select a time';}
+    return;
+  }
+  var r = RESTAURANTS[state.restIdx];
+  var refId = 'TV-' + Math.random().toString(36).substr(2,6).toUpperCase();
+  document.getElementById('conf-rest-nm').textContent = r.name;
+  document.getElementById('conf-date').textContent = state.selDate;
+  document.getElementById('conf-time').textContent = state.selTime;
+  document.getElementById('conf-guests').textContent = guests + (guests===1?' guest':' guests');
+  document.getElementById('conf-table').textContent = state.selTable
+    ? 'Table ' + state.selTable.id.replace('T','') + ' — ' + state.selTable.view
+    : 'Best available';
+  document.getElementById('conf-id').textContent = refId;
+  showScreen('s-conf');
+}
+
+/* ═══ FILTER TABS ═══ */
+document.querySelectorAll('.ftag').forEach(function(t) {
+  t.onclick = function() {
+    document.querySelectorAll('.ftag').forEach(function(x){x.classList.remove('on')});
+    t.classList.add('on');
+  };
+});
+</script>

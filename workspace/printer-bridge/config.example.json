@@ -1,0 +1,10 @@
+{
+  "port": 8080,
+  "host": "0.0.0.0",
+  "staticDir": "public",
+  "allowLoopback": false,
+  "token": "",
+  "printers": [
+    { "id": "check-desk", "name": "Host stand check printer", "ip": "192.168.10.50", "port": 9100, "paper": 80, "cut": true, "drawer": false }
+  ]
+}

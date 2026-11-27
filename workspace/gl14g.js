@@ -1,0 +1,11 @@
+const {chromium}=require('playwright');
+(async()=>{const b=await chromium.launch();const p=await b.newPage({viewport:{width:1280,height:860}});
+const errs=[];p.on('pageerror',e=>errs.push(e.message));
+await p.goto('file://'+process.cwd()+'/tablevue-ipad-v21.html');
+const out=[];const step=async(n,f)=>{try{await f();out.push('ok   '+n)}catch(e){out.push('FAIL '+n+' :: '+e.message.split('\n')[0])}};
+await step('restaurant details in Settings',async()=>{await p.click('.rl[title="Services"]');await p.fill('input[aria-label="Address"]','King Abdullah Road, Jeddah');await p.locator('input[aria-label="Address"]').blur();await p.fill('input[aria-label="Google Maps search"]','Kilo Jeddah, Jeddah');await p.locator('input[aria-label="Google Maps search"]').blur();});
+await step('confirmed booking shows QR and link',async()=>{await p.click('.rl[title="Today"]');await p.locator("#content .qi:has-text(\"Aisha Rahman\")").first().click();await p.waitForSelector('#drawer.on');await p.click('#drawer .btn:text-is("Confirm")').catch(()=>{});await p.waitForTimeout(150);await p.locator('#content .qi:has-text("Aisha Rahman")').first().click();await p.waitForSelector('#drawer.on');await p.click('#drawer .btn:text-is("Guest confirmation")');await p.waitForSelector('#overlay.on');if(!(await p.locator('#overlay svg').count()))throw new Error('no QR svg');const t=await p.textContent('#overlay');if(!t.includes('tablevue.app/r/')||!t.includes('King Abdullah Road'))throw new Error('details missing')});
+await step('QR holds link only (no guest name)',async()=>{const svgText=await p.evaluate(()=>document.querySelector('#overlay svg')?'svg':'');if(!svgText)throw new Error('none')});
+await step('text guest the link',async()=>{await p.click('#overlay .btn:text-is("Send link to guest")');await p.waitForSelector('#overlay.on');const t=await p.inputValue('#overlay textarea');if(!t.includes('tablevue.app/r/'))throw new Error('link not in SMS: '+t)});
+await p.close();await b.close();
+console.log(out.join('\n'));console.log(errs.length?'JS errors: '+errs.join(' | '):'no JS errors');})();

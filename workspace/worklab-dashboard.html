@@ -1,0 +1,367 @@
+<title>My Worklab</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="dash-form" content="dashboard">
+
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+
+<style>
+/* Layout: stat strip + 2-col agent grid */
+:root {
+  --dev:    #3B82F6;
+  --devops: #F97316;
+  --qa:     #22C55E;
+  --arch:   #A855F7;
+}
+
+.wl { max-width: 940px; margin: 0 auto; }
+
+/* Header */
+.wl-head { margin-bottom: 24px; }
+.wl-head-row {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; flex-wrap: wrap; margin-bottom: 6px;
+}
+.wl-title {
+  font-family: 'Space Grotesk', var(--font-anthropic-sans, sans-serif);
+  font-size: clamp(1.3rem, 3vw, 1.65rem);
+  font-weight: 700;
+  color: var(--color-fg);
+  letter-spacing: -0.5px;
+  line-height: 1.2;
+}
+.wl-title-dim { color: var(--color-fg-muted); font-weight: 500; }
+.wl-env-pill {
+  display: flex; align-items: center; gap: 5px;
+  padding: 4px 11px;
+  background: var(--color-panel);
+  border: 1px solid var(--color-border-line);
+  border-radius: 20px;
+  font-size: 11px; color: var(--color-fg-muted);
+  white-space: nowrap;
+}
+.wl-env-dot {
+  width: 7px; height: 7px; border-radius: 50%;
+  background: var(--color-ok, #22C55E); flex-shrink: 0;
+}
+.wl-sub { font-size: 13px; color: var(--color-fg-muted); }
+
+/* Stats strip */
+.wl-stats {
+  display: flex; flex-wrap: wrap;
+  background: var(--color-panel);
+  border: 1px solid var(--color-border-line);
+  border-radius: var(--cds-radius, 8px);
+  margin-bottom: 20px;
+  overflow: hidden;
+}
+.wl-stat {
+  flex: 1; min-width: 120px;
+  padding: 14px 20px;
+  border-right: 1px solid var(--color-border-line);
+  display: flex; flex-direction: column; gap: 3px;
+}
+.wl-stat:last-child { border-right: none; }
+.wl-stat-val {
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 1.55rem; font-weight: 700;
+  color: var(--color-fg); line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.wl-stat-lbl {
+  font-size: 10px; color: var(--color-fg-muted);
+  text-transform: uppercase; letter-spacing: 0.06em;
+}
+
+/* Grid */
+.wl-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+  gap: 16px;
+}
+
+/* Card */
+.wl-card {
+  background: var(--color-panel);
+  border: 1px solid var(--color-border-line);
+  border-radius: var(--cds-radius, 10px);
+  overflow: hidden;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.wl-card:hover {
+  border-color: var(--rc);
+  box-shadow: 0 0 0 1px var(--rc), 0 6px 28px rgba(0,0,0,.12);
+}
+.wl-card-bar { height: 3px; background: var(--rc); }
+.wl-card-body { padding: 18px 20px 20px; }
+
+.wl-card-hd {
+  display: flex; align-items: flex-start;
+  justify-content: space-between; gap: 10px;
+  margin-bottom: 14px;
+}
+.wl-card-left { display: flex; gap: 11px; align-items: flex-start; min-width: 0; }
+
+.wl-icon {
+  width: 44px; height: 44px; border-radius: 10px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 20px; flex-shrink: 0;
+  background: var(--rc-bg); border: 1px solid var(--rc-brd);
+}
+.wl-agent-name {
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 1rem; font-weight: 600;
+  color: var(--color-fg); line-height: 1.25;
+}
+.wl-agent-role { font-size: 11px; color: var(--color-fg-muted); margin-top: 3px; }
+
+/* Live status */
+.wl-status {
+  display: flex; align-items: center; gap: 5px;
+  font-size: 11px; font-weight: 600;
+  color: var(--color-ok, #22C55E);
+  flex-shrink: 0; padding-top: 2px;
+}
+.wl-dot {
+  width: 8px; height: 8px; border-radius: 50%;
+  background: var(--color-ok, #22C55E);
+  position: relative;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .wl-dot::after {
+    content: '';
+    position: absolute; inset: -3px; border-radius: 50%;
+    background: var(--color-ok, #22C55E);
+    opacity: 0;
+    animation: wl-pulse 2.6s ease-out infinite;
+  }
+  @keyframes wl-pulse {
+    0%  { transform: scale(1); opacity: 0.55; }
+    65% { transform: scale(2.4); opacity: 0; }
+    100%{ opacity: 0; }
+  }
+}
+
+/* Exp badge */
+.wl-exp {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 3px 10px; border-radius: 20px;
+  background: var(--rc-bg); border: 1px solid var(--rc-brd);
+  font-size: 11px; font-weight: 600; color: var(--rc);
+  margin-bottom: 10px;
+}
+
+/* Domain */
+.wl-domain { font-size: 11px; color: var(--color-fg-muted); margin-bottom: 10px; }
+
+/* Skills chips */
+.wl-skills { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 14px; }
+.wl-chip {
+  padding: 2px 7px; border-radius: 4px;
+  background: var(--color-bg, transparent);
+  border: 1px solid var(--color-border-line);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px; color: var(--color-fg-muted);
+}
+
+/* Session row */
+.wl-sid {
+  display: flex; align-items: center; gap: 7px;
+  padding: 7px 10px;
+  background: var(--color-bg, transparent);
+  border: 1px solid var(--color-border-line);
+  border-radius: 6px;
+}
+.wl-sid-lbl {
+  font-size: 10px; color: var(--color-fg-muted);
+  text-transform: uppercase; letter-spacing: 0.06em; flex-shrink: 0;
+}
+.wl-sid-val {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px; color: var(--rc);
+  overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; flex: 1; min-width: 0; text-align: right;
+}
+
+/* Footer */
+.wl-foot {
+  margin-top: 20px;
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 10px; flex-wrap: wrap;
+  padding: 10px 16px;
+  background: var(--color-panel);
+  border: 1px solid var(--color-border-line);
+  border-radius: var(--cds-radius, 8px);
+}
+.wl-foot-txt { font-size: 11px; color: var(--color-fg-muted); }
+.wl-model-tag {
+  padding: 3px 10px; border-radius: 20px;
+  background: rgba(168,85,247,0.12);
+  border: 1px solid rgba(168,85,247,0.28);
+  font-size: 11px; font-weight: 700; color: #A855F7;
+  font-family: 'JetBrains Mono', monospace;
+}
+
+/* Skeleton placeholder */
+.wl-skel {
+  height: 290px; border-radius: var(--cds-radius,10px);
+  background: var(--color-panel);
+  border: 1px solid var(--color-border-line);
+  overflow: hidden; position: relative;
+}
+.wl-skel::after {
+  content: '';
+  position: absolute; inset: 0;
+  background: linear-gradient(90deg, transparent 0%, rgba(255,255,255,.04) 50%, transparent 100%);
+  animation: wl-shimmer 1.5s infinite;
+}
+@keyframes wl-shimmer {
+  0%   { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wl-skel::after { animation: none; }
+  .wl-dot::after  { animation: none; }
+}
+
+@media (max-width: 480px) {
+  .wl-grid { grid-template-columns: 1fr; }
+  .wl-stats { flex-direction: column; }
+  .wl-stat { border-right: none; border-bottom: 1px solid var(--color-border-line); }
+  .wl-stat:last-child { border-bottom: none; }
+}
+</style>
+
+<div class="wl">
+  <header class="wl-head">
+    <div class="wl-head-row">
+      <h1 class="wl-title">My Worklab <span class="wl-title-dim">/ Dev Team</span></h1>
+      <div class="wl-env-pill">
+        <div class="wl-env-dot"></div>
+        My Worklab · Active
+      </div>
+    </div>
+    <p class="wl-sub">4 senior AI agents · 15 years experience each · Claude Opus model</p>
+  </header>
+
+  <div class="wl-stats" role="region" aria-label="Team overview">
+    <div class="wl-stat">
+      <span class="wl-stat-val" id="st-active" data-source="agents" data-field="status">—</span>
+      <span class="wl-stat-lbl">Agents Active</span>
+    </div>
+    <div class="wl-stat">
+      <span class="wl-stat-val" data-source="agents" data-field="experience_years">15</span>
+      <span class="wl-stat-lbl">Years Exp Each</span>
+    </div>
+    <div class="wl-stat">
+      <span class="wl-stat-val" style="font-size:1rem;padding-top:4px">claude-opus</span>
+      <span class="wl-stat-lbl">Model</span>
+    </div>
+    <div class="wl-stat">
+      <span class="wl-stat-val" style="font-size:1rem;padding-top:4px">My Worklab</span>
+      <span class="wl-stat-lbl">Environment</span>
+    </div>
+  </div>
+
+  <div class="wl-grid" id="wl-grid" data-source="agents" aria-label="Agent roster">
+    <div class="wl-skel"></div>
+    <div class="wl-skel"></div>
+    <div class="wl-skel"></div>
+    <div class="wl-skel"></div>
+  </div>
+
+  <footer class="wl-foot">
+    <span class="wl-foot-txt" id="wl-ts">Loading…</span>
+    <span class="wl-model-tag">claude-opus</span>
+  </footer>
+</div>
+
+<script>
+(function () {
+  var RC = {
+    dev:    { hex:'#3B82F6', bg:'rgba(59,130,246,.11)',  brd:'rgba(59,130,246,.28)'  },
+    devops: { hex:'#F97316', bg:'rgba(249,115,22,.11)',  brd:'rgba(249,115,22,.28)'  },
+    qa:     { hex:'#22C55E', bg:'rgba(34,197,94,.11)',   brd:'rgba(34,197,94,.28)'   },
+    arch:   { hex:'#A855F7', bg:'rgba(168,85,247,.11)',  brd:'rgba(168,85,247,.28)'  }
+  };
+
+  function esc(s) {
+    var d = document.createElement('div');
+    d.textContent = s;
+    return d.innerHTML;
+  }
+
+  function card(a) {
+    var rc = RC[a.color] || RC.dev;
+    var sid = String(a.id || '');
+    var enc = encodeURIComponent(sid);
+    var skills = (a.skills || []).map(function(s){ return '<span class="wl-chip">'+esc(s)+'</span>'; }).join('');
+    return [
+      '<article class="wl-card" id="ag-'+esc(sid.slice(-8))+'"',
+      ' style="--rc:'+rc.hex+';--rc-bg:'+rc.bg+';--rc-brd:'+rc.brd+'">',
+      '<div class="wl-card-bar"></div>',
+      '<div class="wl-card-body">',
+        '<div class="wl-card-hd">',
+          '<div class="wl-card-left">',
+            '<div class="wl-icon" aria-hidden="true">'+esc(a.icon||'🤖')+'</div>',
+            '<div style="min-width:0">',
+              '<div class="wl-agent-name" data-source="agents" data-field="name" data-where="id='+enc+'">'+esc(a.name)+'</div>',
+              '<div class="wl-agent-role" data-source="agents" data-field="role" data-where="id='+enc+'">'+esc(a.role)+' · '+esc(a.level)+'</div>',
+            '</div>',
+          '</div>',
+          '<div class="wl-status" role="status" aria-label="Active">',
+            '<div class="wl-dot"></div>',
+            '<span data-source="agents" data-field="status" data-where="id='+enc+'">Active</span>',
+          '</div>',
+        '</div>',
+        '<div class="wl-exp">',
+          '⭐ <span data-source="agents" data-field="experience_years" data-where="id='+enc+'">',
+          String(a.experience_years)+'</span> yrs &nbsp;·&nbsp; '+esc(a.level),
+        '</div>',
+        '<div class="wl-domain">'+esc(a.domain||'')+'</div>',
+        '<div class="wl-skills" aria-label="Tech stack">'+skills+'</div>',
+        '<div class="wl-sid">',
+          '<span class="wl-sid-lbl">Session</span>',
+          '<span class="wl-sid-val">'+esc(sid)+'</span>',
+        '</div>',
+      '</div>',
+      '</article>'
+    ].join('');
+  }
+
+  function reveal(grid) {
+    var cards = grid.querySelectorAll('.wl-card');
+    cards.forEach(function(c, i) {
+      c.style.opacity = '0';
+      c.style.transform = 'translateY(10px)';
+      setTimeout(function() {
+        c.style.transition = 'opacity 0.3s ease, transform 0.3s ease';
+        c.style.opacity = '1';
+        c.style.transform = 'translateY(0)';
+      }, i * 90);
+    });
+  }
+
+  dash.onData(function () {
+    var src = dash.data('agents');
+    var grid = document.getElementById('wl-grid');
+    if (!grid) return;
+
+    if (src.status === 'loading') return;
+
+    if (src.status !== 'ok' || !src.data || src.data.length === 0) {
+      grid.innerHTML = '<p style="color:var(--color-fg-muted);padding:20px;grid-column:1/-1">No agents loaded yet.</p>';
+      return;
+    }
+
+    grid.innerHTML = src.data.map(card).join('');
+    reveal(grid);
+
+    var active = src.data.filter(function(a){ return a.status === 'active'; }).length;
+    var stEl = document.getElementById('st-active');
+    if (stEl) stEl.textContent = active;
+
+    var ts = document.getElementById('wl-ts');
+    if (ts) ts.textContent = 'Last loaded ' + new Date().toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'}) + ' · Source: agents.json';
+  });
+})();
+</script>

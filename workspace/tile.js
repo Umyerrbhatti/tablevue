@@ -1,0 +1,11 @@
+const {chromium}=require('playwright');
+(async()=>{const b=await chromium.launch();const p=await b.newPage({viewport:{width:1280,height:900}});const errs=[];p.on('pageerror',e=>errs.push(e.message));
+await p.goto('file://'+process.cwd()+'/tablevue-ipad-v21.html');await p.click('.rl[title="Floor plan"]');await p.waitForSelector('.lay-pal');
+await p.click('.lay-pal button[title="Round table"]');console.log('round',await p.getAttribute('.lay-pal button[title="Round table"]','aria-pressed'));
+await p.click('.lay-pal button[title="Booth"]');await p.waitForTimeout(100);
+console.log('booth',await p.getAttribute('.lay-pal button[title="Booth"]','aria-pressed'),'round',await p.getAttribute('.lay-pal button[title="Round table"]','aria-pressed'));
+console.log('hint',await p.textContent('.avail.wn').catch(()=>'none'));
+const c=p.locator('svg[style*="background:#0e0e0e"]');const bb=await c.boundingBox();
+await p.mouse.click(bb.x+bb.width*0.85,bb.y+bb.height*0.85);await p.waitForTimeout(150);
+console.log('modal after booth click',await p.locator('#overlay.on').count(), 'modal text', (await p.textContent('#overlay').catch(()=>'')).slice(0,80));
+console.log(errs);await b.close();})();

@@ -1,0 +1,12 @@
+{
+  "name": "tablevue-print-bridge",
+  "version": "1.0.0",
+  "private": true,
+  "description": "LAN bridge that sends TableVue checks to Epson ESC/POS thermal printers over TCP 9100",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test/api-test.js && node test/e2e-ui.js"
+  },
+  "engines": { "node": ">=18" }
+}

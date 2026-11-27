@@ -1,0 +1,11 @@
+const {chromium}=require('playwright');
+(async()=>{const b=await chromium.launch();const p=await b.newPage({viewport:{width:1280,height:860}});const errs=[];p.on('pageerror',e=>errs.push(e.message));
+await p.goto('file://'+process.cwd()+'/tablevue-ipad-v17.html');const out=[];
+const step=async(n,f)=>{try{await f();out.push('ok   '+n)}catch(e){out.push('FAIL '+n+' :: '+e.message.split('\n')[0])}};
+await p.click('.rl[title="Services"]');
+await step('welcome message is queued to WhatsApp',async()=>{await p.fill('input[aria-label="Restaurant name"]','Kilo Jeddah');await p.fill('input[aria-label="Phone (guests call this)"]','+966 12 000 0000');await p.click('button:text-is("Send welcome on WhatsApp")');await p.waitForTimeout(100);if(!(await p.textContent('#content')).includes('Welcome to Kilo Jeddah'))throw new Error('no preview')});
+await step('closing online booking changes guest view text',async()=>{await p.selectOption('select[aria-label="Online booking"]','closed');await p.waitForTimeout(100);const t=await p.textContent('#content');if(!t.includes('"Online booking is closed right now."'))throw new Error('no closed preview')});
+await step('largest party limit saved and shown',async()=>{await p.selectOption('select[aria-label="Online booking"]','open');await p.fill('input[aria-label="Largest party booked online"]','6');await p.locator('input[aria-label="Largest party booked online"]').blur();await p.waitForTimeout(100);if(!(await p.textContent('#content')).includes('up to 6 guests'))throw new Error('limit not shown')});
+await step('booking link and widget snippet use the slug',async()=>{const v=await p.inputValue('textarea[aria-label="Booking link (Instagram bio, Google, WhatsApp)"]');if(!v.endsWith('/book/kilo-jeddah'))throw new Error(v);const w=await p.inputValue('textarea[aria-label="Website widget (paste into your site\'s HTML)"]');if(!w.includes('<iframe')||!w.includes('widget/kilo-jeddah'))throw new Error('snippet')});
+await p.close();await b.close();
+console.log(out.join('\n'));console.log(errs.length?'JS errors: '+errs.join(' | '):'no JS errors');})();

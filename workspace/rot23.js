@@ -1,0 +1,17 @@
+const {chromium}=require('playwright');
+(async()=>{const b=await chromium.launch();const p=await b.newPage({viewport:{width:1280,height:900}});const errs=[];p.on('pageerror',e=>errs.push(e.message));
+await p.goto('file://'+process.cwd()+'/tablevue-ipad-v23.html');const out=[];
+const step=async(n,f)=>{try{await f();out.push('ok   '+n)}catch(e){out.push('FAIL '+n+' :: '+e.message.split('\n')[0])}};
+await step('place a round table',async()=>{await p.click('.rl[title="Floor plan"]');await p.waitForSelector('.lay-pal');await p.click('.lay-pal button[title="Round table"]');const c=p.locator('svg[style*="background:#0e0e0e"]');await c.scrollIntoViewIfNeeded();const bb=await c.boundingBox();await p.mouse.click(bb.x+bb.width*0.4,bb.y+bb.height*0.5);await p.waitForSelector('#overlay.on');await p.click('#overlay .btn:text-is("Save")');await p.waitForTimeout(150);});
+await step('selected table shows rotation handle',async()=>{const n=await p.locator('circle.rot-handle').count();if(n!==1)throw new Error('handles='+n)});
+await step('+15 button rotates to 15',async()=>{await p.click('button:text-is("+15°")');const t=await p.locator('svg g[data-id="T29"]').first().getAttribute('transform');if(!t.includes('rotate(15)'))throw new Error(t)});
+await step('-15 twice wraps to 345',async()=>{await p.click('button:text-is("−15°")');await p.click('button:text-is("−15°")');const t=await p.locator('svg g[data-id="T29"]').first().getAttribute('transform');if(!t.includes('rotate(345)'))throw new Error(t)});
+await step('90 button gives 75 (mod 360)',async()=>{await p.click('button:text-is("90°")');const t=await p.locator('svg g[data-id="T29"]').first().getAttribute('transform');if(!t.includes('rotate(75)'))throw new Error(t)});
+await step('drag handle rotates to 90deg (right of centre)',async()=>{const h=p.locator('circle.rot-handle').first();const hb=await h.boundingBox();const g=p.locator('svg g[data-id="T29"]').first();const gb=await g.boundingBox();const cx=gb.x+gb.width/2,cy=gb.y+gb.height/2;
+ await p.mouse.move(hb.x+hb.width/2,hb.y+hb.height/2);await p.mouse.down();await p.mouse.move(cx+200,cy,{steps:8});await p.mouse.up();
+ const t=await p.locator('svg g[data-id="T29"]').first().getAttribute('transform');const m=t.match(/rotate\((\d+)\)/);if(!m)throw new Error(t);const a=+m[1];if(Math.abs(((a-90+540)%360)-180)>10)throw new Error('angle '+a)});
+await step('labels counter-rotate',async()=>{const tx=await p.locator('svg g[data-id="T29"] text').first().getAttribute('transform');if(!tx||!tx.startsWith('rotate('))throw new Error('no label transform '+tx)});
+await step('undo restores previous rotation',async()=>{await p.click('button:text-is("Undo")');const t=await p.locator('svg g[data-id="T29"]').first().getAttribute('transform');if(t.includes('rotate(0)'))throw new Error('undo failed '+t)});
+await p.screenshot({path:process.cwd()+'/rot23.png'});
+await p.close();await b.close();
+console.log(out.join('\n'));console.log(errs.length?'JS errors: '+errs.join(' | '):'no JS errors');})();

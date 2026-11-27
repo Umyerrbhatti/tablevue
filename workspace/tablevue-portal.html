@@ -1,0 +1,865 @@
+<title>TableVue Portal</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+
+<style>
+:root {
+  --bg:#0A0A0A; --surf:#111111; --panel:#161616; --card:#1C1C1C;
+  --bdr:#252525; --bdr2:#2E2E2E;
+  --gold:#C9973F; --gold-lt:#E8B55A; --gold-dim:rgba(201,151,63,.15);
+  --txt:#F0EBE0; --muted:#7A7570; --dim:#2A2725;
+  --ok:#3DB87A; --ok-dim:rgba(61,184,122,.12);
+  --warn:#E8773F; --warn-dim:rgba(232,119,63,.12);
+  --bad:#E05252; --bad-dim:rgba(224,82,82,.12);
+  --info:#5B9CF6; --info-dim:rgba(91,156,246,.12);
+  --nav-w:220px; color-scheme:dark;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:var(--bg);color:var(--txt);font-family:'Inter',system-ui,sans-serif;font-size:14px;overflow:hidden}
+
+/* ── LAYOUT ── */
+#root{display:flex;height:100vh}
+
+/* Sidebar nav */
+#nav{
+  width:var(--nav-w);flex-shrink:0;
+  background:var(--surf);border-right:1px solid var(--bdr);
+  display:flex;flex-direction:column;
+  padding:0;overflow:hidden;
+  transition:width .25s;
+}
+.nav-logo{
+  padding:20px 18px 16px;
+  display:flex;align-items:center;gap:10px;
+  border-bottom:1px solid var(--bdr);flex-shrink:0;
+}
+.nav-logo-mark{
+  width:32px;height:32px;border-radius:8px;
+  background:var(--gold);
+  display:flex;align-items:center;justify-content:center;
+  font-family:'Space Grotesk',sans-serif;font-size:14px;font-weight:700;color:#000;
+  flex-shrink:0;
+}
+.nav-logo-name{font-family:'Space Grotesk',sans-serif;font-size:14px;font-weight:700;color:var(--txt)}
+.nav-logo-sub{font-size:10px;color:var(--muted);letter-spacing:.06em}
+.nav-rest-sel{
+  padding:12px 14px;margin:10px 10px 6px;
+  background:var(--card);border:1px solid var(--bdr);border-radius:10px;
+  cursor:pointer;display:flex;align-items:center;gap:8px;
+}
+.nav-rest-ic{font-size:16px}
+.nav-rest-nm{font-size:12px;font-weight:600;color:var(--txt);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nav-rest-chev{font-size:10px;color:var(--muted)}
+.nav-section{font-size:9px;text-transform:uppercase;letter-spacing:.12em;color:var(--muted);padding:14px 18px 6px}
+.nav-item{
+  display:flex;align-items:center;gap:10px;
+  padding:9px 14px;margin:1px 8px;border-radius:8px;
+  cursor:pointer;transition:background .15s;
+  font-size:13px;font-weight:500;color:var(--muted);
+  position:relative;
+}
+.nav-item:hover{background:var(--card);color:var(--txt)}
+.nav-item.active{background:var(--gold-dim);color:var(--gold)}
+.nav-item.active::before{content:'';position:absolute;left:-8px;top:50%;transform:translateY(-50%);width:3px;height:16px;background:var(--gold);border-radius:0 2px 2px 0}
+.nav-ic{font-size:16px;width:20px;text-align:center;flex-shrink:0}
+.nav-badge{
+  margin-left:auto;padding:1px 7px;border-radius:20px;
+  background:var(--bad);color:#fff;font-size:10px;font-weight:700;
+}
+.nav-badge.ok{background:var(--ok)}
+.nav-footer{margin-top:auto;padding:12px;border-top:1px solid var(--bdr)}
+.nav-user{display:flex;align-items:center;gap:9px;padding:8px 10px;border-radius:8px;cursor:pointer}
+.nav-user:hover{background:var(--card)}
+.nav-avatar{width:30px;height:30px;border-radius:50%;background:var(--gold-dim);border:1px solid rgba(201,151,63,.3);display:flex;align-items:center;justify-content:center;font-size:14px}
+.nav-user-name{font-size:12px;font-weight:600;color:var(--txt)}
+.nav-user-role{font-size:10px;color:var(--muted)}
+
+/* Main area */
+#main{flex:1;display:flex;flex-direction:column;overflow:hidden;min-width:0}
+
+/* Top bar */
+#topbar{
+  height:56px;flex-shrink:0;
+  background:var(--surf);border-bottom:1px solid var(--bdr);
+  display:flex;align-items:center;gap:14px;padding:0 20px;
+}
+.topbar-title{font-family:'Space Grotesk',sans-serif;font-size:16px;font-weight:700;color:var(--txt);flex:1}
+.topbar-date{font-size:12px;color:var(--muted)}
+.tb-btn{
+  padding:7px 14px;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;border:none;
+  font-family:'Space Grotesk',sans-serif;transition:all .15s;
+}
+.tb-btn.primary{background:var(--gold);color:#000}
+.tb-btn.primary:hover{background:var(--gold-lt)}
+.tb-btn.secondary{background:var(--card);color:var(--txt);border:1px solid var(--bdr)}
+.tb-btn.secondary:hover{border-color:var(--gold)}
+.notif-btn{
+  width:34px;height:34px;border-radius:8px;
+  background:var(--card);border:1px solid var(--bdr);
+  display:flex;align-items:center;justify-content:center;cursor:pointer;
+  position:relative;font-size:16px;
+}
+.notif-dot{position:absolute;top:5px;right:5px;width:7px;height:7px;border-radius:50%;background:var(--bad);border:1px solid var(--surf)}
+
+/* Content area */
+#content{flex:1;overflow-y:auto;overflow-x:hidden;padding:20px}
+
+/* ── DASHBOARD SCREEN ── */
+.stat-row{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:20px}
+.stat-card{
+  background:var(--panel);border:1px solid var(--bdr);border-radius:12px;padding:16px 18px;
+  position:relative;overflow:hidden;
+}
+.stat-card::after{content:'';position:absolute;top:0;left:0;right:0;height:2px;background:var(--accent,var(--gold));border-radius:2px 2px 0 0}
+.sc-val{font-family:'Space Grotesk',sans-serif;font-size:28px;font-weight:700;color:var(--txt);line-height:1;margin-bottom:4px}
+.sc-lbl{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.08em;margin-bottom:8px}
+.sc-delta{font-size:11px;font-weight:600}
+.sc-delta.up{color:var(--ok)}
+.sc-delta.dn{color:var(--bad)}
+
+/* Two-col layout */
+.two-col{display:grid;grid-template-columns:1fr 340px;gap:16px;align-items:start}
+.three-col{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px}
+
+/* Panel */
+.pnl{background:var(--panel);border:1px solid var(--bdr);border-radius:12px;overflow:hidden}
+.pnl-hd{padding:14px 16px;border-bottom:1px solid var(--bdr);display:flex;align-items:center;justify-content:space-between}
+.pnl-hd-ttl{font-family:'Space Grotesk',sans-serif;font-size:14px;font-weight:600;color:var(--txt)}
+.pnl-hd-act{font-size:11px;color:var(--gold);cursor:pointer}
+.pnl-body{padding:14px 16px}
+
+/* Reservation list */
+.res-item{
+  display:flex;align-items:center;gap:12px;
+  padding:11px 14px;border-bottom:1px solid var(--bdr);
+  cursor:pointer;transition:background .15s;
+}
+.res-item:last-child{border-bottom:none}
+.res-item:hover{background:var(--dim)}
+.res-time{font-family:'JetBrains Mono',monospace;font-size:12px;font-weight:500;color:var(--txt);min-width:52px}
+.res-info{flex:1;min-width:0}
+.res-name{font-size:13px;font-weight:600;color:var(--txt);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.res-meta{font-size:11px;color:var(--muted)}
+.res-tag{padding:2px 8px;border-radius:6px;font-size:10px;font-weight:600;flex-shrink:0}
+.res-tag.confirmed{background:var(--ok-dim);color:var(--ok)}
+.res-tag.pending{background:var(--warn-dim);color:var(--warn)}
+.res-tag.seated{background:var(--info-dim);color:var(--info)}
+.res-tag.cancelled{background:var(--bad-dim);color:var(--bad)}
+.res-table{font-size:11px;color:var(--muted);min-width:40px;text-align:right}
+
+/* Timeline bar */
+.timeline{margin-bottom:20px}
+.tl-labels{display:flex;justify-content:space-between;font-size:10px;color:var(--muted);margin-bottom:6px;padding:0 2px}
+.tl-track{background:var(--card);border-radius:6px;height:36px;position:relative;overflow:hidden;border:1px solid var(--bdr)}
+.tl-block{
+  position:absolute;top:4px;bottom:4px;border-radius:4px;
+  display:flex;align-items:center;justify-content:center;
+  font-size:9px;font-weight:600;overflow:hidden;white-space:nowrap;
+}
+.tl-now{position:absolute;top:0;bottom:0;width:1.5px;background:var(--gold);z-index:5}
+.tl-now::before{content:'▼';position:absolute;top:-1px;left:50%;transform:translateX(-50%);font-size:6px;color:var(--gold)}
+
+/* Quick stats mini */
+.mini-stats{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px}
+.mstat{background:var(--card);border:1px solid var(--bdr);border-radius:8px;padding:10px 12px;text-align:center}
+.mstat-v{font-family:'Space Grotesk',sans-serif;font-size:18px;font-weight:700;color:var(--txt)}
+.mstat-l{font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+
+/* Activity feed */
+.act-item{display:flex;align-items:flex-start;gap:10px;padding:8px 0;border-bottom:1px solid var(--bdr)}
+.act-item:last-child{border-bottom:none}
+.act-dot{width:8px;height:8px;border-radius:50%;margin-top:4px;flex-shrink:0}
+.act-txt{font-size:12px;color:var(--muted);line-height:1.5}
+.act-txt strong{color:var(--txt);font-weight:500}
+.act-ts{font-size:10px;color:var(--dim);margin-top:2px}
+
+/* Guest table */
+.gtable{width:100%;border-collapse:collapse}
+.gtable th{padding:9px 12px;text-align:left;font-size:10px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);border-bottom:1px solid var(--bdr);background:var(--card);font-weight:600}
+.gtable td{padding:11px 12px;border-bottom:1px solid var(--bdr);font-size:12px;color:var(--txt);vertical-align:middle}
+.gtable tr:last-child td{border-bottom:none}
+.gtable tbody tr:hover td{background:var(--dim);cursor:pointer}
+.guest-av{width:28px;height:28px;border-radius:50%;background:var(--gold-dim);border:1px solid rgba(201,151,63,.25);display:flex;align-items:center;justify-content:center;font-size:12px;flex-shrink:0}
+.guest-cell{display:flex;align-items:center;gap:8px}
+.vip-badge{padding:1px 6px;border-radius:4px;background:rgba(201,151,63,.15);border:1px solid rgba(201,151,63,.3);font-size:9px;font-weight:700;color:var(--gold);text-transform:uppercase;letter-spacing:.06em}
+.stars{color:var(--gold);font-size:11px}
+
+/* Floor plan screen */
+.fp-wrap{display:grid;grid-template-columns:1fr 300px;gap:14px;height:calc(100vh - 96px)}
+.fp-canvas-wrap{background:var(--panel);border:1px solid var(--bdr);border-radius:12px;overflow:hidden;position:relative}
+.fp-canvas-wrap svg{display:block;width:100%;height:100%}
+.fp-side{display:flex;flex-direction:column;gap:12px;overflow-y:auto}
+
+/* Reports */
+.chart-bar-row{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.chart-bar-label{font-size:11px;color:var(--muted);min-width:80px}
+.chart-bar-track{flex:1;background:var(--card);border-radius:4px;height:8px;overflow:hidden}
+.chart-bar-fill{height:100%;border-radius:4px;background:var(--gold);transition:width .6s cubic-bezier(.4,0,.2,1)}
+.chart-bar-val{font-size:11px;color:var(--txt);min-width:36px;text-align:right;font-family:'JetBrains Mono',monospace}
+
+/* Badge/status dot */
+.sdot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:4px}
+
+/* Filter bar */
+.filter-bar{display:flex;gap:8px;align-items:center;margin-bottom:16px;flex-wrap:wrap}
+.filter-btn{
+  padding:6px 12px;border-radius:8px;font-size:11px;font-weight:500;cursor:pointer;
+  background:var(--card);border:1px solid var(--bdr);color:var(--muted);
+  transition:all .15s;
+}
+.filter-btn.on{background:var(--gold-dim);border-color:rgba(201,151,63,.4);color:var(--gold)}
+.search-mini{
+  flex:1;max-width:240px;
+  display:flex;align-items:center;gap:7px;
+  background:var(--card);border:1px solid var(--bdr);border-radius:8px;padding:6px 11px;
+}
+.search-mini input{background:none;border:none;outline:none;color:var(--txt);font-size:12px;font-family:inherit;width:100%}
+.search-mini input::placeholder{color:var(--muted)}
+
+/* Screens */
+.screen{display:none}
+.screen.active{display:block}
+.screen.active.fp-screen{display:flex;flex-direction:column}
+
+/* Modal */
+.modal-overlay{
+  position:fixed;inset:0;background:rgba(0,0,0,.7);backdrop-filter:blur(4px);
+  z-index:200;display:none;align-items:center;justify-content:center;padding:20px;
+}
+.modal-overlay.on{display:flex}
+.modal{
+  background:var(--panel);border:1px solid var(--bdr);border-radius:16px;
+  width:min(500px,100%);max-height:calc(100vh - 40px);overflow-y:auto;
+}
+.modal-hd{padding:20px 20px 16px;border-bottom:1px solid var(--bdr);display:flex;align-items:center;justify-content:space-between}
+.modal-ttl{font-family:'Space Grotesk',sans-serif;font-size:16px;font-weight:700;color:var(--txt)}
+.modal-close{font-size:20px;color:var(--muted);cursor:pointer;line-height:1;padding:2px}
+.modal-body{padding:20px}
+.form-row{margin-bottom:14px}
+.form-label{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin-bottom:6px;display:block}
+.form-input{
+  width:100%;padding:10px 12px;background:var(--card);border:1px solid var(--bdr);
+  border-radius:8px;color:var(--txt);font-size:13px;font-family:inherit;outline:none;
+  transition:border-color .15s;
+}
+.form-input:focus{border-color:var(--gold)}
+.form-row-2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.form-select{appearance:none;cursor:pointer}
+.modal-foot{padding:14px 20px 20px;display:flex;gap:10px;justify-content:flex-end}
+
+@media(max-width:900px){
+  #nav{width:56px}
+  .nav-logo-name,.nav-logo-sub,.nav-rest-nm,.nav-rest-chev,.nav-section,
+  .nav-item span:not(.nav-ic),.nav-user-name,.nav-user-role{display:none}
+  .nav-rest-sel{padding:10px;justify-content:center}
+  .stat-row{grid-template-columns:1fr 1fr}
+  .two-col{grid-template-columns:1fr}
+}
+</style>
+
+<div id="root">
+  <!-- SIDEBAR NAV -->
+  <nav id="nav">
+    <div class="nav-logo">
+      <div class="nav-logo-mark">TV</div>
+      <div>
+        <div class="nav-logo-name">TableVue</div>
+        <div class="nav-logo-sub">MANAGEMENT PORTAL</div>
+      </div>
+    </div>
+    <div class="nav-rest-sel" onclick="showRestPicker()">
+      <span class="nav-rest-ic">🍽️</span>
+      <span class="nav-rest-nm">Kilo Jeddah</span>
+      <span class="nav-rest-chev">▼</span>
+    </div>
+    <div class="nav-section">Operations</div>
+    <div class="nav-item active" onclick="gotoScreen('dashboard',this)"><span class="nav-ic">📊</span><span>Dashboard</span></div>
+    <div class="nav-item" onclick="gotoScreen('reservations',this)"><span class="nav-ic">📅</span><span>Reservations</span><span class="nav-badge ok">3</span></div>
+    <div class="nav-item" onclick="gotoScreen('floorplan',this)"><span class="nav-ic">🗺️</span><span>Floor Plan</span></div>
+    <div class="nav-item" onclick="gotoScreen('waitlist',this)"><span class="nav-ic">⏳</span><span>Waitlist</span><span class="nav-badge">2</span></div>
+    <div class="nav-section">Guest Data</div>
+    <div class="nav-item" onclick="gotoScreen('guests',this)"><span class="nav-ic">👥</span><span>Guests</span></div>
+    <div class="nav-item" onclick="gotoScreen('reports',this)"><span class="nav-ic">📈</span><span>Reports</span></div>
+    <div class="nav-section">Admin</div>
+    <div class="nav-item" onclick="gotoScreen('settings',this)"><span class="nav-ic">⚙️</span><span>Settings</span></div>
+    <div class="nav-footer">
+      <div class="nav-user">
+        <div class="nav-avatar">👤</div>
+        <div>
+          <div class="nav-user-name">Umair N.</div>
+          <div class="nav-user-role">Restaurant Manager</div>
+        </div>
+      </div>
+    </div>
+  </nav>
+
+  <!-- MAIN -->
+  <div id="main">
+    <!-- TOP BAR -->
+    <div id="topbar">
+      <div class="topbar-title" id="topbar-title">Today's Overview</div>
+      <div class="topbar-date" id="topbar-date"></div>
+      <button class="tb-btn secondary">Export</button>
+      <button class="tb-btn primary" onclick="openNewRes()">+ New Reservation</button>
+      <div class="notif-btn">🔔<div class="notif-dot"></div></div>
+    </div>
+
+    <!-- CONTENT -->
+    <div id="content">
+
+      <!-- ═══ DASHBOARD ═══ -->
+      <div id="sc-dashboard" class="screen active">
+        <div class="stat-row">
+          <div class="stat-card" style="--accent:#3DB87A">
+            <div class="sc-lbl">Reservations Today</div>
+            <div class="sc-val">48</div>
+            <div class="sc-delta up">↑ 12% vs last week</div>
+          </div>
+          <div class="stat-card" style="--accent:#C9973F">
+            <div class="sc-lbl">Covers Today</div>
+            <div class="sc-val">186</div>
+            <div class="sc-delta up">↑ 8% vs last week</div>
+          </div>
+          <div class="stat-card" style="--accent:#5B9CF6">
+            <div class="sc-lbl">Tables Occupied</div>
+            <div class="sc-val">14<span style="font-size:14px;color:var(--muted)">/28</span></div>
+            <div class="sc-delta" style="color:var(--muted)">50% utilization</div>
+          </div>
+          <div class="stat-card" style="--accent:#E05252">
+            <div class="sc-lbl">No-Shows Today</div>
+            <div class="sc-val">3</div>
+            <div class="sc-delta dn">↑ 1 vs last week</div>
+          </div>
+        </div>
+
+        <!-- Timeline -->
+        <div class="pnl" style="margin-bottom:16px">
+          <div class="pnl-hd"><div class="pnl-hd-ttl">Today's Reservation Timeline</div><div class="pnl-hd-act" onclick="gotoScreen('reservations')">View all →</div></div>
+          <div class="pnl-body">
+            <div class="tl-labels">
+              <span>12pm</span><span>1pm</span><span>2pm</span><span>3pm</span><span>4pm</span><span>5pm</span>
+              <span>6pm</span><span>7pm</span><span>8pm</span><span>9pm</span><span>10pm</span><span>11pm</span>
+            </div>
+            <div class="tl-track">
+              <div class="tl-block" style="left:0%;width:8%;background:rgba(91,156,246,.3);color:var(--info)">T1</div>
+              <div class="tl-block" style="left:4%;width:6%;background:rgba(91,156,246,.3);color:var(--info)">T5</div>
+              <div class="tl-block" style="left:9%;width:7%;background:rgba(61,184,122,.3);color:var(--ok)">T2</div>
+              <div class="tl-block" style="left:30%;width:9%;background:rgba(201,151,63,.35);color:var(--gold)">T8</div>
+              <div class="tl-block" style="left:35%;width:8%;background:rgba(201,151,63,.35);color:var(--gold)">T12</div>
+              <div class="tl-block" style="left:40%;width:9%;background:rgba(201,151,63,.35);color:var(--gold)">T3</div>
+              <div class="tl-block" style="left:50%;width:10%;background:rgba(201,151,63,.35);color:var(--gold)">T6</div>
+              <div class="tl-block" style="left:55%;width:9%;background:rgba(201,151,63,.35);color:var(--gold)">T15</div>
+              <div class="tl-block" style="left:62%;width:10%;background:rgba(232,119,63,.3);color:var(--warn)">T9</div>
+              <div class="tl-block" style="left:70%;width:10%;background:rgba(232,119,63,.3);color:var(--warn)">T22</div>
+              <div class="tl-block" style="left:78%;width:12%;background:rgba(232,119,63,.3);color:var(--warn)">T17</div>
+              <div class="tl-now" style="left:62%"></div>
+            </div>
+            <div style="display:flex;gap:16px;margin-top:8px;font-size:10px;color:var(--muted)">
+              <span><span class="sdot" style="background:var(--info)"></span>Seated</span>
+              <span><span class="sdot" style="background:var(--ok)"></span>Completed</span>
+              <span><span class="sdot" style="background:var(--gold)"></span>Upcoming</span>
+              <span><span class="sdot" style="background:var(--warn)"></span>Evening</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <!-- Left: today's reservations -->
+          <div class="pnl">
+            <div class="pnl-hd"><div class="pnl-hd-ttl">Upcoming Reservations</div><div class="pnl-hd-act" onclick="gotoScreen('reservations')">See all →</div></div>
+            <div id="res-list">
+              <div class="res-item"><div class="res-time">7:00 PM</div><div class="res-info"><div class="res-name">Ahmed Al-Rashidi</div><div class="res-meta">4 guests · Table 8 · Special: Birthday</div></div><div class="res-tag confirmed">Confirmed</div><div class="res-table">T8</div></div>
+              <div class="res-item"><div class="res-time">7:30 PM</div><div class="res-info"><div class="res-name">Sara Johnson</div><div class="res-meta">2 guests · Table 5</div></div><div class="res-tag confirmed">Confirmed</div><div class="res-table">T5</div></div>
+              <div class="res-item"><div class="res-time">8:00 PM</div><div class="res-info"><div class="res-name">Mohammed Al-Otaibi</div><div class="res-meta">6 guests · Table 11 · VIP</div></div><div class="res-tag seated">Seated</div><div class="res-table">T11</div></div>
+              <div class="res-item"><div class="res-time">8:00 PM</div><div class="res-info"><div class="res-name">Leilani Makoa</div><div class="res-meta">3 guests · Table 2</div></div><div class="res-tag confirmed">Confirmed</div><div class="res-table">T2</div></div>
+              <div class="res-item"><div class="res-time">8:30 PM</div><div class="res-info"><div class="res-name">Walid Haddad</div><div class="res-meta">8 guests · Table 16 · Anniversary</div></div><div class="res-tag pending">Pending</div><div class="res-table">T16</div></div>
+              <div class="res-item"><div class="res-time">9:00 PM</div><div class="res-info"><div class="res-name">Nadia Boukhalfa</div><div class="res-meta">2 guests · Table 22</div></div><div class="res-tag confirmed">Confirmed</div><div class="res-table">T22</div></div>
+              <div class="res-item"><div class="res-time">9:30 PM</div><div class="res-info"><div class="res-name">Omar Farooq</div><div class="res-meta">4 guests · Table 19</div></div><div class="res-tag pending">Pending</div><div class="res-table">T19</div></div>
+            </div>
+          </div>
+
+          <!-- Right: activity + quick stats -->
+          <div style="display:flex;flex-direction:column;gap:12px">
+            <div class="pnl">
+              <div class="pnl-hd"><div class="pnl-hd-ttl">Service Stats</div></div>
+              <div class="pnl-body">
+                <div class="mini-stats">
+                  <div class="mstat"><div class="mstat-v">94%</div><div class="mstat-l">Fill Rate</div></div>
+                  <div class="mstat"><div class="mstat-v">82m</div><div class="mstat-l">Avg Turn</div></div>
+                  <div class="mstat"><div class="mstat-v">4.8</div><div class="mstat-l">Avg Rating</div></div>
+                  <div class="mstat"><div class="mstat-v">SAR 285</div><div class="mstat-l">Avg Spend</div></div>
+                </div>
+                <div style="font-size:11px;color:var(--muted);margin-bottom:6px;font-weight:600;text-transform:uppercase;letter-spacing:.08em">Covers by Section</div>
+                <div class="chart-bar-row"><div class="chart-bar-label">Main Dining</div><div class="chart-bar-track"><div class="chart-bar-fill" style="width:78%"></div></div><div class="chart-bar-val">58</div></div>
+                <div class="chart-bar-row"><div class="chart-bar-label">Bar Area</div><div class="chart-bar-track"><div class="chart-bar-fill" style="width:45%;background:var(--info)"></div></div><div class="chart-bar-val">24</div></div>
+                <div class="chart-bar-row"><div class="chart-bar-label">Terrace</div><div class="chart-bar-track"><div class="chart-bar-fill" style="width:62%;background:var(--ok)"></div></div><div class="chart-bar-val">40</div></div>
+                <div class="chart-bar-row"><div class="chart-bar-label">Private</div><div class="chart-bar-track"><div class="chart-bar-fill" style="width:30%;background:var(--warn)"></div></div><div class="chart-bar-val">16</div></div>
+              </div>
+            </div>
+            <div class="pnl">
+              <div class="pnl-hd"><div class="pnl-hd-ttl">Recent Activity</div></div>
+              <div class="pnl-body" style="padding-top:8px">
+                <div class="act-item"><div class="act-dot" style="background:var(--ok)"></div><div><div class="act-txt"><strong>Mohammed Al-Otaibi</strong> checked in — Table 11</div><div class="act-ts">2 min ago</div></div></div>
+                <div class="act-item"><div class="act-dot" style="background:var(--info)"></div><div><div class="act-txt"><strong>New reservation</strong> from guest app — Nadia B., 9:30 PM</div><div class="act-ts">8 min ago</div></div></div>
+                <div class="act-item"><div class="act-dot" style="background:var(--warn)"></div><div><div class="act-txt"><strong>Walid Haddad</strong> updated party size 6 → 8</div><div class="act-ts">15 min ago</div></div></div>
+                <div class="act-item"><div class="act-dot" style="background:var(--bad)"></div><div><div class="act-txt"><strong>No-show flagged</strong> — Khalid M., 6:30 PM</div><div class="act-ts">42 min ago</div></div></div>
+                <div class="act-item"><div class="act-dot" style="background:var(--gold)"></div><div><div class="act-txt"><strong>VIP note added</strong> — Omar F. prefers window seating</div><div class="act-ts">1 hr ago</div></div></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ═══ RESERVATIONS ═══ -->
+      <div id="sc-reservations" class="screen">
+        <div class="filter-bar">
+          <div class="filter-btn on">All (48)</div>
+          <div class="filter-btn">Confirmed (38)</div>
+          <div class="filter-btn">Seated (5)</div>
+          <div class="filter-btn">Pending (3)</div>
+          <div class="filter-btn">Cancelled (2)</div>
+          <div style="flex:1"></div>
+          <div class="search-mini">🔍 <input type="text" placeholder="Search guest name…"></div>
+          <select class="tb-btn secondary form-select" style="padding:6px 10px">
+            <option>Today</option><option>Tomorrow</option><option>This Week</option>
+          </select>
+        </div>
+        <div class="pnl">
+          <div class="pnl-hd"><div class="pnl-hd-ttl">Monday, 24 November 2026</div><div class="pnl-hd-act" style="color:var(--muted)">48 reservations · 186 covers</div></div>
+          <table class="gtable" style="width:100%">
+            <thead><tr>
+              <th>Time</th><th>Guest</th><th>Party</th><th>Table</th><th>Status</th><th>Notes</th><th style="width:60px"></th>
+            </tr></thead>
+            <tbody id="res-table-body"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- ═══ FLOOR PLAN ═══ -->
+      <div id="sc-floorplan" class="screen fp-screen" style="height:calc(100vh - 96px)">
+        <div class="fp-wrap">
+          <div class="fp-canvas-wrap">
+            <svg id="portal-fp-svg" viewBox="0 0 500 400" preserveAspectRatio="xMidYMid meet" style="background:#111"></svg>
+          </div>
+          <div class="fp-side">
+            <div class="pnl">
+              <div class="pnl-hd"><div class="pnl-hd-ttl">Floor Overview</div></div>
+              <div class="pnl-body">
+                <div class="mini-stats">
+                  <div class="mstat"><div class="mstat-v" style="color:var(--ok)">14</div><div class="mstat-l">Available</div></div>
+                  <div class="mstat"><div class="mstat-v" style="color:var(--bad)">8</div><div class="mstat-l">Occupied</div></div>
+                  <div class="mstat"><div class="mstat-v" style="color:var(--warn)">6</div><div class="mstat-l">Reserved</div></div>
+                  <div class="mstat"><div class="mstat-v" style="color:var(--muted)">0</div><div class="mstat-l">Closed</div></div>
+                </div>
+              </div>
+            </div>
+            <div class="pnl" style="flex:1;overflow-y:auto">
+              <div class="pnl-hd"><div class="pnl-hd-ttl">Upcoming Seatings</div></div>
+              <div id="fp-upcoming"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ═══ GUESTS ═══ -->
+      <div id="sc-guests" class="screen">
+        <div class="filter-bar">
+          <div class="filter-btn on">All Guests</div>
+          <div class="filter-btn">VIP</div>
+          <div class="filter-btn">Regulars</div>
+          <div class="filter-btn">New</div>
+          <div style="flex:1"></div>
+          <div class="search-mini">🔍 <input type="text" placeholder="Search guests…"></div>
+        </div>
+        <div class="pnl">
+          <div class="pnl-hd"><div class="pnl-hd-ttl">Guest Database</div><div class="pnl-hd-act">1,247 guests</div></div>
+          <table class="gtable" style="width:100%">
+            <thead><tr><th>Guest</th><th>Visits</th><th>Last Visit</th><th>Avg Spend</th><th>Rating</th><th>Notes</th></tr></thead>
+            <tbody id="guest-table-body"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- ═══ WAITLIST ═══ -->
+      <div id="sc-waitlist" class="screen">
+        <div class="stat-row" style="grid-template-columns:repeat(3,1fr)">
+          <div class="stat-card" style="--accent:var(--warn)"><div class="sc-lbl">Currently Waiting</div><div class="sc-val">2</div><div class="sc-delta" style="color:var(--muted)">+4 tonight</div></div>
+          <div class="stat-card" style="--accent:var(--ok)"><div class="sc-lbl">Avg Wait Time</div><div class="sc-val">24m</div><div class="sc-delta up">↓ 6m vs avg</div></div>
+          <div class="stat-card" style="--accent:var(--info)"><div class="sc-lbl">Seated from Waitlist</div><div class="sc-val">4</div><div class="sc-delta" style="color:var(--muted)">Tonight</div></div>
+        </div>
+        <div class="pnl">
+          <div class="pnl-hd"><div class="pnl-hd-ttl">Active Waitlist</div><button class="tb-btn secondary" onclick="openNewRes()" style="font-size:11px;padding:5px 11px">+ Add Walk-in</button></div>
+          <div class="res-item"><div class="res-time">#1</div><div class="res-info"><div class="res-name">Faisal Al-Dossari</div><div class="res-meta">3 guests · Added 8:12 PM · Waiting 18 min</div></div><div class="res-tag" style="background:var(--warn-dim);color:var(--warn)">18 min</div><button class="tb-btn primary" style="font-size:11px;padding:5px 11px">Seat Now</button></div>
+          <div class="res-item"><div class="res-time">#2</div><div class="res-info"><div class="res-name">Yuna Park</div><div class="res-meta">2 guests · Added 8:24 PM · Waiting 6 min</div></div><div class="res-tag" style="background:var(--ok-dim);color:var(--ok)">6 min</div><button class="tb-btn secondary" style="font-size:11px;padding:5px 11px">Seat Now</button></div>
+        </div>
+      </div>
+
+      <!-- ═══ REPORTS ═══ -->
+      <div id="sc-reports" class="screen">
+        <div class="stat-row">
+          <div class="stat-card" style="--accent:var(--gold)"><div class="sc-lbl">Revenue MTD</div><div class="sc-val">SAR 142k</div><div class="sc-delta up">↑ 23% vs last month</div></div>
+          <div class="stat-card" style="--accent:var(--ok)"><div class="sc-lbl">Reservations MTD</div><div class="sc-val">1,284</div><div class="sc-delta up">↑ 11%</div></div>
+          <div class="stat-card" style="--accent:var(--info)"><div class="sc-lbl">Avg Party Size</div><div class="sc-val">3.8</div><div class="sc-delta" style="color:var(--muted)">Stable</div></div>
+          <div class="stat-card" style="--accent:var(--bad)"><div class="sc-lbl">Cancellation Rate</div><div class="sc-val">6.2%</div><div class="sc-delta dn">↑ 0.8%</div></div>
+        </div>
+        <div class="two-col">
+          <div class="pnl">
+            <div class="pnl-hd"><div class="pnl-hd-ttl">Covers by Day of Week (Avg)</div></div>
+            <div class="pnl-body">
+              <div class="chart-bar-row"><div class="chart-bar-label">Monday</div><div class="chart-bar-track"><div class="chart-bar-fill" style="width:30%"></div></div><div class="chart-bar-val">48</div></div>
+              <div class="chart-bar-row"><div class="chart-bar-label">Tuesday</div><div class="chart-bar-track"><div class="chart-bar-fill" style="width:35%"></div></div><div class="chart-bar-val">56</div></div>
+              <div class="chart-bar-row"><div class="chart-bar-label">Wednesday</div><div class="chart-bar-track"><div class="chart-bar-fill" style="width:40%"></div></div><div class="chart-bar-val">64</div></div>
+              <div class="chart-bar-row"><div class="chart-bar-label">Thursday</div><div class="chart-bar-track"><div class="chart-bar-fill" style="width:62%"></div></div><div class="chart-bar-val">98</div></div>
+              <div class="chart-bar-row"><div class="chart-bar-label">Friday</div><div class="chart-bar-track"><div class="chart-bar-fill" style="width:95%"></div></div><div class="chart-bar-val">152</div></div>
+              <div class="chart-bar-row"><div class="chart-bar-label">Saturday</div><div class="chart-bar-track"><div class="chart-bar-fill" style="width:100%;background:var(--ok)"></div></div><div class="chart-bar-val">160</div></div>
+              <div class="chart-bar-row"><div class="chart-bar-label">Sunday</div><div class="chart-bar-track"><div class="chart-bar-fill" style="width:75%;background:var(--ok)"></div></div><div class="chart-bar-val">120</div></div>
+            </div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:12px">
+            <div class="pnl">
+              <div class="pnl-hd"><div class="pnl-hd-ttl">Top Referral Sources</div></div>
+              <div class="pnl-body">
+                <div class="chart-bar-row"><div class="chart-bar-label">Mobile App</div><div class="chart-bar-track"><div class="chart-bar-fill" style="width:65%;background:var(--gold)"></div></div><div class="chart-bar-val">42%</div></div>
+                <div class="chart-bar-row"><div class="chart-bar-label">Web Portal</div><div class="chart-bar-track"><div class="chart-bar-fill" style="width:35%;background:var(--info)"></div></div><div class="chart-bar-val">23%</div></div>
+                <div class="chart-bar-row"><div class="chart-bar-label">Phone</div><div class="chart-bar-track"><div class="chart-bar-fill" style="width:28%"></div></div><div class="chart-bar-val">18%</div></div>
+                <div class="chart-bar-row"><div class="chart-bar-label">Walk-in</div><div class="chart-bar-track"><div class="chart-bar-fill" style="width:17%;background:var(--ok)"></div></div><div class="chart-bar-val">11%</div></div>
+                <div class="chart-bar-row"><div class="chart-bar-label">Other</div><div class="chart-bar-track"><div class="chart-bar-fill" style="width:10%;background:var(--muted)"></div></div><div class="chart-bar-val">6%</div></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ═══ SETTINGS ═══ -->
+      <div id="sc-settings" class="screen">
+        <div class="two-col">
+          <div style="display:flex;flex-direction:column;gap:14px">
+            <div class="pnl"><div class="pnl-hd"><div class="pnl-hd-ttl">Restaurant Profile</div></div><div class="pnl-body">
+              <div class="form-row"><label class="form-label">Restaurant Name</label><input class="form-input" value="Kilo Jeddah"></div>
+              <div class="form-row"><label class="form-label">Location</label><input class="form-input" value="Red Sea Mall, Jeddah, KSA"></div>
+              <div class="form-row-2">
+                <div class="form-row"><label class="form-label">Opening Time</label><input class="form-input" value="12:00 PM"></div>
+                <div class="form-row"><label class="form-label">Closing Time</label><input class="form-input" value="1:00 AM"></div>
+              </div>
+              <div class="form-row"><label class="form-label">Total Capacity</label><input class="form-input" value="120 guests"></div>
+              <button class="tb-btn primary">Save Changes</button>
+            </div></div>
+            <div class="pnl"><div class="pnl-hd"><div class="pnl-hd-ttl">Booking Settings</div></div><div class="pnl-body">
+              <div class="form-row-2">
+                <div class="form-row"><label class="form-label">Min Party Size</label><input class="form-input" value="1"></div>
+                <div class="form-row"><label class="form-label">Max Party Size</label><input class="form-input" value="20"></div>
+              </div>
+              <div class="form-row"><label class="form-label">Advance Booking (days)</label><input class="form-input" value="30"></div>
+              <div class="form-row"><label class="form-label">Slot Duration (min)</label><input class="form-input" value="90"></div>
+              <button class="tb-btn primary">Save Settings</button>
+            </div></div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:14px">
+            <div class="pnl"><div class="pnl-hd"><div class="pnl-hd-ttl">Notification Preferences</div></div><div class="pnl-body">
+              <div style="display:flex;flex-direction:column;gap:10px">
+                <div style="display:flex;justify-content:space-between;align-items:center"><span style="font-size:13px;color:var(--txt)">New reservations</span><span style="color:var(--ok);font-size:12px;font-weight:600">● On</span></div>
+                <div style="display:flex;justify-content:space-between;align-items:center"><span style="font-size:13px;color:var(--txt)">Cancellations</span><span style="color:var(--ok);font-size:12px;font-weight:600">● On</span></div>
+                <div style="display:flex;justify-content:space-between;align-items:center"><span style="font-size:13px;color:var(--txt)">No-shows</span><span style="color:var(--ok);font-size:12px;font-weight:600">● On</span></div>
+                <div style="display:flex;justify-content:space-between;align-items:center"><span style="font-size:13px;color:var(--txt)">Daily summary email</span><span style="color:var(--ok);font-size:12px;font-weight:600">● On</span></div>
+                <div style="display:flex;justify-content:space-between;align-items:center"><span style="font-size:13px;color:var(--txt)">Guest reviews</span><span style="color:var(--muted);font-size:12px;font-weight:600">○ Off</span></div>
+              </div>
+            </div></div>
+            <div class="pnl"><div class="pnl-hd"><div class="pnl-hd-ttl">Team Access</div></div><div class="pnl-body">
+              <table class="gtable" style="width:100%"><thead><tr><th>Name</th><th>Role</th><th>Access</th></tr></thead><tbody>
+                <tr><td><div class="guest-cell"><div class="guest-av">👤</div>Umair Nikhath</div></td><td><span style="color:var(--gold)">Manager</span></td><td>Full</td></tr>
+                <tr><td><div class="guest-cell"><div class="guest-av">👤</div>Fatima Hassan</div></td><td>Host</td><td>Bookings</td></tr>
+                <tr><td><div class="guest-cell"><div class="guest-av">👤</div>Tariq Said</div></td><td>Host</td><td>Bookings</td></tr>
+              </tbody></table>
+            </div></div>
+          </div>
+        </div>
+      </div>
+
+    </div><!-- /content -->
+  </div><!-- /main -->
+</div><!-- /root -->
+
+<!-- New Reservation Modal -->
+<div class="modal-overlay" id="modal-new">
+  <div class="modal">
+    <div class="modal-hd"><div class="modal-ttl">New Reservation</div><div class="modal-close" onclick="closeModal()">✕</div></div>
+    <div class="modal-body">
+      <div class="form-row-2">
+        <div class="form-row"><label class="form-label">Guest Name *</label><input class="form-input" placeholder="Full name"></div>
+        <div class="form-row"><label class="form-label">Phone</label><input class="form-input" placeholder="+966 5…"></div>
+      </div>
+      <div class="form-row-2">
+        <div class="form-row"><label class="form-label">Date *</label><input class="form-input" type="date"></div>
+        <div class="form-row"><label class="form-label">Time *</label><select class="form-input form-select"><option>7:00 PM</option><option>7:30 PM</option><option>8:00 PM</option><option>8:30 PM</option><option>9:00 PM</option><option>9:30 PM</option><option>10:00 PM</option></select></div>
+      </div>
+      <div class="form-row-2">
+        <div class="form-row"><label class="form-label">Party Size *</label><input class="form-input" type="number" value="2" min="1" max="20"></div>
+        <div class="form-row"><label class="form-label">Table</label><select class="form-input form-select"><option>Auto-assign</option><option>T1 (2 seats)</option><option>T5 (4 seats)</option><option>T8 (4 seats)</option><option>T11 (6 seats)</option><option>T16 (8 seats)</option></select></div>
+      </div>
+      <div class="form-row"><label class="form-label">Special Requests</label><textarea class="form-input" rows="3" placeholder="Allergies, occasion, seating preference…"></textarea></div>
+      <div class="form-row"><label class="form-label">Tags</label>
+        <div style="display:flex;gap:7px;flex-wrap:wrap">
+          <div class="filter-btn on" style="cursor:pointer" onclick="this.classList.toggle('on')">VIP</div>
+          <div class="filter-btn" style="cursor:pointer" onclick="this.classList.toggle('on')">Birthday</div>
+          <div class="filter-btn" style="cursor:pointer" onclick="this.classList.toggle('on')">Anniversary</div>
+          <div class="filter-btn" style="cursor:pointer" onclick="this.classList.toggle('on')">Business</div>
+        </div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="tb-btn secondary" onclick="closeModal()">Cancel</button>
+      <button class="tb-btn primary" onclick="submitNewReservation()">Create Reservation</button>
+    </div>
+  </div>
+</div>
+
+<script>
+var SCREENS = {
+  'dashboard':    'Today\'s Overview',
+  'reservations': 'Reservations',
+  'floorplan':    'Floor Plan',
+  'waitlist':     'Waitlist',
+  'guests':       'Guest Database',
+  'reports':      'Analytics & Reports',
+  'settings':     'Settings'
+};
+
+function gotoScreen(id, navEl) {
+  document.querySelectorAll('.screen').forEach(function(s){s.classList.remove('active')});
+  var sc = document.getElementById('sc-'+id);
+  if (sc) sc.classList.add('active');
+  document.getElementById('topbar-title').textContent = SCREENS[id] || id;
+  document.querySelectorAll('.nav-item').forEach(function(n){n.classList.remove('active')});
+  if (navEl) navEl.classList.add('active');
+  if (id === 'floorplan') buildPortalFloorPlan();
+}
+
+function esc(s) { var d=document.createElement('div'); d.textContent=String(s||''); return d.innerHTML; }
+
+function openNewRes() {
+  var modal=document.getElementById('modal-new');
+  modal.querySelectorAll('.form-err').forEach(function(e){e.remove();});
+  modal.classList.add('on');
+}
+function closeModal() { document.getElementById('modal-new').classList.remove('on'); }
+
+function submitNewReservation() {
+  var modal=document.getElementById('modal-new');
+  modal.querySelectorAll('.form-err').forEach(function(e){e.remove();});
+  var nameEl=modal.querySelector('input[placeholder="Guest name"]');
+  var dateEl=modal.querySelector('input[type="date"]');
+  var timeEl=modal.querySelector('select');
+  var sizeEl=modal.querySelector('input[type="number"]');
+  var valid=true;
+  function showErr(el,msg){
+    var e=document.createElement('div');
+    e.className='form-err';
+    e.style.cssText='color:#E05252;font-size:11px;margin-top:3px';
+    e.textContent=msg;
+    el.parentNode.appendChild(e);
+    valid=false;
+  }
+  if(!nameEl||!nameEl.value.trim()) showErr(nameEl||modal,'Guest name is required');
+  if(!dateEl||!dateEl.value) showErr(dateEl||modal,'Date is required');
+  if(!sizeEl||parseInt(sizeEl.value)<1) showErr(sizeEl||modal,'Party size must be at least 1');
+  if(!valid) return;
+  closeModal();
+}
+function showRestPicker() {}
+
+// Clock
+var d = new Date();
+var days = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+var months = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+document.getElementById('topbar-date').textContent = days[d.getDay()]+', '+d.getDate()+' '+months[d.getMonth()]+' '+d.getFullYear();
+
+// Reservations table
+var RESERVATIONS = [
+  {time:'12:00 PM',name:'Hana Al-Zahrani',party:4,table:'T8',status:'completed',notes:'Regular guest'},
+  {time:'12:30 PM',name:'Peter Williams',party:2,table:'T5',status:'completed',notes:''},
+  {time:'1:00 PM',name:'Nour Khalil',party:6,table:'T11',status:'completed',notes:'Birthday celebration'},
+  {time:'7:00 PM',name:'Ahmed Al-Rashidi',party:4,table:'T8',status:'confirmed',notes:'Birthday — cake req.'},
+  {time:'7:30 PM',name:'Sara Johnson',party:2,table:'T5',status:'confirmed',notes:''},
+  {time:'8:00 PM',name:'Mohammed Al-Otaibi',party:6,table:'T11',status:'seated',notes:'VIP · Window pref.'},
+  {time:'8:00 PM',name:'Leilani Makoa',party:3,table:'T2',status:'confirmed',notes:'Lactose free'},
+  {time:'8:30 PM',name:'Walid Haddad',party:8,table:'T16',status:'pending',notes:'Anniversary'},
+  {time:'9:00 PM',name:'Nadia Boukhalfa',party:2,table:'T22',status:'confirmed',notes:''},
+  {time:'9:30 PM',name:'Omar Farooq',party:4,table:'T19',status:'pending',notes:'Business dinner'},
+  {time:'10:00 PM',name:'Li Wei',party:3,table:'T6',status:'confirmed',notes:''},
+];
+
+function statusTag(s) {
+  var classes = {confirmed:'confirmed',pending:'pending',seated:'seated',completed:'res-tag',cancelled:'cancelled'};
+  var labels = {confirmed:'Confirmed',pending:'Pending',seated:'Seated',completed:'Completed',cancelled:'Cancelled'};
+  return '<span class="res-tag '+s+'">'+labels[s]+'</span>';
+}
+
+var tbody = document.getElementById('res-table-body');
+if (tbody) {
+  tbody.innerHTML = RESERVATIONS.map(function(r){
+    return '<tr onclick="void(0)" style="cursor:pointer">' +
+      '<td><span style="font-family:JetBrains Mono,monospace;font-size:12px">'+esc(r.time)+'</span></td>' +
+      '<td><div class="guest-cell"><div class="guest-av">'+esc(r.name[0])+'</div>'+esc(r.name)+'</div></td>' +
+      '<td>'+esc(r.party)+' guests</td>' +
+      '<td><span style="font-family:JetBrains Mono,monospace;font-size:11px;color:var(--gold)">'+esc(r.table)+'</span></td>' +
+      '<td>'+statusTag(r.status)+'</td>' +
+      '<td style="color:var(--muted);font-size:11px">'+esc(r.notes)+'</td>' +
+      '<td><button class="tb-btn secondary" style="font-size:10px;padding:4px 9px">Edit</button></td>' +
+      '</tr>';
+  }).join('');
+}
+
+// Guest table
+var GUESTS = [
+  {name:'Mohammed Al-Otaibi',visits:28,last:'Today',spend:'SAR 420',rating:5,notes:'VIP',vip:true},
+  {name:'Ahmed Al-Rashidi',visits:14,last:'2 days ago',spend:'SAR 285',rating:5,notes:'Window pref',vip:false},
+  {name:'Sara Johnson',visits:7,last:'1 week ago',spend:'SAR 190',rating:4,notes:'',vip:false},
+  {name:'Walid Haddad',visits:5,last:'3 weeks ago',spend:'SAR 380',rating:4,notes:'Large groups',vip:false},
+  {name:'Nour Khalil',visits:3,last:'1 month ago',spend:'SAR 220',rating:5,notes:'',vip:false},
+  {name:'Leilani Makoa',visits:2,last:'Today',spend:'SAR 155',rating:4,notes:'Lactose free',vip:false},
+  {name:'Omar Farooq',visits:1,last:'Today',spend:'SAR 240',rating:4,notes:'',vip:false},
+];
+var gtb = document.getElementById('guest-table-body');
+if (gtb) {
+  gtb.innerHTML = GUESTS.map(function(g){
+    return '<tr><td><div class="guest-cell"><div class="guest-av">'+esc(g.name[0])+'</div>'+esc(g.name)+(g.vip?' <span class="vip-badge">VIP</span>':'')+'</div></td>' +
+      '<td>'+esc(g.visits)+'</td><td>'+esc(g.last)+'</td><td style="font-family:JetBrains Mono,monospace">'+esc(g.spend)+'</td>' +
+      '<td><span class="stars">'+'★'.repeat(g.rating)+'</span></td>' +
+      '<td style="color:var(--muted);font-size:11px">'+esc(g.notes)+'</td></tr>';
+  }).join('');
+}
+
+// Floor plan upcoming
+var fpUp = document.getElementById('fp-upcoming');
+if (fpUp) {
+  fpUp.innerHTML = RESERVATIONS.filter(function(r){return r.status==='confirmed'||r.status==='pending'}).slice(0,6).map(function(r){
+    return '<div class="res-item"><div class="res-time" style="font-size:11px">'+esc(r.time)+'</div><div class="res-info"><div class="res-name" style="font-size:12px">'+esc(r.name)+'</div><div class="res-meta">'+esc(r.party)+' · '+esc(r.table)+'</div></div><span class="res-tag '+esc(r.status)+'">'+esc(r.status)+'</span></div>';
+  }).join('');
+}
+
+/* Portal Floor Plan SVG */
+var PTABLES = [
+  {id:'T1',x:50,y:45,r:18,seats:2,s:'ok'},{id:'T2',x:95,y:45,r:18,seats:2,s:'ok'},
+  {id:'T3',x:143,y:45,r:20,seats:4,s:'occ'},{id:'T4',x:193,y:45,r:20,seats:4,s:'res'},
+  {id:'T5',x:243,y:45,r:20,seats:4,s:'ok'},{id:'T6',x:293,y:45,r:20,seats:4,s:'occ'},
+  {id:'T7',x:343,y:45,r:20,seats:4,s:'occ'},{id:'T8',x:393,y:45,r:20,seats:4,s:'occ'},
+  {id:'T9',x:443,y:45,r:20,seats:4,s:'ok'},
+  {id:'T10',x:50,y:120,r:20,seats:4,s:'res'},{id:'T11',x:105,y:120,r:24,seats:6,s:'seated'},
+  {id:'T12',x:168,y:120,r:24,seats:6,s:'occ'},{id:'T13',x:231,y:120,r:24,seats:6,s:'ok'},
+  {id:'T14',x:294,y:120,r:24,seats:6,s:'ok'},{id:'T15',x:357,y:120,r:20,seats:4,s:'res'},
+  {id:'T16',x:415,y:120,r:20,seats:4,s:'ok'},{id:'T17',x:463,y:120,r:18,seats:2,s:'ok'},
+  {id:'T18',x:50,y:205,r:26,seats:8,s:'occ'},{id:'T19',x:120,y:205,r:26,seats:8,s:'ok'},
+  {id:'T20',x:195,y:205,r:20,seats:4,s:'res'},{id:'T21',x:248,y:205,r:20,seats:4,s:'ok'},
+  {id:'T22',x:300,y:205,r:20,seats:4,s:'res'},{id:'T23',x:352,y:205,r:20,seats:4,s:'occ'},
+  {id:'T24',x:404,y:205,r:20,seats:4,s:'ok'},{id:'T25',x:455,y:205,r:18,seats:2,s:'ok'},
+  {id:'T26',x:80,y:295,r:20,seats:4,s:'ok'},{id:'T27',x:140,y:295,r:20,seats:4,s:'res'},
+  {id:'T28',x:200,y:295,r:26,seats:8,s:'occ'},{id:'T29',x:270,y:295,r:20,seats:4,s:'ok'},
+  {id:'T30',x:325,y:295,r:20,seats:4,s:'ok'},
+];
+
+function scol(s) {
+  if(s==='ok') return '#3DB87A';
+  if(s==='occ') return '#E05252';
+  if(s==='res') return '#E8773F';
+  if(s==='seated') return '#5B9CF6';
+  return '#7A7570';
+}
+
+function buildPortalFloorPlan() {
+  var svg = document.getElementById('portal-fp-svg');
+  if (!svg) return;
+  var ns = 'http://www.w3.org/2000/svg';
+  while(svg.firstChild) svg.removeChild(svg.firstChild);
+
+  // Background
+  var bg = document.createElementNS(ns,'rect');
+  bg.setAttribute('width','500');bg.setAttribute('height','400');bg.setAttribute('fill','#111');
+  svg.appendChild(bg);
+
+  // Zone labels
+  function zl(x,y,txt,col){
+    var t = document.createElementNS(ns,'text');
+    t.setAttribute('x',x);t.setAttribute('y',y);
+    t.setAttribute('text-anchor','middle');t.setAttribute('font-size','9');
+    t.setAttribute('fill',col||'rgba(255,255,255,.2)');t.setAttribute('font-family','Inter,sans-serif');
+    t.setAttribute('text-transform','uppercase');t.textContent=txt;svg.appendChild(t);
+  }
+  // Zone boxes
+  function zb(x,y,w,h,c){
+    var r=document.createElementNS(ns,'rect');
+    r.setAttribute('x',x);r.setAttribute('y',y);r.setAttribute('width',w);r.setAttribute('height',h);
+    r.setAttribute('fill',c);r.setAttribute('rx','6');svg.appendChild(r);
+  }
+  zb(20,20,470,80,'rgba(201,151,63,.04)');   zl(255,16,'Bar & Lounge','rgba(201,151,63,.4)');
+  zb(20,95,470,145,'rgba(255,255,255,.02)'); zl(255,91,'Main Dining','rgba(255,255,255,.2)');
+  zb(20,180,470,145,'rgba(255,255,255,.02)');
+  zb(20,270,310,110,'rgba(61,184,122,.04)'); zl(165,268,'Terrace','rgba(61,184,122,.3)');
+
+  // Grid
+  for(var gx=20;gx<500;gx+=60){
+    var gl=document.createElementNS(ns,'line');
+    gl.setAttribute('x1',gx);gl.setAttribute('y1',20);gl.setAttribute('x2',gx);gl.setAttribute('y2',380);
+    gl.setAttribute('stroke','rgba(255,255,255,.025)');gl.setAttribute('stroke-width','1');
+    svg.appendChild(gl);
+  }
+
+  // Tables
+  PTABLES.forEach(function(t){
+    var col = scol(t.s);
+    var g = document.createElementNS(ns,'g');
+    g.style.cursor='pointer';
+    // Glow
+    var glow=document.createElementNS(ns,'circle');
+    glow.setAttribute('cx',t.x);glow.setAttribute('cy',t.y);glow.setAttribute('r',t.r+5);
+    glow.setAttribute('fill',col);glow.setAttribute('opacity','0.1');
+    g.appendChild(glow);
+    // Circle
+    var c=document.createElementNS(ns,'circle');
+    c.setAttribute('cx',t.x);c.setAttribute('cy',t.y);c.setAttribute('r',t.r);
+    c.setAttribute('fill','rgba(255,255,255,.05)');
+    c.setAttribute('stroke',col);c.setAttribute('stroke-width','1.5');
+    g.appendChild(c);
+    // Chairs
+    var cc=t.seats>6?8:t.seats>4?6:t.seats>2?4:2;
+    for(var ci=0;ci<cc;ci++){
+      var ang=(Math.PI*2/cc)*ci-Math.PI/2;
+      var cd=document.createElementNS(ns,'circle');
+      cd.setAttribute('cx',t.x+Math.cos(ang)*(t.r+5));
+      cd.setAttribute('cy',t.y+Math.sin(ang)*(t.r+5));
+      cd.setAttribute('r','2.5');cd.setAttribute('fill',col);cd.setAttribute('opacity','0.45');
+      g.appendChild(cd);
+    }
+    // Label
+    var lbl=document.createElementNS(ns,'text');
+    lbl.setAttribute('x',t.x);lbl.setAttribute('y',t.y+3.5);
+    lbl.setAttribute('text-anchor','middle');lbl.setAttribute('font-size','7');
+    lbl.setAttribute('font-weight','600');lbl.setAttribute('fill',col);
+    lbl.setAttribute('font-family','Inter,sans-serif');lbl.textContent=t.id;
+    g.appendChild(lbl);
+    svg.appendChild(g);
+  });
+
+  // Legend
+  var legData=[['Available','#3DB87A'],['Occupied','#E05252'],['Reserved','#E8773F'],['Seated','#5B9CF6']];
+  legData.forEach(function(ld,i){
+    var gx=20+i*110,gy=388;
+    var dc=document.createElementNS(ns,'circle');
+    dc.setAttribute('cx',gx);dc.setAttribute('cy',gy);dc.setAttribute('r','4');dc.setAttribute('fill',ld[1]);
+    svg.appendChild(dc);
+    var dt=document.createElementNS(ns,'text');
+    dt.setAttribute('x',gx+8);dt.setAttribute('y',gy+3.5);
+    dt.setAttribute('font-size','8');dt.setAttribute('fill','rgba(255,255,255,.4)');
+    dt.setAttribute('font-family','Inter,sans-serif');dt.textContent=ld[0];
+    svg.appendChild(dt);
+  });
+}
+
+// Filter tab clicks
+document.querySelectorAll('.filter-btn').forEach(function(b){
+  b.onclick=function(){
+    var grp=this.parentElement;
+    grp.querySelectorAll('.filter-btn').forEach(function(x){x.classList.remove('on')});
+    this.classList.add('on');
+  };
+});
+</script>

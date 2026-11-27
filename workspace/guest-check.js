@@ -1,0 +1,13 @@
+const {chromium}=require('playwright');
+(async()=>{const b=await chromium.launch();const p=await b.newPage({viewport:{width:390,height:844}});
+const errs=[];p.on('pageerror',e=>errs.push(e.message));
+await p.goto('file://'+process.cwd()+'/guest-confirmation.html?demo=1');
+const out=[];const step=async(n,f)=>{try{await f();out.push('ok   '+n)}catch(e){out.push('FAIL '+n+' :: '+e.message.split('\n')[0])}};
+await step('QR is drawn',async()=>{if(!(await p.locator('.qr svg').count()))throw new Error('no svg')});
+await step('QR encodes only the link',async()=>{const t=await p.evaluate(()=>window.TV_QR_TEXT);if(!t.startsWith('https://tablevue.app/r/')||/Ahmed|\+966|@/.test(t))throw new Error(t)});
+await step('terms with version shown',async()=>{const t=await p.textContent('body');if(!t.includes('version 2')||!t.includes('48 hours'))throw new Error('terms missing')});
+await step('maps link is a Google Maps search',async()=>{const href=await p.getAttribute('a.btn','href');if(!href.startsWith('https://www.google.com/maps/search/'))throw new Error(href)});
+await step('no horizontal overflow at 390px',async()=>{const w=await p.evaluate(()=>document.documentElement.scrollWidth);if(w>390)throw new Error('scrollWidth '+w)});
+await p.screenshot({path:'guest-mobile.png'});
+await b.close();
+console.log(out.join('\n'));console.log(errs.length?'JS errors: '+errs.join(' | '):'no JS errors');})();

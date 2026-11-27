@@ -1,0 +1,10 @@
+{
+  "cloudUrl": "https://YOUR-PROJECT.supabase.co",
+  "siteId": "kilo-jeddah",
+  "agentId": "agent-kilo-jeddah-1",
+  "pollMs": 2000,
+  "heartbeatMs": 30000,
+  "printers": [
+    { "id": "check-desk", "name": "Host stand check printer", "ip": "192.168.10.50", "port": 9100, "paper": 80, "drawer": false }
+  ]
+}

@@ -1,0 +1,14 @@
+const {chromium}=require('playwright');
+(async()=>{const b=await chromium.launch();const out=[];const errs=[];
+const step=async(n,f)=>{try{await f();out.push('ok   '+n)}catch(e){out.push('FAIL '+n+' :: '+e.message.split('\n')[0])}};
+const p=await b.newPage({viewport:{width:1280,height:860}});p.on('pageerror',e=>errs.push(e.message));
+await p.goto('file://'+process.cwd()+'/tablevue-ipad-v20.html');
+await step('booked booking has no guest-confirmation button',async()=>{await p.click('.rl[title="Today"]');await p.locator('#content .qi:has-text("Aisha Rahman")').first().click();await p.waitForSelector('#drawer.on');if(await p.locator('#drawer .btn:text-is("Guest confirmation")').count())throw new Error('button shown for booked')});
+await step('confirm first, then the button appears',async()=>{await p.click('#drawer .btn:text-is("Confirm")').catch(()=>{});await p.waitForTimeout(150);await p.locator('#content .qi:has-text("Aisha Rahman")').first().click();await p.waitForSelector('#drawer.on');if(!(await p.locator('#drawer .btn:text-is("Guest confirmation")').count()))throw new Error('no button after confirm')});
+await step('cancelling a confirmed booking revokes the link',async()=>{await p.click('#drawer .btn:text-is("Cancel")');await p.click('#overlay .btn:text-is("Guest request")');const d=await p.textContent('#drawer');if(d.includes('Guest confirmation'))throw new Error('still offered');});
+await p.close();
+const g=await b.newPage();g.on('pageerror',e=>errs.push(e.message));
+await g.addInitScript(()=>{window.TV_RESERVATION={restaurant:{name:'Kilo Jeddah',address:'x',mapsQuery:'x',phone:'+966 12 000 0000'},reservation:{ref:'T',token:'T',guestFirst:'A',date:'2026-11-27',time:'20:00',duration:'90 min',covers:2,status:'booked'},terms:{version:1,text:'t',acceptedAt:'2026-11-25'},deposit:{amount:0},linkBase:'https://tablevue.app/r/'}});
+await step('guest page hides QR for unconfirmed booking',async()=>{await g.goto('file://'+process.cwd()+'/guest-confirmation.html');if(await g.locator('svg').count())throw new Error('QR shown');if(!(await g.textContent('body')).includes('not confirmed'))throw new Error('no message')});
+await b.close();
+console.log(out.join('\n'));console.log(errs.length?'JS errors: '+errs.join(' | '):'no JS errors');})();

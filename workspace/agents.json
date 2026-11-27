@@ -1,0 +1,50 @@
+[
+  {
+    "id": "session_01XJcDogh7d3wiYtDpue6c2V",
+    "name": "Senior Full-Stack Developer",
+    "role": "Full-Stack Engineer",
+    "level": "Staff Level",
+    "icon": "⚡",
+    "color": "dev",
+    "experience_years": 15,
+    "status": "active",
+    "domain": "Frontend · Backend · APIs · Cloud",
+    "skills": ["React 18","Next.js","TypeScript","Node.js","FastAPI","PostgreSQL","Redis","AWS","TDD","GraphQL"]
+  },
+  {
+    "id": "session_01XJcDojefbxEAGoU8GghXdT",
+    "name": "Senior DevOps Engineer",
+    "role": "Platform / SRE",
+    "level": "Principal Level",
+    "icon": "🔧",
+    "color": "devops",
+    "experience_years": 15,
+    "status": "active",
+    "domain": "Infrastructure · CI/CD · Reliability · Security",
+    "skills": ["Kubernetes","Terraform","GitHub Actions","ArgoCD","Prometheus","Grafana","Vault","AWS","Docker","Istio"]
+  },
+  {
+    "id": "session_01XJcDoimmiXmqYe1HrqkQeF",
+    "name": "Senior QA Engineer / SDET",
+    "role": "Quality & Test Automation",
+    "level": "Lead Level",
+    "icon": "🛡️",
+    "color": "qa",
+    "experience_years": 15,
+    "status": "active",
+    "domain": "Automation · Performance · Security · Accessibility",
+    "skills": ["Playwright","Jest","k6","Pact","pytest","Postman","OWASP ZAP","BDD","Axe-core","Allure"]
+  },
+  {
+    "id": "session_01XJcDoggUus2Cd66KZBjSaY",
+    "name": "Senior Software Architect",
+    "role": "Solutions Architecture",
+    "level": "Principal Architect",
+    "icon": "🏗️",
+    "color": "arch",
+    "experience_years": 15,
+    "status": "active",
+    "domain": "System Design · Architecture · Strategy · Governance",
+    "skills": ["Microservices","Kafka","CQRS","DDD","API Design","Terraform","Zero-Trust","ADRs","SOC2","Multi-cloud"]
+  }
+]

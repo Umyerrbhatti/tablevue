@@ -1,0 +1,13 @@
+const {chromium}=require('playwright');
+(async()=>{const b=await chromium.launch();const out=[];const errs=[];
+const step=async(n,f)=>{try{await f();out.push('ok   '+n)}catch(e){out.push('FAIL '+n+' :: '+e.message.split('\n')[0])}};
+const page=async(data)=>{const p=await b.newPage({viewport:{width:390,height:844}});p.on('pageerror',e=>errs.push(e.message));if(data)await p.addInitScript((d)=>{window.TV_RESERVATION=d},data);await p.goto('file://'+process.cwd()+'/guest-confirmation.html');return p};
+const base={restaurant:{name:'Kilo Jeddah',address:'',mapsQuery:'',phone:''},reservation:{ref:'R',token:'TOK',guestFirst:'A',date:'2026-11-27',time:'20:00',duration:'90 min',covers:2,status:'confirmed'},terms:{version:1,text:'t',accepted:false},deposit:{amount:0},linkBase:'https://tablevue.app/r/'};
+await step('no data: no demo booking shown',async()=>{const p=await page(null);const t=await p.textContent('#app');if(t.includes('Ahmed')||(await p.locator('svg').count()))throw new Error('demo leaked')});
+await step('missing phone/address does not blank the page',async()=>{const p=await page(base);const t=await p.textContent('body');if(!t.includes('Address to be confirmed'))throw new Error('blank or no fallback')});
+await step('unaccepted terms say so',async()=>{const p=await page(base);if(!(await p.textContent('body')).includes('Terms not yet accepted'))throw new Error('claims accepted')});
+await step('cancelled booking gets cancelled message, no QR',async()=>{const p=await page({...base,reservation:{...base.reservation,status:'cancelled'}});if(!(await p.textContent('body')).includes('no longer active')||(await p.locator('svg').count()))throw new Error('wrong')});
+await step('completed gets thank-you message',async()=>{const p=await page({...base,reservation:{...base.reservation,status:'completed'}});if(!(await p.textContent('body')).includes('Thank you for visiting'))throw new Error('wrong')});
+await step('refunded deposit not shown as to be paid',async()=>{const p=await page({...base,deposit:{amount:600,status:'refunded'}});const t=await p.textContent('#app');if(t.includes('to be paid'))throw new Error('wrong label')});
+await b.close();
+console.log(out.join('\n'));console.log(errs.length?'JS errors: '+errs.join(' | '):'no JS errors');})();
