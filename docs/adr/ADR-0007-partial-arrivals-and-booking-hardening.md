@@ -27,6 +27,8 @@
 | D11 | The POS (0006.2) receives party_size as covers. Arrival increments don't send updates; a party-size change sends `update_table`. |
 | D12 | R-01: a pending web request holds slot capacity for **20 min** and then stops counting. Open pending requests are capped per restaurant. The booking page adds per-IP limits and a CAPTCHA. |
 | D13 | R-02: a web request keeps its own contact details and consent. It is linked to a guest profile only when a host confirms it. |
+| D15 | If a host sets a booking to arrived or seated without counting anyone, the system records the **whole party** as arrived (method `status_default`). A partial party must be counted explicitly. Completing a booking with 0 arrivals is refused: use no_show. *(Built in 0007b; needs Umair's confirmation.)* |
+| D16 | Manager approval mechanism: the manager generates a 6-digit, single-use code in their own signed-in session. It is valid for 5 minutes and bound to the booking. The host enters it. The approver is recorded from the code and can never be the same person as the host. *(Built in 0007b.)* |
 | D14 | R-03 to R-07: request hash on idempotency (409 on mismatch, real status on replay), default privileges revoked for TRUNCATE plus a CI check, TRUNCATE guards on the token and request-key tables, and a purge for rpc_rate_limits. |
 
 ## Operational consequences

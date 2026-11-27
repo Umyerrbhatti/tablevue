@@ -59,8 +59,8 @@ select 'G10 expiry = booking end + 24 h: ' || (expires_at = r.ends_at + interval
 set role authenticated; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000a3',false);
 select 'G11 old (reissued) token: ' || (check_in_by_token('20000000-0000-0000-0000-00000000000a',(select v from tok where name='t1'))->>'result');
 select 'G12 case-altered token: ' || (check_in_by_token('20000000-0000-0000-0000-00000000000a',(select upper(v) from tok where name='t2'))->>'result');
-select 'G13 valid token: ' || (check_in_by_token('20000000-0000-0000-0000-00000000000a',(select v from tok where name='t2')))::text;
-select 'G14 second scan: ' || (check_in_by_token('20000000-0000-0000-0000-00000000000a',(select v from tok where name='t2'))->>'result');
+select 'G13 valid token, host confirms 4 arriving (0007b: count is explicit): ' || (check_in_by_token('20000000-0000-0000-0000-00000000000a',(select v from tok where name='t2'),4,'key-g13-0001'))::text;
+select 'G14 second scan (lookup): ' || (check_in_by_token('20000000-0000-0000-0000-00000000000a',(select v from tok where name='t2'))->>'result');
 insert into tok values ('t3', issue_guest_token('60000000-0000-0000-0000-000000000002'));
 select 'G15 booking in 2 days: ' || (check_in_by_token('20000000-0000-0000-0000-00000000000a',(select v from tok where name='t3'))->>'result');
 do $$ begin perform check_in_by_token('20000000-0000-0000-0000-00000000000b','x'); raise exception 'G16 FAIL';
