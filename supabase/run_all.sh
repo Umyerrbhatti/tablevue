@@ -6,8 +6,9 @@ MIG=(20261124120000_guest_crm_tags_feedback 20261125080000_fine_dining_p1 202611
      20261125090000_print_agents 20261126070000_fix_erasure_append_only
      20261126080000_harden_privileges
      20261126120000_guest_links_booking_requests
-     20261127090000_guest_link_expire_on_arrival)
-for suite in 0002_guest_crm_behaviour 0003_0004_behaviour 0005_print_agents_behaviour 0005_1_erasure_behaviour 0005_2_privileges_behaviour 0006_guest_links_booking_behaviour 0006_1_expire_on_arrival_behaviour; do
+     20261127090000_guest_link_expire_on_arrival
+     20261127100000_pos_push_on_seating)
+for suite in 0002_guest_crm_behaviour 0003_0004_behaviour 0005_print_agents_behaviour 0005_1_erasure_behaviour 0005_2_privileges_behaviour 0006_guest_links_booking_behaviour 0006_1_expire_on_arrival_behaviour 0006_2_pos_push_behaviour; do
   db="tv_test_${suite%%_*}_$$"
   psql "$PGURL/postgres" -qc "drop database if exists $db" -c "create database $db"
   psql "$PGURL/$db" -q -v ON_ERROR_STOP=1 -f tests/local_supabase_stub.sql

@@ -91,7 +91,7 @@ do $$ begin
 insert into pos_integrations (org_id,restaurant_id,provider,credentials_secret_id) values
  ('10000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-00000000000a','foodics',gen_random_uuid());
 update reservations set party_size=4 where id='60000000-0000-0000-0000-000000000004';
-select 'T17 outbox job enqueued: ' || count(*) from integration_jobs where payload->>'reservation_id'='60000000-0000-0000-0000-000000000004';
+select 'T17 outbox: no POS job for a booking not in the venue: ' || count(*) || ' (expect 0; 0006.2 pushes on seating)' from integration_jobs where payload->>'reservation_id'='60000000-0000-0000-0000-000000000004';
 
 -- ========== RLS as Host A (restaurant A only) ==========
 set role authenticated; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000a3',false);
