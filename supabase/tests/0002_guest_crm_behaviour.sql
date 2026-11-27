@@ -65,7 +65,7 @@ insert into reservations (id,restaurant_id,guest_id,party_size,starts_at,status)
  ('60000000-0000-0000-0000-000000000005','20000000-0000-0000-0000-00000000000a','50000000-0000-0000-0000-000000000001',3,'2026-11-20 17:00+00','completed');
 insert into reviews (reservation_id,rating,comment,source) values
  ('60000000-0000-0000-0000-000000000005',5,'Wonderful','host'),
- ('60000000-0000-0000-0000-000000000001',2,'Sauce had dairy','guest-sms');
+ ('60000000-0000-0000-0000-000000000001',2,'Sauce had dairy','guest-whatsapp');
 select 'T10 avg_rating=' || avg_rating || ' count=' || review_count from guests where id='50000000-0000-0000-0000-000000000001';
 select 'T11 rating<=3 auto follow_up: ' || follow_up from reviews where rating=2;
 update reviews set rating=4 where rating=2;
