@@ -25,3 +25,18 @@ for suite in 0002_guest_crm_behaviour 0003_0004_behaviour 0005_print_agents_beha
   psql "$PGURL/$db" -q -f "tests/$suite.sql" 2>&1 | sed -E 's/^psql:[^ ]+ (NOTICE|ERROR): +/\1 /' | grep -vE '^$|^0000'
   psql "$PGURL/postgres" -qc "drop database $db"
 done
+
+# QA suites (Rami): run on their own fresh chains. Known open item: PE05b (D9, pending Umair) stays red.
+apply_chain() {
+  psql "$PGURL/postgres" -qc "drop database if exists $1" -c "create database $1"
+  psql "$PGURL/$1" -q -v ON_ERROR_STOP=1 -f tests/local_supabase_stub.sql
+  for run in 1 2; do for m in "${MIG[@]}"; do psql "$PGURL/$1" -q -v ON_ERROR_STOP=1 -f "migrations/$m.sql" >/dev/null; done; done
+}
+db="tv_test_qa_$$"; apply_chain "$db"
+echo "=== qa/0007_partial_arrivals_behaviour (chain applied twice)"
+psql "$PGURL/$db" -q -f tests/qa/0007_partial_arrivals_behaviour.sql 2>&1 | grep -E ' (PASS|FAIL) ' || true
+psql "$PGURL/postgres" -qc "drop database $db"
+db="tv_test_qc_$$"; apply_chain "$db"
+echo "=== qa/0007_concurrency (two real connections)"
+PGURL="$PGURL" DB="$db" ./tests/qa/0007_concurrency.sh 2>&1 | grep -E ' (PASS|FAIL) |SEED FAIL' || true
+psql "$PGURL/postgres" -qc "drop database $db"
