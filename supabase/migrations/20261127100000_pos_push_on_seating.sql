@@ -21,6 +21,10 @@
 -- and closes ghost tables (QA P-2).
 -- Delivery stays asynchronous: jobs go to integration_jobs (outbox); the worker calls the POS
 -- in seq order per reservation and retries; clients retry on SQLSTATE 40001.
+-- Catch-up covers reservations that ended within the last day; an integration paused for longer
+-- relies on the POS auto-closing stale checks.
+-- Unassigning a table = DELETE from reservation_tables (is_active is derived from the booking
+-- status by a trigger and cannot be set by the client).
 -- Payload carries no guest name, phone, email or allergy data (data minimisation).
 -- Covers = party_size. Status contract unchanged.
 -- ============================================================================
@@ -97,8 +101,14 @@ begin
       'starts_at', r.starts_at,
       'occurred_at', now(),
       'seq', v_seq);
-    insert into public.integration_jobs (org_id, restaurant_id, integration_id, kind, idempotency_key, payload)
-    values (r.org_id, r.restaurant_id, p.id, 'pos.' || v_kind, p.id || ':' || r.id || ':' || v_seq, v_payload);
+    begin
+      insert into public.integration_jobs (org_id, restaurant_id, integration_id, kind, idempotency_key, payload)
+      values (r.org_id, r.restaurant_id, p.id, 'pos.' || v_kind, p.id || ':' || r.id || ':' || v_seq, v_payload);
+    exception when unique_violation then
+      -- A concurrent transaction already sent this seq (only possible under REPEATABLE READ /
+      -- SERIALIZABLE). Surface it as a serialization failure so clients retry (QA P-5).
+      raise exception 'concurrent POS sync for reservation %, retry', r.id using errcode = '40001';
+    end;
     insert into public.pos_sync_state (integration_id, reservation_id, restaurant_id, last_seq, last_event, last_payload)
     values (p.id, r.id, r.restaurant_id, v_seq, v_kind, v_payload)
     on conflict (integration_id, reservation_id) do update
@@ -157,6 +167,9 @@ drop trigger if exists pos_integrations_catch_up on public.pos_integrations;
 create trigger pos_integrations_catch_up
   after insert or update of status on public.pos_integrations
   for each row execute function app.pos_integrations_catch_up();
+
+comment on column public.reservation_tables.is_active is
+  'Derived from the reservation status by trigger; clients cannot set it. To unassign a table, DELETE the row.';
 
 revoke all on function app.reservations_pos_sync(), app.reservation_tables_pos_sync(),
   app.pos_integrations_catch_up() from public, anon, authenticated;
