@@ -1,7 +1,7 @@
 # UNREVIEWED DRAFT: Consent wording v1 (working copy)
 
 **Status:** v1 working copy. Umair approved it as the working copy on 2026-11-28 (relayed by the coordinator). Legal review still gates go-live.
-**Consent records:** kept until the guest is erased. This matches the schema: `consents` is append-only and its rows are removed only by guest erasure (cascade). This rule covers the consent record only. Umair decided the allergy data follows the same rule. This conflicts with D9's 30-day purge (see section 3); legal must confirm it, and the purge code has not been changed.
+**Consent records:** kept until the guest is erased. This matches the schema: `consents` is append-only and its rows are removed only by guest erasure (cascade). Allergy data follows its own rule (section 3).
 **Not yet:** Needs legal review (PDPL) and a review by a native Arabic speaker before use.
 Nothing in this file is shown to guests until legal signs it off. The send guard blocks every message until then (`messaging_settings.sends_enabled = false`).
 Placeholders: `{restaurant}`, `{channel}` (WhatsApp or email). Each text maps to a `consents.purpose` value.
@@ -33,19 +33,36 @@ Open points are marked **[LEGAL]** and link to docs/messaging/OPEN_QUESTIONS.md.
 - "One message per visit" is a proposal, not a rule from the sources (Q8).
 - Q10: should STOP also withdraw feedback requests? The draft says yes.
 
-## 3. Allergy and dietary data (`health_data_allergy`)
+## 3. Allergy and dietary data (`health_data_allergy`, plus a proposed "remember" consent)
 
+Rule (Umair, 2026-11-28, relayed by the coordinator; intended to follow Saudi PDPL, which legal must confirm):
+- Structured allergy data (allergen code, severity) is kept on the guest profile **only** with a separate, explicit "remember for future visits" consent.
+- Profile allergy data is deleted after **24 months without a visit**, when the guest withdraws consent, or when the guest is erased, whichever comes first.
+- Desk notes and free text (including companion notes in `reservation_health_notes`) are deleted **30 days** after the visit. This matches D9.
+
+### 3a. For this visit (required to record any allergy)
 **English**
-> I agree that {restaurant} may record the allergies and dietary needs I share, including those of people in my party, so that the kitchen can prepare our food safely. Only the kitchen and service staff who need it will see this information. It is never used for marketing or included in messages. It is kept until I ask for my guest profile to be deleted. Giving this consent is optional, but without it the restaurant cannot record allergy details for this booking.
+> I agree that {restaurant} may record the allergies and dietary needs I share for this booking, including those of people in my party, so that the kitchen can prepare our food safely. Only staff who need it to prepare and serve our food will see it. It is never used for marketing or included in messages. Notes for this visit are deleted 30 days after the visit. This consent is optional, but without it the restaurant cannot record allergy details for this booking.
 
 **Arabic**
-> أوافق على أن يسجّل {restaurant} ما أشاركه من حساسية غذائية واحتياجات غذائية، بما في ذلك ما يخص المرافقين لي، حتى يتمكن المطبخ من إعداد طعامنا بأمان. لا يطّلع على هذه المعلومات إلا فريق المطبخ والخدمة الذين يحتاجونها. لا تُستخدم هذه المعلومات للتسويق ولا تُضمَّن في أي رسالة. وتُحفظ إلى أن أطلب حذف ملفي كضيف. هذه الموافقة اختيارية، ولكن بدونها لا يستطيع المطعم تسجيل تفاصيل الحساسية لهذا الحجز.
+> أوافق على أن يسجّل {restaurant} ما أشاركه من حساسية غذائية واحتياجات غذائية لهذا الحجز، بما في ذلك ما يخص المرافقين لي، حتى يتمكن المطبخ من إعداد طعامنا بأمان. لا يطّلع على هذه المعلومات إلا من يحتاجها من الفريق لإعداد طعامنا وتقديمه. لا تُستخدم للتسويق ولا تُضمَّن في أي رسالة. تُحذف ملاحظات هذه الزيارة بعد 30 يوماً من الزيارة. هذه الموافقة اختيارية، ولكن بدونها لا يستطيع المطعم تسجيل تفاصيل الحساسية لهذا الحجز.
+
+### 3b. Remember for future visits (separate, optional tick box, never pre-ticked)
+**English**
+> Remember my allergies for future visits. {restaurant} will keep my allergy details (for example the allergen and how severe it is) on my guest profile so I do not have to repeat them. They are deleted after 24 months without a visit, as soon as I withdraw this consent, or when I ask for my guest profile to be deleted. This covers my own allergies only, not those of people in my party.
+
+**Arabic**
+> تذكّر الحساسية الغذائية الخاصة بي في الزيارات القادمة. سيحتفظ {restaurant} بتفاصيل الحساسية الخاصة بي (مثل نوع المادة المسببة ودرجة شدتها) في ملفي كضيف حتى لا أحتاج إلى تكرارها. تُحذف هذه التفاصيل بعد 24 شهراً دون زيارة، أو فور سحبي لهذه الموافقة، أو عند طلبي حذف ملفي كضيف. تشمل هذه الموافقة الحساسية الخاصة بي فقط، ولا تشمل المرافقين لي.
 
 **[LEGAL]**
-- **[LEGAL, conflict with D9]** Umair decided on 2026-11-28 (relayed by the coordinator) that allergy data follows the consent-record rule: it is kept until the guest is deleted. ADR-0007 D9 says it is purged after 30 days (pending legal review), and the existing `reservation_health_notes` purge in migration 0007 was not changed. Legal must confirm that keeping health data until erasure is lawful and proportionate. Then either ADR-0007 D9 and the purge change, or this text goes back to 30 days.
-- Companion allergy notes have no guest profile (D9), so "until the guest is deleted" needs a defined trigger for them. Is it erasure of the booker?
-- Can the booker consent on behalf of companions (D9)?
-- "Kitchen and service staff" conflicts with D9 ("kitchen-only") and with the open QA item PE05b, which shows that hosts can currently read these notes. Legal and Umair need to settle who may see this data before this text is used.
+- Does the rule above, including the 24-month and 30-day periods, meet PDPL requirements for health data? Is a separate explicit consent for profile retention required and enough?
+- Can the booker consent for companions for the visit only (3a)? 3b excludes companions on purpose. Legal should confirm that this is right.
+- 3a says "only staff who need it". D9 says kitchen-only, and QA item PE05b shows hosts can currently read companion notes. That access rule needs a decision.
+
+**Not yet in code** (needs a reviewed migration before go-live):
+- No consent purpose exists for "remember for future visits". Proposal: add a new `consents.purpose` value, e.g. `health_data_allergy_profile`.
+- `guest_allergens` has no 24-month purge and no delete-on-withdrawal.
+- The existing 30-day purge of `reservation_health_notes` (0007b) already matches the free-text rule. Check that it also covers desk notes and allergy free text held elsewhere.
 
 ---
 
