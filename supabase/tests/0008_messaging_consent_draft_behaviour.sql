@@ -52,6 +52,13 @@ raise exception 'M09 FAIL'; exception when sqlstate '22023' then raise notice 'M
 do $$ begin perform queue_guest_message('60000000-0000-0000-0000-000000000001','deposit_topup','whatsapp','{"guest_request":"x"}');
 raise exception 'M10 FAIL'; exception when sqlstate '22023' then raise notice 'M10 PASS undeclared free-text parameter rejected'; end $$;
 
+select 'M36 default: every send blocked until legal sign-off: ' || (queue_guest_message('60000000-0000-0000-0000-000000000001','deposit_topup','whatsapp','{}','91000000-0000-0000-0000-000000000001')).block_reason;
+do $$ begin update public.messaging_settings set sends_enabled = true; raise exception 'M37 FAIL';
+exception when insufficient_privilege then raise notice 'M37 PASS service_role cannot lift the send block'; end $$;
+-- The remaining checks test the guard's rules with the block lifted inside this throwaway database only.
+reset role;
+update messaging_settings set sends_enabled = true, enabled_reason = 'local test only';
+set role service_role;
 -- D7: deposit messages only after provider confirmation
 select 'M11 topup before webhook confirms: ' || (queue_guest_message('60000000-0000-0000-0000-000000000001','deposit_topup','whatsapp','{"amount":"400"}','91000000-0000-0000-0000-000000000001')).block_reason;
 select 'M12 topup without deposit id: ' || (queue_guest_message('60000000-0000-0000-0000-000000000001','deposit_topup','whatsapp')).block_reason;
@@ -108,3 +115,8 @@ select 'M34 outbox stores no contact column: ' || not exists (select 1 from info
   where table_name='message_outbox' and column_name in ('phone','phone_e164','email','recipient'));
 select 'M35 new functions are security definer with fixed search_path: ' || bool_and(p.prosecdef and p.proconfig @> array['search_path=""'])
   from pg_proc p where p.proname in ('queue_guest_message','handle_inbound_stop','consent_granted');
+reset role;
+update messaging_settings set sends_enabled = false, enabled_reason = null;
+set role service_role;
+select 'M38 block restored, transactional to a web request blocked again: ' || (queue_guest_message('60000000-0000-0000-0000-000000000003','test_ack','whatsapp')).block_reason;
+reset role;

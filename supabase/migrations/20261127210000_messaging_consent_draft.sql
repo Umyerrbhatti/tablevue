@@ -102,6 +102,19 @@ alter table public.message_outbox enable row level security;
 revoke all on public.message_outbox from anon, authenticated;
 
 -- ---------------------------------------------------------------------------
+-- 4b. Global send block: every send is blocked until legal sign-off.
+-- Only a reviewed migration (table owner) can switch it on; service_role cannot.
+-- ---------------------------------------------------------------------------
+create table if not exists public.messaging_settings (
+  singleton      boolean primary key default true check (singleton),
+  sends_enabled  boolean not null default false,
+  enabled_reason text
+);
+insert into public.messaging_settings (singleton) values (true) on conflict do nothing;
+alter table public.messaging_settings enable row level security;
+revoke all on public.messaging_settings from anon, authenticated, service_role;
+
+-- ---------------------------------------------------------------------------
 -- 5. Send guard
 -- ---------------------------------------------------------------------------
 create or replace function public.queue_guest_message(
@@ -133,6 +146,7 @@ begin
   end if;
 
   v_reason := case
+    when not coalesce((select sends_enabled from public.messaging_settings), false) then 'legal_signoff_pending'
     when not t.active then 'template_inactive'
     -- D13: an unlinked web request has no marketing/feedback consent (OPEN Q4)
     when r.guest_id is null and br.reservation_id is not null and br.linked_at is null
@@ -227,6 +241,6 @@ end $$;
 revoke all on function public.handle_inbound_stop(text, text, text, text) from public, anon, authenticated;
 grant execute on function public.handle_inbound_stop(text, text, text, text) to service_role;
 
-revoke truncate on public.message_templates, public.message_outbox, public.deposit_provider_confirmations,
+revoke truncate on public.messaging_settings, public.message_templates, public.message_outbox, public.deposit_provider_confirmations,
                    public.inbound_stop_events from service_role;
 commit;
