@@ -1,0 +1,222 @@
+--- /tmp/claude-0/-home-user/a35065a5-4206-592f-8ecb-7710a975e43a/scratchpad/ipad-patch/ipad-final.body.html	2026-11-26 12:37:23.972777410 +0000
++++ ipad-host.body.html	2026-11-28 16:08:31.598570506 +0000
+@@ -195,2 +195,13 @@
+ .avail.wn{color:var(--warn);border-color:rgba(232,119,63,.4);background:rgba(232,119,63,.07)}
++/* scan → arrive → seat (Umair, 28 Nov) */
++#undo{position:fixed;left:16px;bottom:16px;z-index:61;display:none;align-items:center;gap:12px;background:#222;border:1px solid var(--gold);border-radius:12px;padding:8px 8px 8px 14px;font-size:13px;max-width:calc(100vw - 32px)}
++#undo.on{display:flex}
++.qscan{display:flex;gap:8px;padding:0 10px 10px}
++.qscan .btn{flex:1}
++.seatbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px;background:rgba(61,184,122,.10);border-bottom:1px solid rgba(61,184,122,.45);font-size:13px}
++.seatbar.confirm{background:rgba(201,151,63,.12);border-bottom-color:rgba(201,151,63,.5)}
++.seatbar .msg{flex:1;min-width:200px}
++.seatbar .why{color:var(--late);font-size:12px;width:100%}
++.qmenu{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
++.gsheet .kv{grid-template-columns:110px 1fr}
+ #toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#222;border:1px solid var(--gold);color:var(--txt);padding:9px 16px;border-radius:10px;font-size:12px;z-index:60;opacity:0;pointer-events:none;transition:opacity .2s;max-width:90vw}
+@@ -241,2 +252,3 @@
+ <div id="toast"></div>
++<div id="undo" role="status" aria-live="polite"></div>
+ 
+@@ -12879,2 +12891,102 @@
+ function advance(r){var n=FLOW[FLOW.indexOf(r.status)+1];if(n)setStatus(r,n)}
++/* Host RPCs. In production each call goes to the server, which owns the rules below; these stubs apply the
++   SAME rules locally so the prototype behaves like the server would. The UI never changes status itself. */
++var UNDO_SERVER_MS=60000;   // server-side window for undo (UI shows 8 s)
++var HostAPI={
++  markArrived:function(r){
++    if(r.status!=='confirmed')return Promise.reject(new Error('Only a confirmed booking can be marked arrived.'));
++    if(r.date!==TODAY)return Promise.reject(new Error('This booking is for '+dlabel(r.date)+', not today.'));
++    applyStatus(r,'arrived');r.arrivedAtMs=Date.now();rlog(r,'Marked arrived');return Promise.resolve({ok:true});
++  },
++  undoArrived:function(r){
++    if(r.status!=='arrived'||!r.arrivedAtMs||Date.now()-r.arrivedAtMs>UNDO_SERVER_MS)return Promise.reject(new Error('Too late to undo arrival.'));
++    applyStatus(r,'confirmed');r.arrivedAtMs=null;rlog(r,'Arrival undone');return Promise.resolve({ok:true});
++  },
++  seatReservation:function(r,ids){
++    if(r.status!=='arrived')return Promise.reject(new Error('Mark the guest arrived first.'));
++    for(var i=0;i<ids.length;i++){var f=seatFit(tbl(ids[i]),r);if(!f.ok)return Promise.reject(new Error(f.why))}
++    r.prevTables=r.tables.slice();r.tables=ids.slice();applyStatus(r,'seated');r.stage=null;r.seatedAtMs=Date.now();
++    rlog(r,'Seated at '+ids.join('+'));return Promise.resolve({ok:true});
++  },
++  undoSeat:function(r){
++    if(r.status!=='seated'||!r.seatedAtMs||Date.now()-r.seatedAtMs>UNDO_SERVER_MS)return Promise.reject(new Error('Too late to undo seating.'));
++    r.tables=(r.prevTables||[]).slice();applyStatus(r,'arrived');r.seatedAtMs=null;rlog(r,'Seating undone (seat_voided)');return Promise.resolve({ok:true});
++  }
++};
++/* Can reservation r be seated at table t right now? One table, whole party. */
++function seatFit(t,r){
++  if(!t)return {ok:false,why:'Unknown table'};
++  if(t.blocked)return {ok:false,why:t.id+' is out of service'};
++  if(t.dirty)return {ok:false,why:t.id+' needs cleaning first'};
++  if(t.seats<r.party)return {ok:false,why:'Seats '+t.seats+', too small for party of '+r.party};
++  if((t.minSeats||1)>r.party)return {ok:false,why:t.id+' needs at least '+t.minSeats+' guests'};
++  var c=conflict(t.id,TODAY,S.now,r.dur,r.id);
++  if(c)return {ok:false,why:t.id+': '+c};
++  return {ok:true};
++}
++/* 8-second undo bar */
++function showUndo(msg,fn){
++  var el=$('undo');clearTimeout(showUndo._t);
++  var b=h('button',{class:'btn sm p',onclick:function(){clearTimeout(showUndo._t);el.classList.remove('on');fn()}},'Undo');
++  put(el,[h('span',null,msg),b]);el.classList.add('on');
++  showUndo._t=setTimeout(function(){el.classList.remove('on');el.replaceChildren()},8000);
++}
++function hideUndo(){clearTimeout(showUndo._t);$('undo').classList.remove('on');$('undo').replaceChildren()}
++/* Step 2: guest sheet after a good scan */
++function guestSheet(r){
++  var occ=r.tags.filter(function(t){return ['Birthday','Anniversary','Business','Proposal','Celebration'].indexOf(t)>=0});
++  var fl=flagsOf(r);
++  openModal('Guest · '+r.name,[
++    h('div',{class:'gsheet'},h('dl',{class:'kv'},
++      h('dt',null,'Name'),h('dd',null,r.name),
++      h('dt',null,'Party'),h('dd',null,r.party+' guests'),
++      h('dt',null,'Time'),h('dd',null,fmt(r.start)+(r.date!==TODAY?' · '+dlabel(r.date):'')),
++      h('dt',null,'Status'),h('dd',null,badge(r.status)),
++      h('dt',null,'Occasion'),h('dd',null,occ.length?occ.map(tagChip):'—'),
++      h('dt',null,'Notes'),h('dd',null,[r.request?h('div',{style:'color:#8db6f7'},'✎ '+r.request):null,r.notes?h('div',null,'Staff: '+r.notes):null,(!r.request&&!r.notes)?'—':null]))),
++    fl.length?h('div',{class:'row'},fl.map(function(f){return h('span',{class:'badge',style:'background:'+FLAG[f].c+';color:#000'},FLAG[f].g+' '+FLAG[f].l)})):null],
++    [h('button',{class:'btn',onclick:closeModal},'Close'),
++     r.status==='confirmed'?h('button',{class:'btn p',id:'gs-arrive',onclick:function(){closeModal();markArrived(r)}},'Mark arrived'):null]);
++}
++/* Step 3 */
++function markArrived(r){
++  HostAPI.markArrived(r).then(function(){
++    S.qtab='arrived';startSeating(r);
++    showUndo(r.name+' marked arrived',function(){
++      HostAPI.undoArrived(r).then(function(){if(S.seatFor===r.id)stopSeating();S.qtab='upcoming';toast('Arrival undone for '+r.name);render()},function(e){toast(e.message)});
++    });
++  },function(e){toast(e.message)});
++}
++/* Step 4–6: seat mode on the floor plan */
++function startSeating(r){S.seatFor=r.id;S.seatPick=null;S.seatWhy='';S.view='floor';S.viewT=S.now;render(true)}
++function stopSeating(){S.seatFor=null;S.seatPick=null;S.seatWhy=''}
++function seatTarget(){var r=S.seatFor&&S.res.filter(function(x){return x.id===S.seatFor})[0];return r&&r.status==='arrived'?r:null}
++function seatTap(t){
++  var r=seatTarget();if(!r)return;
++  var f=seatFit(t,r);
++  if(!f.ok){S.seatWhy=f.why;S.seatPick=null;renderContent();return}
++  S.seatWhy='';S.seatPick=t.id;renderContent();
++  setTimeout(function(){var b=document.getElementById('seat-go');if(b)b.focus()},0);
++}
++function seatConfirm(){
++  var r=seatTarget(),tid=S.seatPick;if(!r||!tid)return;
++  HostAPI.seatReservation(r,[tid]).then(function(){
++    stopSeating();S.qtab='seated';render(true);
++    showUndo(r.name+' seated at '+tid,function(){
++      HostAPI.undoSeat(r).then(function(){S.qtab='arrived';startSeating(r);toast('Seating undone · '+r.name+' is back in Arrived')},function(e){toast(e.message)});
++    });
++  },function(e){S.seatWhy=e.message;S.seatPick=null;renderContent()});
++}
++function seatBar(){
++  var r=seatTarget();if(!r)return null;
++  var who=r.name+' ('+r.party+')';
++  if(S.seatPick)return h('div',{class:'seatbar confirm',role:'region','aria-label':'Confirm seating'},
++    h('span',{class:'msg'},'Seat '+who+' at '+S.seatPick+'?'),
++    h('button',{class:'btn p',id:'seat-go',onclick:seatConfirm},'Seat guest'),
++    h('button',{class:'btn',onclick:function(){S.seatPick=null;renderContent()}},'Choose another'));
++  return h('div',{class:'seatbar',role:'region','aria-label':'Seat guest'},
++    h('span',{class:'msg'},'Tap a green table for '+who),
++    h('button',{class:'btn',onclick:function(){stopSeating();renderContent()}},'Not now'),
++    S.seatWhy?h('div',{class:'why',role:'alert'},S.seatWhy):null);
++}
+ function setStatus(r,st){
+@@ -13305,2 +13417,3 @@
+ function stars(n){return '★'.repeat(n)+'☆'.repeat(5-n)}
++function occasionOf(r){return r.tags.filter(function(t){return ['Birthday','Anniversary','Business','Proposal','Celebration'].indexOf(t)>=0}).join(', ')}
+ function tagChip(t){return h('span',{class:'chip'+(t==='VIP'?' vip':t==='Allergy'?' al':'')},t)}
+@@ -13366,3 +13479,2 @@
+     h('button',{class:'btn p',onclick:function(){walkinForm()}},'+ Walk-in'),
+-    h('button',{class:'btn',onclick:openScan},'Scan QR'),
+     h('button',{class:'btn bell',onclick:openLog,'aria-label':'Activity'},'Activity',S.unread?h('i',null,S.unread):null),
+@@ -13417,5 +13529,9 @@
+     if(o.mode==='server'){stroke=srv(t.server).c;fill=stroke+'30'}
+-    var g=sv('g',{class:'tbl',opacity:dim?'.22':'1',onclick:function(){o.onTable(t)}});
++    var fitOk=o.seatFor&&!dim;
++    if(fitOk&&o.sel!==t.id){stroke='#3DB87A'}
++    var g=sv('g',{class:'tbl',opacity:dim?'.22':'1',onclick:function(){o.onTable(t)},role:'button',tabindex:'0','aria-label':'Table '+t.id+', '+t.seats+' seats'+(o.seatFor?(fitOk?', available for this party':', not available'):''),
++      onkeydown:function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();o.onTable(t)}}});
++    g.appendChild(sv('circle',{cx:t.x,cy:t.y,r:Math.max(t.r+9,24),fill:'transparent','pointer-events':'all'}));   // ≥44px touch target on iPad
+     for(var i=0;i<t.seats;i++){var ang=Math.PI*2*i/t.seats-Math.PI/2;g.appendChild(sv('circle',{cx:t.x+(t.r+6)*Math.cos(ang),cy:t.y+(t.r+6)*Math.sin(ang),r:2.6,fill:'#4a4642'}))}
+-    g.appendChild(sv('circle',{class:'main',cx:t.x,cy:t.y,r:t.r,fill:fill,stroke:o.sel===t.id?'#E8B55A':stroke,'stroke-width':o.sel===t.id?3:2}));
++    g.appendChild(sv('circle',{class:'main',cx:t.x,cy:t.y,r:t.r,fill:fill,stroke:o.sel===t.id?'#E8B55A':stroke,'stroke-width':o.sel===t.id||fitOk?3.5:2}));
+     var tx=sv('text',{x:t.x,y:t.y-1,'text-anchor':'middle',fill:'#F0EBE0','font-size':'10','font-weight':'700','font-family':'Space Grotesk'});tx.textContent=t.id;g.appendChild(tx);
+@@ -13423,3 +13539,3 @@
+     if(o.mode==='server')sub=srv(t.server).name;
+-    else if(a.st==='seated')sub=fmtD(Math.max(0,o.T-(a.res.seatedAt==null?a.res.start:a.res.seatedAt)));
++    else if(a.st==='seated')sub=a.res.name.split(' ')[0].slice(0,8)+' '+fmtS(a.res.seatedAt==null?a.res.start:a.res.seatedAt);
+     else if(a.st==='reserved')sub=fmtS(a.res.start);
+@@ -13429,2 +13545,7 @@
+     if(a.res&&isLate(a.res)&&o.mode!=='server')g.appendChild(sv('circle',{cx:t.x+t.r-3,cy:t.y-t.r+3,r:4,fill:'#E05252'}));
++    if(a.res&&o.mode!=='server'&&a.st!=='blocked'&&occasionOf(a.res)){
++      var ox=t.x+t.r-1,oy=t.y+t.r-1,oc=sv('g',null);oc.appendChild(sv('circle',{cx:ox,cy:oy,r:5.5,fill:'#C9973F'}));
++      var ot=sv('text',{x:ox,y:oy+2.6,'text-anchor':'middle',fill:'#000','font-size':'7','font-weight':'700','font-family':'Inter'});ot.textContent='♦';oc.appendChild(ot);
++      var ttl=sv('title',null);ttl.textContent=occasionOf(a.res);oc.appendChild(ttl);g.appendChild(oc);
++    }
+     if(a.res&&o.mode!=='server'&&a.st!=='blocked')flagsOf(a.res).forEach(function(f,i){
+@@ -13452,4 +13573,6 @@
+     h('div',{class:'legend'},[['free','Available'],['reserved','Reserved'],['seated','Occupied'],['dirty','Cleaning'],['blocked','Closed']].map(function(l){return h('span',null,h('i',{class:'dot',style:'background:'+stColor(l[0])}),l[1])}),['A','V','R'].map(function(f){return h('span',null,h('i',{class:'dot',style:'background:'+FLAG[f].c}),FLAG[f].g+' '+FLAG[f].l)})));
+-  var q=S.q.trim().toLowerCase();
+-  var svg=floorSVG({T:T,mode:S.overlay,dim:function(t){
++  var q=S.q.trim().toLowerCase(),sr=seatTarget();
++  if(sr){T=S.viewT=S.now}
++  var svg=floorSVG({T:T,mode:S.overlay,seatFor:sr,sel:sr?S.seatPick:null,dim:function(t){
++    if(sr)return !seatFit(t,sr).ok;
+     if(S.section!=='all'&&t.section!==S.section)return true;
+@@ -13457,4 +13580,4 @@
+     return false},
+-    onTable:function(t){openTable(t.id)}});
+-  return [tb,h('div',{class:'floorwrap'},svg)];
++    onTable:function(t){if(sr)seatTap(t);else openTable(t.id)}});
++  return [tb,seatBar(),h('div',{class:'floorwrap'},svg)];
+ }
+@@ -13959,7 +14082,3 @@
+   if(!r){say('No booking matches this code.',false);return}
+-  if(r.status==='confirmed'){
+-    applyStatus(r,'arrived');
+-    say('Arrived: '+r.name+' · '+r.party+' guests'+(r.tables.length?' · '+r.tables.join('+'):''),true);
+-    stopScan();closeModal();openRes(r.id);toast(r.name+' has arrived');return;
+-  }
++  if(r.status==='confirmed'){stopScan();closeModal();guestSheet(r);return}
+   if(r.status==='arrived'){say(r.name+' has already arrived.',true);stopScan();closeModal();openRes(r.id);return}
+@@ -14512,3 +14631,4 @@
+   var groups={
+-    upcoming:rs.filter(function(r){return PENDING.indexOf(r.status)>=0}),
++    upcoming:rs.filter(function(r){return PENDING.indexOf(r.status)>=0&&r.status!=='arrived'}),
++    arrived:rs.filter(function(r){return r.status==='arrived'}),
+     seated:rs.filter(function(r){return SEATED.indexOf(r.status)>=0}),
+@@ -14517,3 +14637,3 @@
+   var wl=isToday()?S.wait.filter(function(w){return !S.q.trim()||(w.name+w.phone).toLowerCase().indexOf(S.q.trim().toLowerCase())>=0}):[];
+-  var tabs=[['upcoming','Upcoming',groups.upcoming.length],['seated','Seated',groups.seated.length],['waitlist','Waitlist',wl.length],['done','Done',groups.done.length]];
++  var tabs=[['upcoming','Upcoming',groups.upcoming.length],['arrived','Arrived',groups.arrived.length],['seated','Seated',groups.seated.length],['waitlist','Waitlist',wl.length],['done','Done',groups.done.length]];
+   var list=h('div',{class:'qlist'});
+@@ -14537,7 +14657,13 @@
+       var late=isLate(r),pl=primaryLabel(r);
+-      var acts=[];
+-      if(PENDING.indexOf(r.status)>=0||SEATED.indexOf(r.status)>=0)acts.push(h('button',{class:'btn sm p',onclick:function(e){e.stopPropagation();advance(r)}},pl));
+-      if(late)acts.push(h('button',{class:'btn sm',onclick:function(e){e.stopPropagation();msgModal({name:r.name,phone:r.phone,party:r.party,time:fmt(r.start)},function(k,t,ch){rlog(r,'Message sent by '+(ch||'?')+': '+k+' to '+(ch==='email'?(r.email||S.guests[r.name.toLowerCase()]&&S.guests[r.name.toLowerCase()].email||''):(r.phone||'')));log('Message by '+(ch||'?')+' to '+r.name+': '+k);render()},'Running late?')}},'Message guest'));
+-      if(late)acts.push(h('button',{class:'btn sm d',onclick:function(e){e.stopPropagation();confirmModal('Mark no-show','Mark '+r.name+' as a no-show?','Mark no-show',function(){cancelRes(r,'noshow','')},true)}},'No-show'));
++      var acts=[],more=[];
++      // one primary action per card
++      if(r.status==='confirmed')acts.push(h('button',{class:'btn sm p',onclick:function(e){e.stopPropagation();markArrived(r)}},'Mark arrived'));
++      else if(r.status==='arrived')acts.push(h('button',{class:'btn sm p',onclick:function(e){e.stopPropagation();startSeating(r)}},'Seat'));
++      else if(PENDING.indexOf(r.status)>=0||SEATED.indexOf(r.status)>=0)acts.push(h('button',{class:'btn sm p',onclick:function(e){e.stopPropagation();advance(r)}},pl));
++      if(live(r)&&r.status!=='left')more.push(h('button',{class:'btn sm',onclick:function(e){e.stopPropagation();msgModal({name:r.name,phone:r.phone,party:r.party,time:fmt(r.start)},function(k,t,ch){rlog(r,'Message sent by '+(ch||'?')+': '+k+' to '+(ch==='email'?(r.email||S.guests[r.name.toLowerCase()]&&S.guests[r.name.toLowerCase()].email||''):(r.phone||'')));log('Message by '+(ch||'?')+' to '+r.name+': '+k);render()},'Running late?')}},'Message guest'));
++      if(late)more.push(h('button',{class:'btn sm d',onclick:function(e){e.stopPropagation();confirmModal('Mark no-show','Mark '+r.name+' as a no-show?','Mark no-show',function(){cancelRes(r,'noshow','')},true)}},'No-show'));
+       if(r.status==='left'||!live(r))acts.push(h('button',{class:'btn sm',onclick:function(e){e.stopPropagation();openRes(r.id)}},'Details'));
++      if(live(r)&&r.status!=='left')more.push(h('button',{class:'btn sm',onclick:function(e){e.stopPropagation();resForm({res:r})}},'Edit'));
++      if(more.length){var open=S.menuFor===r.id;
++        acts.push(h('button',{class:'btn sm','aria-label':'More actions for '+r.name,'aria-expanded':open?'true':'false','aria-haspopup':'true',onclick:function(e){e.stopPropagation();S.menuFor=open?null:r.id;renderQueue()}},'⋯'));}
+       list.appendChild(h('div',{class:'qi'+(late?' late':'')+(r.tags.indexOf('VIP')>=0?' vip':''),onclick:function(){openRes(r.id)}},
+@@ -14548,3 +14674,4 @@
+         r.notes?h('div',{class:'qmeta'},'Staff: '+r.notes):null,
+-        acts.length?h('div',{class:'qact'},acts):null));
++        acts.length?h('div',{class:'qact'},acts):null,
++        S.menuFor===r.id&&more.length?h('div',{class:'qmenu',role:'group','aria-label':'More actions'},more):null));
+     });
+@@ -14552,3 +14679,4 @@
+   put($('queue'),[
+-    h('div',{class:'qhd'},h('h3',null,'Reservation queue'),h('button',{class:'btn sm',onclick:function(){walkinForm()}},'+ Walk-in')),
++    h('div',{class:'qhd'},h('h3',null,'Reservation queue')),
++    h('div',{class:'qscan'},h('button',{class:'btn p',id:'q-scan',onclick:openScan},'Scan QR'),h('button',{class:'btn',onclick:function(){walkinForm()}},'+ Walk-in')),
+     h('div',{class:'qtabs'},tabs.map(function(t){return h('button',{class:'qtab'+(S.qtab===t[0]?' on':''),onclick:function(){S.qtab=t[0];renderQueue()}},t[1]+' '+t[2])})),

@@ -1,0 +1,146 @@
+--- ipad-patch/ipad-orig.body.html	2026-11-26 12:37:23.972216109 +0000
++++ ipad-patch/ipad-final.body.html	2026-11-26 12:37:23.972777410 +0000
+@@ -1 +1,2 @@
++<script>document.documentElement.lang='en'</script>
+ <title>TableVue Host</title>
+@@ -9,3 +10,3 @@
+   --txt:#F0EBE0;--muted:#A8A29B;
+-  --ok:#3DB87A;--warn:#E8773F;--bad:#E05252;--info:#5B9CF6;
++  --ok:#3DB87A;--warn:#E8773F;--bad:#E05252;--late:#FF7A7A;--info:#5B9CF6;
+   color-scheme:dark;
+@@ -209,2 +210,18 @@
+ }
++
++/* UI/UX review (host app v23): touch targets >= 44x44, status/view tabs wrap instead of clipping at 1180px */
++.btn,.btn.sm,.tab,.qtab,.fchip,.sel,.search,.x,.pk,.rl,.stepper button,#note .lnk{min-height:44px;min-width:44px}
++.btn,.btn.sm{display:inline-flex;align-items:center;justify-content:center}
++#note .lnk{padding:0 10px}
++#topbar,#subbar{height:60px}
++#topbar>*,#subbar>*,.toolbar>*,.qact>*,.row>.btn{flex-shrink:0}
++/* iPad landscape (1024-1366px): the four count pills duplicate the Today view chips; drop them so every action stays on screen */
++@media (max-width:1439px){#topbar .stat{display:none}}
++.toolbar{height:auto;min-height:60px;flex-wrap:wrap;row-gap:8px;padding:8px 14px;overflow-x:visible}
++.toolbar input[type=range]{height:44px}
++.tabs{flex-wrap:wrap}
++#drawer{top:120px}
++.in,input.in,select.in,textarea.in,.modal input,.modal select,.drawer input,#content input:not([type=checkbox]):not([type=radio]):not([type=range]),#content select,.step{min-height:44px}
++.step{min-width:44px;display:inline-flex;align-items:center}
++input[type=checkbox],input[type=radio]{width:24px;height:24px;margin:10px}
+ </style>
+@@ -217,3 +234,3 @@
+     <nav id="rail" aria-label="Main navigation"></nav>
+-    <section id="content"></section>
++    <main id="content"></main>
+     <aside id="queue"></aside>
+@@ -12700,2 +12717,7 @@
+ function mkT(id,x,y,seats,section,view,srv){return {id:id,x:x,y:y,r:seats<=2?18:seats<=4?21:seats<=6?25:28,seats:seats,section:section,view:view,server:srv,blocked:false,dirty:false}}
++/* Printing (Karim's design): production has NO browser-held bridge token and makes NO LAN calls. Printers and their
++   status come from the cloud tables the print agent's heartbeat writes. The direct LAN bridge below is dev-only:
++   it needs ?devbridge=1 AND a localhost / *.local host, so it can never switch on in the published app. */
++var DEV_BRIDGE=/(^|[?&])devbridge=1(&|$)/.test(location.search.slice(1))&&/^(localhost|127\.0\.0\.1|\[::1\]|[a-z0-9-]+\.local)$/i.test(location.hostname);
++try{if(!DEV_BRIDGE)sessionStorage.removeItem('tv_bridge_token')}catch(e){}
+ var S={
+@@ -12703,3 +12725,3 @@
+   outbox:[],
+-  rail:'ic',printers:[],printerStatus:{},printerMsg:'',tok:(function(){try{return sessionStorage.getItem('tv_bridge_token')||''}catch(e){return ''}})(),date:TODAY,now:20*60+15,viewT:null,view:'floor',shift:'dinner',todayTab:'all',restaurantId:'kilo-jeddah',floors:[{id:'ground',name:'Ground floor'}],curFloor:'ground',sections:['main','bar','private','terrace'],joins:null,rules:{graceMin:10,frequentVisits:5,cancelFlag:2,cancelRatePct:30,noShowFlag:2},policy:{model:'per_cover',amount:150,minParty:4,refundHours:48,forfeitNoShow:true,noShowFee:0,terms:'',termsVersion:0},services:[{id:'morning',name:'Morning',start:420,end:660,step:30,cap:20},{id:'lunch',name:'Lunch',start:720,end:930,step:15,cap:30},{id:'dinner',name:'Dinner',start:1080,end:1410,step:15,cap:40,dep:{model:'per_table',amount:250,minParty:6}}],section:'all',overlay:'status',
++  rail:'ic',printers:[],printerStatus:{},printerMsg:'',tok:(function(){if(!DEV_BRIDGE)return '';try{return sessionStorage.getItem('tv_bridge_token')||''}catch(e){return ''}})(),date:TODAY,now:20*60+15,viewT:null,view:'floor',shift:'dinner',todayTab:'all',restaurantId:'kilo-jeddah',floors:[{id:'ground',name:'Ground floor'}],curFloor:'ground',sections:['main','bar','private','terrace'],joins:null,rules:{graceMin:10,frequentVisits:5,cancelFlag:2,cancelRatePct:30,noShowFlag:2},policy:{model:'per_cover',amount:150,minParty:4,refundHours:48,forfeitNoShow:true,noShowFee:0,terms:'',termsVersion:0},services:[{id:'morning',name:'Morning',start:420,end:660,step:30,cap:20},{id:'lunch',name:'Lunch',start:720,end:930,step:15,cap:30},{id:'dinner',name:'Dinner',start:1080,end:1410,step:15,cap:40,dep:{model:'per_table',amount:250,minParty:6}}],section:'all',overlay:'status',
+   q:'',tagFilter:'',qtab:'upcoming',drawer:null,selServer:'s1',pcap:24,closed:{},fstat:'all',tlScroll:0,
+@@ -12900,11 +12922,14 @@
+ /* ───────── modal infra ───────── */
+-function openModal(title,body,foot,wide){
++/* Dismissing a dialog (×, Esc, backdrop, Cancel) runs its onDismiss; saving calls closeModal() and does not. */
++var MODAL_DISMISS=null;
++function openModal(title,body,foot,wide,onDismiss){
+   var m=h('div',{class:'modal',style:wide?'width:760px':''},
+-    h('div',{class:'mhd'},h('h3',null,title),h('button',{class:'x',onclick:closeModal,'aria-label':'Close'},'×')),
++    h('div',{class:'mhd'},h('h3',null,title),h('button',{class:'x',onclick:dismissModal,'aria-label':'Close'},'×')),
+     h('div',{class:'mbd'},body),foot?h('div',{class:'mft'},foot):null);
+-  put($('overlay'),m);$('overlay').classList.add('on');
++  put($('overlay'),m);$('overlay').classList.add('on');MODAL_DISMISS=onDismiss||null;
+ }
+-function closeModal(){stopScan();$('overlay').classList.remove('on');$('overlay').replaceChildren()}
+-$('overlay').addEventListener('mousedown',function(e){if(e.target===$('overlay'))closeModal()});
+-document.addEventListener('keydown',function(e){if(e.key==='Escape'){if($('overlay').classList.contains('on'))closeModal();else closeDrawer()}});
++function closeModal(){stopScan();MODAL_DISMISS=null;$('overlay').classList.remove('on');$('overlay').replaceChildren()}
++function dismissModal(){var f=MODAL_DISMISS;closeModal();if(f)f()}
++$('overlay').addEventListener('mousedown',function(e){if(e.target===$('overlay'))dismissModal()});
++document.addEventListener('keydown',function(e){if(e.key==='Escape'){if($('overlay').classList.contains('on'))dismissModal();else closeDrawer()}});
+ function confirmModal(title,msg,okLabel,fn,danger){
+@@ -13238,3 +13263,3 @@
+         h('div',{class:'hd',style:'font-size:17px;font-weight:700'},r.name),
+-        h('div',{style:'margin-top:4px'},h('span',{class:'badge',style:'background:'+ST[r.status].c+'33;color:'+ST[r.status].c},ST[r.status].l),late?h('span',{class:'badge',style:'background:rgba(224,82,82,.15);color:var(--bad);margin-left:5px'},'Late '+(S.now-r.start)+'m'):null,r.deposit?h('span',{class:'chip',style:'margin-left:6px'},'Deposit'):null)),
++        h('div',{style:'margin-top:4px'},h('span',{class:'badge',style:'background:'+ST[r.status].c+'33;color:'+ST[r.status].c},ST[r.status].l),late?h('span',{class:'badge',style:'background:rgba(224,82,82,.15);color:var(--late);margin-left:5px'},'Late '+(S.now-r.start)+'m'):null,r.deposit?h('span',{class:'chip',style:'margin-left:6px'},'Deposit'):null)),
+       h('button',{class:'x',onclick:closeDrawer,'aria-label':'Close'},'×')),
+@@ -13327,3 +13352,3 @@
+   put($('topbar'),[
+-    h('div',{class:'logo'},h('div',{class:'mark'},'TV'),'TableVue · Host'),
++    h('h1',{class:'logo'},h('div',{class:'mark','aria-hidden':'true'},'TV'),'TableVue · Host'),
+     h('button',{class:'btn sm',onclick:cycleRail,'aria-label':'Show or hide navigation',title:'Navigation: hidden, icons, full'},'☰ Menu'),
+@@ -13770,3 +13795,3 @@
+       badge(r.status),
+-      late?h('span',{class:'badge',style:'background:rgba(224,82,82,.15);color:var(--bad)'},'Late '+(S.now-r.start)+'m'):null,
++      late?h('span',{class:'badge',style:'background:rgba(224,82,82,.15);color:var(--late)'},'Late '+(S.now-r.start)+'m'):null,
+       !late&&r.lateEta?h('span',{class:'badge',style:'background:rgba(91,156,246,.15);color:var(--info)'},'ETA '+fmt(r.lateEta)):null),
+@@ -13868,5 +13893,13 @@
+ }
++/* Embed snippet is HTML the restaurant pastes into its own site: every interpolated value must be escaped for a
++   double-quoted attribute (& first, so a literal "&lt;" in a name stays literal), and the slug encoded as a URL segment. */
++function escAttr(v){return String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;')}
++function slugSeg(v){return encodeURIComponent(String(v==null?'':v).trim())}
++function embedSnippet(R2){
++  var base=/^https:\/\/[^\s"'<>]+$/.test(R2.widgetBase||'')?R2.widgetBase:'https://tablevue.app/widget/';
++  return '<iframe src="'+escAttr(base+slugSeg(R2.slug))+'" width="100%" height="720" style="border:0;max-width:520px" title="'+escAttr('Book a table at '+(R2.name||''))+'" loading="lazy"></iframe>';
++}
+ function widgetCard(){
+-  var R2=S.restaurant,link=R2.bookLinkBase+R2.slug;
+-  var snippet='<iframe src="'+R2.widgetBase+R2.slug+'" width="100%" height="720" style="border:0;max-width:520px" title="Book a table at '+R2.name+'"></iframe>';
++  var R2=S.restaurant,link=R2.bookLinkBase+slugSeg(R2.slug);
++  var snippet=embedSnippet(R2);
+   var box=function(label,hint,val){return h('div',{style:'margin-top:12px'},h('div',{class:'lbl'},label),
+@@ -14222,3 +14255,3 @@
+       h('div',{class:'full'},h('div',{class:'lbl'},'Description (optional)'),desc)),err],
+-  [h('button',{class:'btn',onclick:function(){closeModal();onCancel&&onCancel()}},'Cancel'),
++  [h('button',{class:'btn',onclick:dismissModal},'Cancel'),
+    h('button',{class:'btn p',onclick:function(){
+@@ -14233,3 +14266,3 @@
+      DES.sel=nm;closeModal();drawLayoutCanvas();renderInspector();toast((seat?'Table ':'Item ')+nm+' saved');
+-   }},'Save')]);
++   }},'Save')],false,onCancel);
+ }
+@@ -14310,2 +14343,3 @@
+ function api(p,opt){
++  if(!DEV_BRIDGE)return Promise.reject(new Error('Direct printer bridge is disabled in this build'));
+   opt=opt||{};
+@@ -14317,2 +14351,7 @@
+ function loadPrinters(){
++  if(!DEV_BRIDGE){
++    // Cloud source: rows reported by the print agent heartbeat (printers / printer_status). Not wired to the API yet.
++    S.printers=(S.cloudPrinters||[]).slice();S.printerMsg='';
++    if(S.view==='printers')renderContent();return Promise.resolve();
++  }
+   return api('/printers').then(function(j){
+@@ -14336,2 +14375,3 @@
+ function printOn(r,p){
++  if(!DEV_BRIDGE){toast('Cloud printing is not connected yet. Opening browser print.');window.print();return}
+   api('/printers/'+p.id+'/check',{method:'POST',body:checkPayload(r)}).then(function(j){
+@@ -14344,2 +14384,15 @@
+ function renderPrinters(){
++  if(DEV_BRIDGE)return renderPrintersDev();
++  var rows=(S.cloudPrinters||[]).map(function(p){
++    var age=p.lastSeenMin==null?null:p.lastSeenMin,online=age!=null&&age<=2;
++    return h('div',{class:'card',style:'margin-bottom:10px'},h('div',{class:'row',style:'justify-content:space-between;align-items:center'},
++      h('div',null,h('b',null,p.name),h('div',{style:'color:var(--muted);font-size:11px;margin-top:2px'},(p.paper?p.paper+' mm':'')+(age!=null?' · last report '+age+' min ago':''))),
++      h('span',{class:'badge',style:online?'background:rgba(61,184,122,.2);color:var(--ok)':'background:rgba(224,82,82,.2);color:var(--late)'},online?(p.paperOut?'Online · out of paper':p.paperLow?'Online · paper low':'Online'):'Offline')));
++  });
++  return h('div',{class:'scroll',style:'padding:16px;max-width:760px'},
++    h('div',{class:'card',style:'margin-bottom:14px'},h('h4',null,'Printers'),
++      h('div',{style:'font-size:12px;color:var(--muted)'},'Printers are managed by the TableVue print agent on the restaurant network. They appear here, with their status, when the agent reports in. No access token is needed on this device.')),
++    rows.length?rows:h('div',{class:'empty'},'No printers reported yet. Install and pair the print agent on the restaurant network.'));
++}
++function renderPrintersDev(){
+   var tok=h('input',{class:'in',type:'password',placeholder:'Bridge access token',value:S.tok||'','aria-label':'Bridge access token',style:'max-width:280px'});
+@@ -14491,3 +14544,3 @@
+         h('div',{class:'qrow'},h('span',{class:'qname'},r.name),h('span',{class:'qtime'},SEATED.indexOf(r.status)>=0&&r.seatedAt!=null?fmtD(Math.max(0,S.now-r.seatedAt)):fmtS(r.start))),
+-        h('div',{class:'qmeta'},r.party+' guests · '+(r.tables.join('+')||'no table')+' · ',badge(r.status),late?h('span',{style:'color:var(--bad);margin-left:6px'},'Late '+(S.now-r.start)+'m'):null),
++        h('div',{class:'qmeta'},r.party+' guests · '+(r.tables.join('+')||'no table')+' · ',badge(r.status),late?h('span',{style:'color:var(--late);margin-left:6px'},'Late '+(S.now-r.start)+'m'):null),
+         r.tags.length?h('div',{class:'qmeta'},r.tags.map(tagChip)):null,

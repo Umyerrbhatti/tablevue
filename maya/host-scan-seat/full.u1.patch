@@ -1,0 +1,365 @@
+--- FILE	2026-11-26 12:37:48.504717230 +0000
++++ FILE	2026-11-28 16:08:31.598570506 +0000
+@@ -1 +1,2 @@
++<script>document.documentElement.lang='en'</script>
+ <title>TableVue Host</title>
+@@ -9,3 +10,3 @@
+   --txt:#F0EBE0;--muted:#A8A29B;
+-  --ok:#3DB87A;--warn:#E8773F;--bad:#E05252;--info:#5B9CF6;
++  --ok:#3DB87A;--warn:#E8773F;--bad:#E05252;--late:#FF7A7A;--info:#5B9CF6;
+   color-scheme:dark;
+@@ -194,2 +195,13 @@
+ .avail.wn{color:var(--warn);border-color:rgba(232,119,63,.4);background:rgba(232,119,63,.07)}
++/* scan → arrive → seat (Umair, 28 Nov) */
++#undo{position:fixed;left:16px;bottom:16px;z-index:61;display:none;align-items:center;gap:12px;background:#222;border:1px solid var(--gold);border-radius:12px;padding:8px 8px 8px 14px;font-size:13px;max-width:calc(100vw - 32px)}
++#undo.on{display:flex}
++.qscan{display:flex;gap:8px;padding:0 10px 10px}
++.qscan .btn{flex:1}
++.seatbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px;background:rgba(61,184,122,.10);border-bottom:1px solid rgba(61,184,122,.45);font-size:13px}
++.seatbar.confirm{background:rgba(201,151,63,.12);border-bottom-color:rgba(201,151,63,.5)}
++.seatbar .msg{flex:1;min-width:200px}
++.seatbar .why{color:var(--late);font-size:12px;width:100%}
++.qmenu{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
++.gsheet .kv{grid-template-columns:110px 1fr}
+ #toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#222;border:1px solid var(--gold);color:var(--txt);padding:9px 16px;border-radius:10px;font-size:12px;z-index:60;opacity:0;pointer-events:none;transition:opacity .2s;max-width:90vw}
+@@ -209,2 +221,18 @@
+ }
++
++/* UI/UX review (host app v23): touch targets >= 44x44, status/view tabs wrap instead of clipping at 1180px */
++.btn,.btn.sm,.tab,.qtab,.fchip,.sel,.search,.x,.pk,.rl,.stepper button,#note .lnk{min-height:44px;min-width:44px}
++.btn,.btn.sm{display:inline-flex;align-items:center;justify-content:center}
++#note .lnk{padding:0 10px}
++#topbar,#subbar{height:60px}
++#topbar>*,#subbar>*,.toolbar>*,.qact>*,.row>.btn{flex-shrink:0}
++/* iPad landscape (1024-1366px): the four count pills duplicate the Today view chips; drop them so every action stays on screen */
++@media (max-width:1439px){#topbar .stat{display:none}}
++.toolbar{height:auto;min-height:60px;flex-wrap:wrap;row-gap:8px;padding:8px 14px;overflow-x:visible}
++.toolbar input[type=range]{height:44px}
++.tabs{flex-wrap:wrap}
++#drawer{top:120px}
++.in,input.in,select.in,textarea.in,.modal input,.modal select,.drawer input,#content input:not([type=checkbox]):not([type=radio]):not([type=range]),#content select,.step{min-height:44px}
++.step{min-width:44px;display:inline-flex;align-items:center}
++input[type=checkbox],input[type=radio]{width:24px;height:24px;margin:10px}
+ </style>
+@@ -217,3 +245,3 @@
+     <nav id="rail" aria-label="Main navigation"></nav>
+-    <section id="content"></section>
++    <main id="content"></main>
+     <aside id="queue"></aside>
+@@ -224,2 +252,3 @@
+ <div id="toast"></div>
++<div id="undo" role="status" aria-live="polite"></div>
+ 
+@@ -12700,2 +12729,7 @@
+ function mkT(id,x,y,seats,section,view,srv){return {id:id,x:x,y:y,r:seats<=2?18:seats<=4?21:seats<=6?25:28,seats:seats,section:section,view:view,server:srv,blocked:false,dirty:false}}
++/* Printing (Karim's design): production has NO browser-held bridge token and makes NO LAN calls. Printers and their
++   status come from the cloud tables the print agent's heartbeat writes. The direct LAN bridge below is dev-only:
++   it needs ?devbridge=1 AND a localhost / *.local host, so it can never switch on in the published app. */
++var DEV_BRIDGE=/(^|[?&])devbridge=1(&|$)/.test(location.search.slice(1))&&/^(localhost|127\.0\.0\.1|\[::1\]|[a-z0-9-]+\.local)$/i.test(location.hostname);
++try{if(!DEV_BRIDGE)sessionStorage.removeItem('tv_bridge_token')}catch(e){}
+ var S={
+@@ -12703,3 +12737,3 @@
+   outbox:[],
+-  rail:'ic',printers:[],printerStatus:{},printerMsg:'',tok:(function(){try{return sessionStorage.getItem('tv_bridge_token')||''}catch(e){return ''}})(),date:TODAY,now:20*60+15,viewT:null,view:'floor',shift:'dinner',todayTab:'all',restaurantId:'kilo-jeddah',floors:[{id:'ground',name:'Ground floor'}],curFloor:'ground',sections:['main','bar','private','terrace'],joins:null,rules:{graceMin:10,frequentVisits:5,cancelFlag:2,cancelRatePct:30,noShowFlag:2},policy:{model:'per_cover',amount:150,minParty:4,refundHours:48,forfeitNoShow:true,noShowFee:0,terms:'',termsVersion:0},services:[{id:'morning',name:'Morning',start:420,end:660,step:30,cap:20},{id:'lunch',name:'Lunch',start:720,end:930,step:15,cap:30},{id:'dinner',name:'Dinner',start:1080,end:1410,step:15,cap:40,dep:{model:'per_table',amount:250,minParty:6}}],section:'all',overlay:'status',
++  rail:'ic',printers:[],printerStatus:{},printerMsg:'',tok:(function(){if(!DEV_BRIDGE)return '';try{return sessionStorage.getItem('tv_bridge_token')||''}catch(e){return ''}})(),date:TODAY,now:20*60+15,viewT:null,view:'floor',shift:'dinner',todayTab:'all',restaurantId:'kilo-jeddah',floors:[{id:'ground',name:'Ground floor'}],curFloor:'ground',sections:['main','bar','private','terrace'],joins:null,rules:{graceMin:10,frequentVisits:5,cancelFlag:2,cancelRatePct:30,noShowFlag:2},policy:{model:'per_cover',amount:150,minParty:4,refundHours:48,forfeitNoShow:true,noShowFee:0,terms:'',termsVersion:0},services:[{id:'morning',name:'Morning',start:420,end:660,step:30,cap:20},{id:'lunch',name:'Lunch',start:720,end:930,step:15,cap:30},{id:'dinner',name:'Dinner',start:1080,end:1410,step:15,cap:40,dep:{model:'per_table',amount:250,minParty:6}}],section:'all',overlay:'status',
+   q:'',tagFilter:'',qtab:'upcoming',drawer:null,selServer:'s1',pcap:24,closed:{},fstat:'all',tlScroll:0,
+@@ -12857,2 +12891,102 @@
+ function advance(r){var n=FLOW[FLOW.indexOf(r.status)+1];if(n)setStatus(r,n)}
++/* Host RPCs. In production each call goes to the server, which owns the rules below; these stubs apply the
++   SAME rules locally so the prototype behaves like the server would. The UI never changes status itself. */
++var UNDO_SERVER_MS=60000;   // server-side window for undo (UI shows 8 s)
++var HostAPI={
++  markArrived:function(r){
++    if(r.status!=='confirmed')return Promise.reject(new Error('Only a confirmed booking can be marked arrived.'));
++    if(r.date!==TODAY)return Promise.reject(new Error('This booking is for '+dlabel(r.date)+', not today.'));
++    applyStatus(r,'arrived');r.arrivedAtMs=Date.now();rlog(r,'Marked arrived');return Promise.resolve({ok:true});
++  },
++  undoArrived:function(r){
++    if(r.status!=='arrived'||!r.arrivedAtMs||Date.now()-r.arrivedAtMs>UNDO_SERVER_MS)return Promise.reject(new Error('Too late to undo arrival.'));
++    applyStatus(r,'confirmed');r.arrivedAtMs=null;rlog(r,'Arrival undone');return Promise.resolve({ok:true});
++  },
++  seatReservation:function(r,ids){
++    if(r.status!=='arrived')return Promise.reject(new Error('Mark the guest arrived first.'));
++    for(var i=0;i<ids.length;i++){var f=seatFit(tbl(ids[i]),r);if(!f.ok)return Promise.reject(new Error(f.why))}
++    r.prevTables=r.tables.slice();r.tables=ids.slice();applyStatus(r,'seated');r.stage=null;r.seatedAtMs=Date.now();
++    rlog(r,'Seated at '+ids.join('+'));return Promise.resolve({ok:true});
++  },
++  undoSeat:function(r){
++    if(r.status!=='seated'||!r.seatedAtMs||Date.now()-r.seatedAtMs>UNDO_SERVER_MS)return Promise.reject(new Error('Too late to undo seating.'));
++    r.tables=(r.prevTables||[]).slice();applyStatus(r,'arrived');r.seatedAtMs=null;rlog(r,'Seating undone (seat_voided)');return Promise.resolve({ok:true});
++  }
++};
++/* Can reservation r be seated at table t right now? One table, whole party. */
++function seatFit(t,r){
++  if(!t)return {ok:false,why:'Unknown table'};
++  if(t.blocked)return {ok:false,why:t.id+' is out of service'};
++  if(t.dirty)return {ok:false,why:t.id+' needs cleaning first'};
++  if(t.seats<r.party)return {ok:false,why:'Seats '+t.seats+', too small for party of '+r.party};
++  if((t.minSeats||1)>r.party)return {ok:false,why:t.id+' needs at least '+t.minSeats+' guests'};
++  var c=conflict(t.id,TODAY,S.now,r.dur,r.id);
++  if(c)return {ok:false,why:t.id+': '+c};
++  return {ok:true};
++}
++/* 8-second undo bar */
++function showUndo(msg,fn){
++  var el=$('undo');clearTimeout(showUndo._t);
++  var b=h('button',{class:'btn sm p',onclick:function(){clearTimeout(showUndo._t);el.classList.remove('on');fn()}},'Undo');
++  put(el,[h('span',null,msg),b]);el.classList.add('on');
++  showUndo._t=setTimeout(function(){el.classList.remove('on');el.replaceChildren()},8000);
++}
++function hideUndo(){clearTimeout(showUndo._t);$('undo').classList.remove('on');$('undo').replaceChildren()}
++/* Step 2: guest sheet after a good scan */
++function guestSheet(r){
++  var occ=r.tags.filter(function(t){return ['Birthday','Anniversary','Business','Proposal','Celebration'].indexOf(t)>=0});
++  var fl=flagsOf(r);
++  openModal('Guest · '+r.name,[
++    h('div',{class:'gsheet'},h('dl',{class:'kv'},
++      h('dt',null,'Name'),h('dd',null,r.name),
++      h('dt',null,'Party'),h('dd',null,r.party+' guests'),
++      h('dt',null,'Time'),h('dd',null,fmt(r.start)+(r.date!==TODAY?' · '+dlabel(r.date):'')),
++      h('dt',null,'Status'),h('dd',null,badge(r.status)),
++      h('dt',null,'Occasion'),h('dd',null,occ.length?occ.map(tagChip):'—'),
++      h('dt',null,'Notes'),h('dd',null,[r.request?h('div',{style:'color:#8db6f7'},'✎ '+r.request):null,r.notes?h('div',null,'Staff: '+r.notes):null,(!r.request&&!r.notes)?'—':null]))),
++    fl.length?h('div',{class:'row'},fl.map(function(f){return h('span',{class:'badge',style:'background:'+FLAG[f].c+';color:#000'},FLAG[f].g+' '+FLAG[f].l)})):null],
++    [h('button',{class:'btn',onclick:closeModal},'Close'),
++     r.status==='confirmed'?h('button',{class:'btn p',id:'gs-arrive',onclick:function(){closeModal();markArrived(r)}},'Mark arrived'):null]);
++}
++/* Step 3 */
++function markArrived(r){
++  HostAPI.markArrived(r).then(function(){
++    S.qtab='arrived';startSeating(r);
++    showUndo(r.name+' marked arrived',function(){
++      HostAPI.undoArrived(r).then(function(){if(S.seatFor===r.id)stopSeating();S.qtab='upcoming';toast('Arrival undone for '+r.name);render()},function(e){toast(e.message)});
++    });
++  },function(e){toast(e.message)});
++}
++/* Step 4–6: seat mode on the floor plan */
++function startSeating(r){S.seatFor=r.id;S.seatPick=null;S.seatWhy='';S.view='floor';S.viewT=S.now;render(true)}
++function stopSeating(){S.seatFor=null;S.seatPick=null;S.seatWhy=''}
++function seatTarget(){var r=S.seatFor&&S.res.filter(function(x){return x.id===S.seatFor})[0];return r&&r.status==='arrived'?r:null}
++function seatTap(t){
++  var r=seatTarget();if(!r)return;
++  var f=seatFit(t,r);
++  if(!f.ok){S.seatWhy=f.why;S.seatPick=null;renderContent();return}
++  S.seatWhy='';S.seatPick=t.id;renderContent();
++  setTimeout(function(){var b=document.getElementById('seat-go');if(b)b.focus()},0);
++}
++function seatConfirm(){
++  var r=seatTarget(),tid=S.seatPick;if(!r||!tid)return;
++  HostAPI.seatReservation(r,[tid]).then(function(){
++    stopSeating();S.qtab='seated';render(true);
++    showUndo(r.name+' seated at '+tid,function(){
++      HostAPI.undoSeat(r).then(function(){S.qtab='arrived';startSeating(r);toast('Seating undone · '+r.name+' is back in Arrived')},function(e){toast(e.message)});
++    });
++  },function(e){S.seatWhy=e.message;S.seatPick=null;renderContent()});
++}
++function seatBar(){
++  var r=seatTarget();if(!r)return null;
++  var who=r.name+' ('+r.party+')';
++  if(S.seatPick)return h('div',{class:'seatbar confirm',role:'region','aria-label':'Confirm seating'},
++    h('span',{class:'msg'},'Seat '+who+' at '+S.seatPick+'?'),
++    h('button',{class:'btn p',id:'seat-go',onclick:seatConfirm},'Seat guest'),
++    h('button',{class:'btn',onclick:function(){S.seatPick=null;renderContent()}},'Choose another'));
++  return h('div',{class:'seatbar',role:'region','aria-label':'Seat guest'},
++    h('span',{class:'msg'},'Tap a green table for '+who),
++    h('button',{class:'btn',onclick:function(){stopSeating();renderContent()}},'Not now'),
++    S.seatWhy?h('div',{class:'why',role:'alert'},S.seatWhy):null);
++}
+ function setStatus(r,st){
+@@ -12900,11 +13034,14 @@
+ /* ───────── modal infra ───────── */
+-function openModal(title,body,foot,wide){
++/* Dismissing a dialog (×, Esc, backdrop, Cancel) runs its onDismiss; saving calls closeModal() and does not. */
++var MODAL_DISMISS=null;
++function openModal(title,body,foot,wide,onDismiss){
+   var m=h('div',{class:'modal',style:wide?'width:760px':''},
+-    h('div',{class:'mhd'},h('h3',null,title),h('button',{class:'x',onclick:closeModal,'aria-label':'Close'},'×')),
++    h('div',{class:'mhd'},h('h3',null,title),h('button',{class:'x',onclick:dismissModal,'aria-label':'Close'},'×')),
+     h('div',{class:'mbd'},body),foot?h('div',{class:'mft'},foot):null);
+-  put($('overlay'),m);$('overlay').classList.add('on');
++  put($('overlay'),m);$('overlay').classList.add('on');MODAL_DISMISS=onDismiss||null;
+ }
+-function closeModal(){stopScan();$('overlay').classList.remove('on');$('overlay').replaceChildren()}
+-$('overlay').addEventListener('mousedown',function(e){if(e.target===$('overlay'))closeModal()});
+-document.addEventListener('keydown',function(e){if(e.key==='Escape'){if($('overlay').classList.contains('on'))closeModal();else closeDrawer()}});
++function closeModal(){stopScan();MODAL_DISMISS=null;$('overlay').classList.remove('on');$('overlay').replaceChildren()}
++function dismissModal(){var f=MODAL_DISMISS;closeModal();if(f)f()}
++$('overlay').addEventListener('mousedown',function(e){if(e.target===$('overlay'))dismissModal()});
++document.addEventListener('keydown',function(e){if(e.key==='Escape'){if($('overlay').classList.contains('on'))dismissModal();else closeDrawer()}});
+ function confirmModal(title,msg,okLabel,fn,danger){
+@@ -13238,3 +13375,3 @@
+         h('div',{class:'hd',style:'font-size:17px;font-weight:700'},r.name),
+-        h('div',{style:'margin-top:4px'},h('span',{class:'badge',style:'background:'+ST[r.status].c+'33;color:'+ST[r.status].c},ST[r.status].l),late?h('span',{class:'badge',style:'background:rgba(224,82,82,.15);color:var(--bad);margin-left:5px'},'Late '+(S.now-r.start)+'m'):null,r.deposit?h('span',{class:'chip',style:'margin-left:6px'},'Deposit'):null)),
++        h('div',{style:'margin-top:4px'},h('span',{class:'badge',style:'background:'+ST[r.status].c+'33;color:'+ST[r.status].c},ST[r.status].l),late?h('span',{class:'badge',style:'background:rgba(224,82,82,.15);color:var(--late);margin-left:5px'},'Late '+(S.now-r.start)+'m'):null,r.deposit?h('span',{class:'chip',style:'margin-left:6px'},'Deposit'):null)),
+       h('button',{class:'x',onclick:closeDrawer,'aria-label':'Close'},'×')),
+@@ -13280,2 +13417,3 @@
+ function stars(n){return '★'.repeat(n)+'☆'.repeat(5-n)}
++function occasionOf(r){return r.tags.filter(function(t){return ['Birthday','Anniversary','Business','Proposal','Celebration'].indexOf(t)>=0}).join(', ')}
+ function tagChip(t){return h('span',{class:'chip'+(t==='VIP'?' vip':t==='Allergy'?' al':'')},t)}
+@@ -13327,3 +13465,3 @@
+   put($('topbar'),[
+-    h('div',{class:'logo'},h('div',{class:'mark'},'TV'),'TableVue · Host'),
++    h('h1',{class:'logo'},h('div',{class:'mark','aria-hidden':'true'},'TV'),'TableVue · Host'),
+     h('button',{class:'btn sm',onclick:cycleRail,'aria-label':'Show or hide navigation',title:'Navigation: hidden, icons, full'},'☰ Menu'),
+@@ -13341,3 +13479,2 @@
+     h('button',{class:'btn p',onclick:function(){walkinForm()}},'+ Walk-in'),
+-    h('button',{class:'btn',onclick:openScan},'Scan QR'),
+     h('button',{class:'btn bell',onclick:openLog,'aria-label':'Activity'},'Activity',S.unread?h('i',null,S.unread):null),
+@@ -13392,5 +13529,9 @@
+     if(o.mode==='server'){stroke=srv(t.server).c;fill=stroke+'30'}
+-    var g=sv('g',{class:'tbl',opacity:dim?'.22':'1',onclick:function(){o.onTable(t)}});
++    var fitOk=o.seatFor&&!dim;
++    if(fitOk&&o.sel!==t.id){stroke='#3DB87A'}
++    var g=sv('g',{class:'tbl',opacity:dim?'.22':'1',onclick:function(){o.onTable(t)},role:'button',tabindex:'0','aria-label':'Table '+t.id+', '+t.seats+' seats'+(o.seatFor?(fitOk?', available for this party':', not available'):''),
++      onkeydown:function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();o.onTable(t)}}});
++    g.appendChild(sv('circle',{cx:t.x,cy:t.y,r:Math.max(t.r+9,24),fill:'transparent','pointer-events':'all'}));   // ≥44px touch target on iPad
+     for(var i=0;i<t.seats;i++){var ang=Math.PI*2*i/t.seats-Math.PI/2;g.appendChild(sv('circle',{cx:t.x+(t.r+6)*Math.cos(ang),cy:t.y+(t.r+6)*Math.sin(ang),r:2.6,fill:'#4a4642'}))}
+-    g.appendChild(sv('circle',{class:'main',cx:t.x,cy:t.y,r:t.r,fill:fill,stroke:o.sel===t.id?'#E8B55A':stroke,'stroke-width':o.sel===t.id?3:2}));
++    g.appendChild(sv('circle',{class:'main',cx:t.x,cy:t.y,r:t.r,fill:fill,stroke:o.sel===t.id?'#E8B55A':stroke,'stroke-width':o.sel===t.id||fitOk?3.5:2}));
+     var tx=sv('text',{x:t.x,y:t.y-1,'text-anchor':'middle',fill:'#F0EBE0','font-size':'10','font-weight':'700','font-family':'Space Grotesk'});tx.textContent=t.id;g.appendChild(tx);
+@@ -13398,3 +13539,3 @@
+     if(o.mode==='server')sub=srv(t.server).name;
+-    else if(a.st==='seated')sub=fmtD(Math.max(0,o.T-(a.res.seatedAt==null?a.res.start:a.res.seatedAt)));
++    else if(a.st==='seated')sub=a.res.name.split(' ')[0].slice(0,8)+' '+fmtS(a.res.seatedAt==null?a.res.start:a.res.seatedAt);
+     else if(a.st==='reserved')sub=fmtS(a.res.start);
+@@ -13404,2 +13545,7 @@
+     if(a.res&&isLate(a.res)&&o.mode!=='server')g.appendChild(sv('circle',{cx:t.x+t.r-3,cy:t.y-t.r+3,r:4,fill:'#E05252'}));
++    if(a.res&&o.mode!=='server'&&a.st!=='blocked'&&occasionOf(a.res)){
++      var ox=t.x+t.r-1,oy=t.y+t.r-1,oc=sv('g',null);oc.appendChild(sv('circle',{cx:ox,cy:oy,r:5.5,fill:'#C9973F'}));
++      var ot=sv('text',{x:ox,y:oy+2.6,'text-anchor':'middle',fill:'#000','font-size':'7','font-weight':'700','font-family':'Inter'});ot.textContent='♦';oc.appendChild(ot);
++      var ttl=sv('title',null);ttl.textContent=occasionOf(a.res);oc.appendChild(ttl);g.appendChild(oc);
++    }
+     if(a.res&&o.mode!=='server'&&a.st!=='blocked')flagsOf(a.res).forEach(function(f,i){
+@@ -13427,4 +13573,6 @@
+     h('div',{class:'legend'},[['free','Available'],['reserved','Reserved'],['seated','Occupied'],['dirty','Cleaning'],['blocked','Closed']].map(function(l){return h('span',null,h('i',{class:'dot',style:'background:'+stColor(l[0])}),l[1])}),['A','V','R'].map(function(f){return h('span',null,h('i',{class:'dot',style:'background:'+FLAG[f].c}),FLAG[f].g+' '+FLAG[f].l)})));
+-  var q=S.q.trim().toLowerCase();
+-  var svg=floorSVG({T:T,mode:S.overlay,dim:function(t){
++  var q=S.q.trim().toLowerCase(),sr=seatTarget();
++  if(sr){T=S.viewT=S.now}
++  var svg=floorSVG({T:T,mode:S.overlay,seatFor:sr,sel:sr?S.seatPick:null,dim:function(t){
++    if(sr)return !seatFit(t,sr).ok;
+     if(S.section!=='all'&&t.section!==S.section)return true;
+@@ -13432,4 +13580,4 @@
+     return false},
+-    onTable:function(t){openTable(t.id)}});
+-  return [tb,h('div',{class:'floorwrap'},svg)];
++    onTable:function(t){if(sr)seatTap(t);else openTable(t.id)}});
++  return [tb,seatBar(),h('div',{class:'floorwrap'},svg)];
+ }
+@@ -13770,3 +13918,3 @@
+       badge(r.status),
+-      late?h('span',{class:'badge',style:'background:rgba(224,82,82,.15);color:var(--bad)'},'Late '+(S.now-r.start)+'m'):null,
++      late?h('span',{class:'badge',style:'background:rgba(224,82,82,.15);color:var(--late)'},'Late '+(S.now-r.start)+'m'):null,
+       !late&&r.lateEta?h('span',{class:'badge',style:'background:rgba(91,156,246,.15);color:var(--info)'},'ETA '+fmt(r.lateEta)):null),
+@@ -13868,5 +14016,13 @@
+ }
++/* Embed snippet is HTML the restaurant pastes into its own site: every interpolated value must be escaped for a
++   double-quoted attribute (& first, so a literal "&lt;" in a name stays literal), and the slug encoded as a URL segment. */
++function escAttr(v){return String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;')}
++function slugSeg(v){return encodeURIComponent(String(v==null?'':v).trim())}
++function embedSnippet(R2){
++  var base=/^https:\/\/[^\s"'<>]+$/.test(R2.widgetBase||'')?R2.widgetBase:'https://tablevue.app/widget/';
++  return '<iframe src="'+escAttr(base+slugSeg(R2.slug))+'" width="100%" height="720" style="border:0;max-width:520px" title="'+escAttr('Book a table at '+(R2.name||''))+'" loading="lazy"></iframe>';
++}
+ function widgetCard(){
+-  var R2=S.restaurant,link=R2.bookLinkBase+R2.slug;
+-  var snippet='<iframe src="'+R2.widgetBase+R2.slug+'" width="100%" height="720" style="border:0;max-width:520px" title="Book a table at '+R2.name+'"></iframe>';
++  var R2=S.restaurant,link=R2.bookLinkBase+slugSeg(R2.slug);
++  var snippet=embedSnippet(R2);
+   var box=function(label,hint,val){return h('div',{style:'margin-top:12px'},h('div',{class:'lbl'},label),
+@@ -13926,7 +14082,3 @@
+   if(!r){say('No booking matches this code.',false);return}
+-  if(r.status==='confirmed'){
+-    applyStatus(r,'arrived');
+-    say('Arrived: '+r.name+' · '+r.party+' guests'+(r.tables.length?' · '+r.tables.join('+'):''),true);
+-    stopScan();closeModal();openRes(r.id);toast(r.name+' has arrived');return;
+-  }
++  if(r.status==='confirmed'){stopScan();closeModal();guestSheet(r);return}
+   if(r.status==='arrived'){say(r.name+' has already arrived.',true);stopScan();closeModal();openRes(r.id);return}
+@@ -14222,3 +14374,3 @@
+       h('div',{class:'full'},h('div',{class:'lbl'},'Description (optional)'),desc)),err],
+-  [h('button',{class:'btn',onclick:function(){closeModal();onCancel&&onCancel()}},'Cancel'),
++  [h('button',{class:'btn',onclick:dismissModal},'Cancel'),
+    h('button',{class:'btn p',onclick:function(){
+@@ -14233,3 +14385,3 @@
+      DES.sel=nm;closeModal();drawLayoutCanvas();renderInspector();toast((seat?'Table ':'Item ')+nm+' saved');
+-   }},'Save')]);
++   }},'Save')],false,onCancel);
+ }
+@@ -14310,2 +14462,3 @@
+ function api(p,opt){
++  if(!DEV_BRIDGE)return Promise.reject(new Error('Direct printer bridge is disabled in this build'));
+   opt=opt||{};
+@@ -14317,2 +14470,7 @@
+ function loadPrinters(){
++  if(!DEV_BRIDGE){
++    // Cloud source: rows reported by the print agent heartbeat (printers / printer_status). Not wired to the API yet.
++    S.printers=(S.cloudPrinters||[]).slice();S.printerMsg='';
++    if(S.view==='printers')renderContent();return Promise.resolve();
++  }
+   return api('/printers').then(function(j){
+@@ -14336,2 +14494,3 @@
+ function printOn(r,p){
++  if(!DEV_BRIDGE){toast('Cloud printing is not connected yet. Opening browser print.');window.print();return}
+   api('/printers/'+p.id+'/check',{method:'POST',body:checkPayload(r)}).then(function(j){
+@@ -14344,2 +14503,15 @@
+ function renderPrinters(){
++  if(DEV_BRIDGE)return renderPrintersDev();
++  var rows=(S.cloudPrinters||[]).map(function(p){
++    var age=p.lastSeenMin==null?null:p.lastSeenMin,online=age!=null&&age<=2;
++    return h('div',{class:'card',style:'margin-bottom:10px'},h('div',{class:'row',style:'justify-content:space-between;align-items:center'},
++      h('div',null,h('b',null,p.name),h('div',{style:'color:var(--muted);font-size:11px;margin-top:2px'},(p.paper?p.paper+' mm':'')+(age!=null?' · last report '+age+' min ago':''))),
++      h('span',{class:'badge',style:online?'background:rgba(61,184,122,.2);color:var(--ok)':'background:rgba(224,82,82,.2);color:var(--late)'},online?(p.paperOut?'Online · out of paper':p.paperLow?'Online · paper low':'Online'):'Offline')));
++  });
++  return h('div',{class:'scroll',style:'padding:16px;max-width:760px'},
++    h('div',{class:'card',style:'margin-bottom:14px'},h('h4',null,'Printers'),
++      h('div',{style:'font-size:12px;color:var(--muted)'},'Printers are managed by the TableVue print agent on the restaurant network. They appear here, with their status, when the agent reports in. No access token is needed on this device.')),
++    rows.length?rows:h('div',{class:'empty'},'No printers reported yet. Install and pair the print agent on the restaurant network.'));
++}
++function renderPrintersDev(){
+   var tok=h('input',{class:'in',type:'password',placeholder:'Bridge access token',value:S.tok||'','aria-label':'Bridge access token',style:'max-width:280px'});
+@@ -14459,3 +14631,4 @@
+   var groups={
+-    upcoming:rs.filter(function(r){return PENDING.indexOf(r.status)>=0}),
++    upcoming:rs.filter(function(r){return PENDING.indexOf(r.status)>=0&&r.status!=='arrived'}),
++    arrived:rs.filter(function(r){return r.status==='arrived'}),
+     seated:rs.filter(function(r){return SEATED.indexOf(r.status)>=0}),
+@@ -14464,3 +14637,3 @@
+   var wl=isToday()?S.wait.filter(function(w){return !S.q.trim()||(w.name+w.phone).toLowerCase().indexOf(S.q.trim().toLowerCase())>=0}):[];
+-  var tabs=[['upcoming','Upcoming',groups.upcoming.length],['seated','Seated',groups.seated.length],['waitlist','Waitlist',wl.length],['done','Done',groups.done.length]];
++  var tabs=[['upcoming','Upcoming',groups.upcoming.length],['arrived','Arrived',groups.arrived.length],['seated','Seated',groups.seated.length],['waitlist','Waitlist',wl.length],['done','Done',groups.done.length]];
+   var list=h('div',{class:'qlist'});
+@@ -14484,10 +14657,16 @@
+       var late=isLate(r),pl=primaryLabel(r);
+-      var acts=[];
+-      if(PENDING.indexOf(r.status)>=0||SEATED.indexOf(r.status)>=0)acts.push(h('button',{class:'btn sm p',onclick:function(e){e.stopPropagation();advance(r)}},pl));
+-      if(late)acts.push(h('button',{class:'btn sm',onclick:function(e){e.stopPropagation();msgModal({name:r.name,phone:r.phone,party:r.party,time:fmt(r.start)},function(k,t,ch){rlog(r,'Message sent by '+(ch||'?')+': '+k+' to '+(ch==='email'?(r.email||S.guests[r.name.toLowerCase()]&&S.guests[r.name.toLowerCase()].email||''):(r.phone||'')));log('Message by '+(ch||'?')+' to '+r.name+': '+k);render()},'Running late?')}},'Message guest'));
+-      if(late)acts.push(h('button',{class:'btn sm d',onclick:function(e){e.stopPropagation();confirmModal('Mark no-show','Mark '+r.name+' as a no-show?','Mark no-show',function(){cancelRes(r,'noshow','')},true)}},'No-show'));
++      var acts=[],more=[];
++      // one primary action per card
++      if(r.status==='confirmed')acts.push(h('button',{class:'btn sm p',onclick:function(e){e.stopPropagation();markArrived(r)}},'Mark arrived'));
++      else if(r.status==='arrived')acts.push(h('button',{class:'btn sm p',onclick:function(e){e.stopPropagation();startSeating(r)}},'Seat'));
++      else if(PENDING.indexOf(r.status)>=0||SEATED.indexOf(r.status)>=0)acts.push(h('button',{class:'btn sm p',onclick:function(e){e.stopPropagation();advance(r)}},pl));
++      if(live(r)&&r.status!=='left')more.push(h('button',{class:'btn sm',onclick:function(e){e.stopPropagation();msgModal({name:r.name,phone:r.phone,party:r.party,time:fmt(r.start)},function(k,t,ch){rlog(r,'Message sent by '+(ch||'?')+': '+k+' to '+(ch==='email'?(r.email||S.guests[r.name.toLowerCase()]&&S.guests[r.name.toLowerCase()].email||''):(r.phone||'')));log('Message by '+(ch||'?')+' to '+r.name+': '+k);render()},'Running late?')}},'Message guest'));
++      if(late)more.push(h('button',{class:'btn sm d',onclick:function(e){e.stopPropagation();confirmModal('Mark no-show','Mark '+r.name+' as a no-show?','Mark no-show',function(){cancelRes(r,'noshow','')},true)}},'No-show'));
+       if(r.status==='left'||!live(r))acts.push(h('button',{class:'btn sm',onclick:function(e){e.stopPropagation();openRes(r.id)}},'Details'));
++      if(live(r)&&r.status!=='left')more.push(h('button',{class:'btn sm',onclick:function(e){e.stopPropagation();resForm({res:r})}},'Edit'));
++      if(more.length){var open=S.menuFor===r.id;
++        acts.push(h('button',{class:'btn sm','aria-label':'More actions for '+r.name,'aria-expanded':open?'true':'false','aria-haspopup':'true',onclick:function(e){e.stopPropagation();S.menuFor=open?null:r.id;renderQueue()}},'⋯'));}
+       list.appendChild(h('div',{class:'qi'+(late?' late':'')+(r.tags.indexOf('VIP')>=0?' vip':''),onclick:function(){openRes(r.id)}},
+         h('div',{class:'qrow'},h('span',{class:'qname'},r.name),h('span',{class:'qtime'},SEATED.indexOf(r.status)>=0&&r.seatedAt!=null?fmtD(Math.max(0,S.now-r.seatedAt)):fmtS(r.start))),
+-        h('div',{class:'qmeta'},r.party+' guests · '+(r.tables.join('+')||'no table')+' · ',badge(r.status),late?h('span',{style:'color:var(--bad);margin-left:6px'},'Late '+(S.now-r.start)+'m'):null),
++        h('div',{class:'qmeta'},r.party+' guests · '+(r.tables.join('+')||'no table')+' · ',badge(r.status),late?h('span',{style:'color:var(--late);margin-left:6px'},'Late '+(S.now-r.start)+'m'):null),
+         r.tags.length?h('div',{class:'qmeta'},r.tags.map(tagChip)):null,
+@@ -14495,3 +14674,4 @@
+         r.notes?h('div',{class:'qmeta'},'Staff: '+r.notes):null,
+-        acts.length?h('div',{class:'qact'},acts):null));
++        acts.length?h('div',{class:'qact'},acts):null,
++        S.menuFor===r.id&&more.length?h('div',{class:'qmenu',role:'group','aria-label':'More actions'},more):null));
+     });
+@@ -14499,3 +14679,4 @@
+   put($('queue'),[
+-    h('div',{class:'qhd'},h('h3',null,'Reservation queue'),h('button',{class:'btn sm',onclick:function(){walkinForm()}},'+ Walk-in')),
++    h('div',{class:'qhd'},h('h3',null,'Reservation queue')),
++    h('div',{class:'qscan'},h('button',{class:'btn p',id:'q-scan',onclick:openScan},'Scan QR'),h('button',{class:'btn',onclick:function(){walkinForm()}},'+ Walk-in')),
+     h('div',{class:'qtabs'},tabs.map(function(t){return h('button',{class:'qtab'+(S.qtab===t[0]?' on':''),onclick:function(){S.qtab=t[0];renderQueue()}},t[1]+' '+t[2])})),

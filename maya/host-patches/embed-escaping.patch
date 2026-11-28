@@ -1,0 +1,22 @@
+--- ipad-orig.html	2026-11-26 06:46:39.574577857 +0000
++++ ipad-patched.html	2026-11-26 06:46:58.546443248 +0000
+@@ -13867,9 +13867,17 @@
+   if(ok){toast('Copied. Paste it anywhere.');return}
+   try{navigator.clipboard.writeText(val).then(function(){toast('Copied. Paste it anywhere.')},function(){toast('Select the text above and copy it')})}catch(e){toast('Select the text above and copy it')}
+ }
++/* Embed snippet is HTML the restaurant pastes into its own site: every interpolated value must be escaped for a
++   double-quoted attribute (& first, so a literal "&lt;" in a name stays literal), and the slug encoded as a URL segment. */
++function escAttr(v){return String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;')}
++function slugSeg(v){return encodeURIComponent(String(v==null?'':v).trim())}
++function embedSnippet(R2){
++  var base=/^https:\/\/[^\s"'<>]+$/.test(R2.widgetBase||'')?R2.widgetBase:'https://tablevue.app/widget/';
++  return '<iframe src="'+escAttr(base+slugSeg(R2.slug))+'" width="100%" height="720" style="border:0;max-width:520px" title="'+escAttr('Book a table at '+(R2.name||''))+'" loading="lazy"></iframe>';
++}
+ function widgetCard(){
+-  var R2=S.restaurant,link=R2.bookLinkBase+R2.slug;
+-  var snippet='<iframe src="'+R2.widgetBase+R2.slug+'" width="100%" height="720" style="border:0;max-width:520px" title="Book a table at '+R2.name+'"></iframe>';
++  var R2=S.restaurant,link=R2.bookLinkBase+slugSeg(R2.slug);
++  var snippet=embedSnippet(R2);
+   var box=function(label,hint,val){return h('div',{style:'margin-top:12px'},h('div',{class:'lbl'},label),
+     h('div',{style:'font-size:12px;color:var(--muted);margin-bottom:4px'},hint),
+     h('textarea',{class:'in',rows:2,readOnly:true,'aria-label':label,onclick:function(){this.select()}},val),

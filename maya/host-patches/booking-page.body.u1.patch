@@ -1,0 +1,65 @@
+--- booking-orig.body.html	2026-11-26 12:37:23.974679134 +0000
++++ booking-patched.body.html	2026-11-26 13:06:04.647388242 +0000
+@@ -1 +1,2 @@
++<script>document.documentElement.lang='en'</script>
+ <title>Book a table</title>
+@@ -3,5 +4,5 @@
+ <style>
+-:root{--bg:#0d0d0d;--card:#161616;--bdr:#2a2a2a;--txt:#f0ebe0;--mut:#9a948b;--gold:#c9973f;--bad:#e05252;--ok:#3db87a;--field:#1d1d1d}
+-@media (prefers-color-scheme: light){:root:not([data-theme="dark"]){--bg:#fbf8f2;--card:#fff;--bdr:#e4ddd0;--txt:#1b1a18;--mut:#6b655c;--gold:#8a6420;--bad:#b02a2a;--ok:#1d7a4e;--field:#fff}}
+-:root[data-theme="light"]{--bg:#fbf8f2;--card:#fff;--bdr:#e4ddd0;--txt:#1b1a18;--mut:#6b655c;--gold:#8a6420;--bad:#b02a2a;--ok:#1d7a4e;--field:#fff}
++:root{--on-gold:#000;--bg:#0d0d0d;--card:#161616;--bdr:#2a2a2a;--txt:#f0ebe0;--mut:#9a948b;--gold:#c9973f;--bad:#e05252;--ok:#3db87a;--field:#1d1d1d}
++@media (prefers-color-scheme: light){:root:not([data-theme="dark"]){--on-gold:#fff;--bg:#fbf8f2;--card:#fff;--bdr:#e4ddd0;--txt:#1b1a18;--mut:#6b655c;--gold:#8a6420;--bad:#b02a2a;--ok:#1d7a4e;--field:#fff}}
++:root[data-theme="light"]{--on-gold:#fff;--bg:#fbf8f2;--card:#fff;--bdr:#e4ddd0;--txt:#1b1a18;--mut:#6b655c;--gold:#8a6420;--bad:#b02a2a;--ok:#1d7a4e;--field:#fff}
+ :root{color-scheme:light dark}
+@@ -16,3 +17,3 @@
+ .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+-.btn{display:block;width:100%;text-align:center;padding:13px;border-radius:12px;background:var(--gold);color:#000;font-weight:700;border:0;font:inherit;margin-top:16px;cursor:pointer;text-decoration:none;box-sizing:border-box}
++.btn{display:block;width:100%;text-align:center;padding:13px;border-radius:12px;background:var(--gold);color:var(--on-gold);font-weight:700;border:0;font:inherit;margin-top:16px;cursor:pointer;text-decoration:none;box-sizing:border-box}
+ .btn.out{background:transparent;color:var(--gold);border:1px solid var(--bdr)}
+@@ -37,3 +38,10 @@
+ };
+-var C=window.TV_BOOKING||(location.search.indexOf('demo=1')>=0?DEMO:null);
++var DEMO_MODE=!window.TV_BOOKING&&location.search.indexOf('demo=1')>=0;   // preview only: nothing is ever sent in demo mode
++var C=window.TV_BOOKING||(DEMO_MODE?DEMO:null);
++/* Requests are only accepted when the server provides an endpoint (C.submitUrl). The entry-code promise is only made
++   when a delivery route is configured (C.delivery, e.g. ['whatsapp','email']). Until then the page says neither. */
++function canSubmit(){return !DEMO_MODE&&!!(C&&C.submitUrl&&/^https:\/\//.test(C.submitUrl))}
++function deliveryText(){var d=(C&&C.delivery)||[];var m=d.filter(function(x){return x==='whatsapp'||x==='email'}).map(function(x){return x==='whatsapp'?'WhatsApp':'email'});
++  return m.length?'Once the restaurant confirms, your confirmation and entry code come by '+m.join(' or ')+'.':'The restaurant will contact you to confirm your table.'}
++function demoBanner(){return DEMO_MODE?h('div',{class:'notice',role:'note',style:'border-color:var(--gold);margin:0 0 12px'},h('b',null,'Demo – not a real booking page.'),h('div',{class:'muted'},'Requests made here are not sent anywhere.')):null}
+ 
+@@ -77,6 +85,6 @@
+       h('div',null,date+' · '+time+' · '+party+' guests'),
+-      h('div',{class:'muted',style:'margin-top:10px'},'The restaurant will confirm your table. Once confirmed, you will receive your confirmation and entry code by WhatsApp or email.')));
++      h('div',{class:'muted',style:'margin-top:10px'},deliveryText())));
+ }
+ function render(){
+-  if(!C){var a=document.getElementById('app');a.replaceChildren(h('div',{class:'notice'},h('b',null,'This booking link is not valid.'),h('div',{class:'muted'},'Please check the link or contact the restaurant.')));return}
++  if(!C){var a=document.getElementById('app');a.replaceChildren(h('div',{class:'notice'},h('h1',{style:'font-size:18px'},'This booking link is not valid.'),h('div',{class:'muted'},'Please check the link or contact the restaurant.')));return}
+   if(!C.online.open){closedView();return}
+@@ -119,4 +127,15 @@
+     if(bad.length){err.textContent=bad.join(' ');return}
+-    doneView(name.value.trim(),date.value,fmt(time),party);
++    if(!canSubmit()){
++      // No endpoint: never pretend the request was received. Keep what the guest typed and point them to the restaurant.
++      unavailable.replaceChildren(h('b',null,'Online requests aren\'t available yet.'),h('div',{class:'muted',style:'margin-top:6px'},'Your details have not been sent. Please contact the restaurant to book.'),h('div',null,contactBlock()));
++      unavailable.hidden=false;unavailable.scrollIntoView({block:'nearest'});return;
++    }
++    var payload={date:date.value,time:fmt(time),start:time,party:party,name:name.value.trim(),phone:phone.value.trim(),email:email.value.trim(),request:req.value.trim()};
++    submit.disabled=true;submit.textContent='Sending…';
++    fetch(C.submitUrl,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),credentials:'omit'})
++      .then(function(res){if(!res.ok)throw new Error('HTTP '+res.status);doneView(payload.name,payload.date,payload.time,payload.party)})
++      .catch(function(){submit.disabled=false;submit.textContent='Request this table';err.textContent='We couldn\'t send your request. Please try again, or contact the restaurant.'});
+   }},'Request this table');
++  var unavailable=h('div',{class:'notice',role:'alert',hidden:''});
++  if(DEMO_MODE){submit.disabled=true;submit.textContent='Demo – requests are not sent';submit.style.opacity='.6'}
+   app.replaceChildren(header(),
+@@ -128,4 +147,5 @@
+       h('div',{class:'lbl'},'Requests'),req,
+-      err,submit),
+-    h('div',{class:'muted',style:'text-align:center;margin-top:14px'},'Booking is confirmed by the restaurant. Your entry code comes by WhatsApp or email.'));
++      err,submit,unavailable),
++    h('div',{class:'muted',style:'text-align:center;margin-top:14px'},'Booking is confirmed by the restaurant. '+deliveryText()));
++  if(DEMO_MODE)app.insertBefore(demoBanner(),app.firstChild);
+ }
