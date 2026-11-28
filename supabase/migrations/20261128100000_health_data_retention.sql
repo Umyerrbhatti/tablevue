@@ -6,12 +6,18 @@
 --      (guest_allergens), and ONLY under an explicit "remember for future visits" consent
 --      (consents.purpose = 'health_data_allergy_profile').
 --   P2 Profile allergies are deleted: 24 months after the later of the record's creation and
---      the guest's last visit; on withdrawal of that consent (immediately); on erasure (cascade).
---   P3 Free text is deleted after 30 days: guest_allergens.notes, and all booking-level health
+--      the guest's last visit (a visit = a booking that reached arrived, seated or completed;
+--      cancelled and no-show bookings do not count; Umair Option A, 28 Nov); on withdrawal of that consent (immediately); on erasure (cascade).
+--   P3 Free text is deleted after 30 days: all booking-level health
 --      notes and notes-slip content, for guest and guestless bookings alike (30 days after the
 --      booking ends). Slip records keep a content-free stub (who, when, how many notes).
 --   P4 Profile allergies older than 12 months (since creation or last re-confirmation) are
 --      flagged reconfirm_due; reconfirm_guest_allergy() clears the flag.
+--   P5 LEGAL-BLOCKED: profile free-text notes (guest_allergens.notes) are kept until the guest
+--      is deleted (Umair Option B, 28 Nov; replaces the 30-day rule for profile notes only).
+--      Booking health notes and slip content keep the 30-day rule. MUST NOT GO LIVE until
+--      legal signs off. The "clock starts at first seating after confirmation" part is not
+--      built: it is unclear what that clock ends in when notes are kept until deletion.
 -- !! LEGAL REVIEW REQUIRED BEFORE GO-LIVE: these rules were sent to legal via the coordinator.
 -- !! DEPLOY NOTE (job held, not scheduled): the first retention run DELETES every existing profile allergy that has no
 -- !! 'health_data_allergy_profile' consent. Collect consents before scheduling it.
@@ -163,14 +169,11 @@ begin
   delete from public.guest_allergens ga
    where greatest(ga.created_at,
                   coalesce((select max(r.starts_at) from public.reservations r
-                             where r.guest_id = ga.guest_id and r.status in ('seated','completed')),
+                             where r.guest_id = ga.guest_id and r.status in ('arrived','seated','completed')),
                            '-infinity'::timestamptz))
          < now() - interval '24 months';
   get diagnostics n = row_count; v := v || jsonb_build_object('deleted_no_visit_24m', n);
-  -- P3: free text after 30 days.
-  update public.guest_allergens set notes = null, notes_recorded_at = null
-   where notes is not null and coalesce(notes_recorded_at, created_at) < now() - interval '30 days';
-  get diagnostics n = row_count; v := v || jsonb_build_object('notes_cleared', n);
+  -- P5 LEGAL-BLOCKED: profile notes are no longer cleared after 30 days (kept until guest deletion).
   -- P4: re-confirmation flag after 12 months.
   update public.guest_allergens set reconfirm_due = true
    where not reconfirm_due and coalesce(reconfirmed_at, created_at) < now() - interval '12 months';

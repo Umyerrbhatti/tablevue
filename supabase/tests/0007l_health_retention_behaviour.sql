@@ -73,9 +73,35 @@ select case when not exists (select 1 from guest_allergens where guest_id='50000
   then 'NOTICE RT08 PASS deleted after 24 months without a visit' else 'NOTICE RT08 FAIL' end;
 select case when exists (select 1 from guest_allergens where guest_id='50000000-0000-0000-0000-000000000004')
   then 'NOTICE RT09 PASS old record kept while the guest still visits (visit within 24 months)' else 'NOTICE RT09 FAIL' end;
-select case when (select notes is null and allergen_code = 'peanuts' and severity = 'anaphylaxis' and epipen_carried
+select case when (select notes = 'pen in bag' and allergen_code = 'peanuts' and severity = 'anaphylaxis' and epipen_carried
                     from guest_allergens where guest_id='50000000-0000-0000-0000-000000000001')
-  then 'NOTICE RT10 PASS free text cleared after 30 days; code, severity, EpiPen kept' else 'NOTICE RT10 FAIL' end;
+  then 'NOTICE RT10 PASS [LEGAL-BLOCKED P5] profile free text kept past 30 days (until guest deletion)' else 'NOTICE RT10 FAIL' end;
+-- Visit definition (Option A): arrived counts; cancelled and no-show do not.
+insert into guests (id,org_id,full_name,phone_e164,created_at_restaurant_id) values
+ ('50000000-0000-0000-0000-000000000005','10000000-0000-0000-0000-000000000001','Guest Five','+966500000005','20000000-0000-0000-0000-00000000000a'),
+ ('50000000-0000-0000-0000-000000000006','10000000-0000-0000-0000-000000000001','Guest Six','+966500000006','20000000-0000-0000-0000-00000000000a');
+insert into consents (guest_id,purpose,granted,source) values
+ ('50000000-0000-0000-0000-000000000005','health_data_allergy_profile',true,'in_person'),
+ ('50000000-0000-0000-0000-000000000006','health_data_allergy_profile',true,'in_person');
+insert into guest_allergens (guest_id,allergen_code,severity) values
+ ('50000000-0000-0000-0000-000000000005','milk','allergy'),('50000000-0000-0000-0000-000000000006','milk','allergy');
+alter table guest_allergens disable trigger user;
+update guest_allergens set created_at = now() - interval '30 months' where guest_id in
+ ('50000000-0000-0000-0000-000000000005','50000000-0000-0000-0000-000000000006');
+alter table guest_allergens enable trigger user;
+alter table reservations disable trigger user;
+insert into reservations (id,org_id,restaurant_id,guest_id,party_size,starts_at,ends_at,status) values
+ ('60000000-0000-0000-0000-000000000051','10000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-00000000000a','50000000-0000-0000-0000-000000000005',2,now()-interval '2 months',now()-interval '2 months'+interval '2 hours','no_show'),
+ ('60000000-0000-0000-0000-000000000052','10000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-00000000000a','50000000-0000-0000-0000-000000000005',2,now()-interval '1 month',now()-interval '1 month'+interval '2 hours','cancelled'),
+ ('60000000-0000-0000-0000-000000000061','10000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-00000000000a','50000000-0000-0000-0000-000000000006',2,now()-interval '3 months',now()-interval '3 months'+interval '2 hours','arrived');
+alter table reservations enable trigger user;
+set role service_role; select app.retain_allergy_profiles() \g /dev/null
+reset role;
+select case when not exists (select 1 from guest_allergens where guest_id='50000000-0000-0000-0000-000000000005')
+  then 'NOTICE RT09a PASS cancelled and no-show bookings are not visits (deleted after 24 months)' else 'NOTICE RT09a FAIL' end;
+select case when exists (select 1 from guest_allergens where guest_id='50000000-0000-0000-0000-000000000006')
+  then 'NOTICE RT09b PASS an arrived booking counts as a visit (kept)' else 'NOTICE RT09b FAIL' end;
+delete from guest_allergens where guest_id='50000000-0000-0000-0000-000000000006';
 select case when (select bool_and(reconfirm_due) from guest_allergens) and (select count(*) from guest_allergens) = 2
   then 'NOTICE RT11 PASS records older than 12 months flagged for re-confirmation' else 'NOTICE RT11 FAIL' end;
 -- P4: re-confirmation by a host clears the flag.
