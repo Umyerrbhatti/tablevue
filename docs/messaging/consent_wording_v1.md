@@ -1,6 +1,8 @@
 # UNREVIEWED DRAFT: Consent wording v1 (working copy)
 
-**Status:** v1 working copy, NOT approved. Needs legal review (PDPL) and a review by a native Arabic speaker before use.
+**Status:** v1 working copy. Umair approved it as the working copy on 2026-11-28 (relayed by the coordinator). Legal review still gates go-live.
+**Consent records:** kept until the guest is erased. This matches the schema: `consents` is append-only and its rows are removed only by guest erasure (cascade). This rule covers the consent record only. Under D9, the allergy data itself is still purged after 30 days; if "until erasure" was meant to cover the allergy data too, that conflicts with D9 and needs Umair and legal to decide.
+**Not yet:** Needs legal review (PDPL) and a review by a native Arabic speaker before use.
 Nothing in this file is shown to guests until legal signs it off. The send guard blocks every message until then (`messaging_settings.sends_enabled = false`).
 Placeholders: `{restaurant}`, `{channel}` (WhatsApp or email). Each text maps to a `consents.purpose` value.
 Open points are marked **[LEGAL]** and link to docs/messaging/OPEN_QUESTIONS.md.
