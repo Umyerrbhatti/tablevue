@@ -136,3 +136,31 @@ reset role;
 select case when not exists (select 1 from guest_blocks where guest_id='50000000-0000-0000-0000-000000000002')
              and not exists (select 1 from guest_attendance_events where guest_id='50000000-0000-0000-0000-000000000002')
   then 'NOTICE BL23 PASS erasure removes the guest''s strikes and blocks' else 'NOTICE BL23 FAIL' end;
+
+-- P-7 (Rami): a mistaken third no-show, corrected, reverses the strike and lifts the automatic block.
+insert into guests (id,org_id,full_name,phone_e164,created_at_restaurant_id) values
+ ('50000000-0000-0000-0000-000000000003','10000000-0000-0000-0000-000000000001','Guest Three','+966500000003','20000000-0000-0000-0000-00000000000a');
+select pg_temp.bk(31,'3') \g /dev/null
+select pg_temp.bk(32,'3') \g /dev/null
+select pg_temp.bk(33,'3') \g /dev/null
+update reservations set status='no_show' where id in ('60000000-0000-0000-0000-000000000031','60000000-0000-0000-0000-000000000032');
+update reservations set status='no_show' where id='60000000-0000-0000-0000-000000000033';
+select 'BL24a blocked after the mistaken third no-show: ' || app.guest_is_blocked('50000000-0000-0000-0000-000000000003');
+update reservations set status='confirmed' where id='60000000-0000-0000-0000-000000000033';
+select case when not app.guest_is_blocked('50000000-0000-0000-0000-000000000003')
+             and app.guest_strike_streak('50000000-0000-0000-0000-000000000003') = 2
+             and (select reason_code = 'auto_strike_reversed' and actor_user_id is null from guest_blocks
+                   where guest_id='50000000-0000-0000-0000-000000000003' order by id desc limit 1)
+  then 'NOTICE BL24 PASS correcting the mistaken no-show reverses the strike and lifts the automatic block'
+  else 'NOTICE BL24 FAIL' end;
+select pg_temp.bk(34,'3') \g /dev/null
+update reservations set status='cancelled', cancelled_by='guest' where id='60000000-0000-0000-0000-000000000034';
+select case when app.guest_is_blocked('50000000-0000-0000-0000-000000000003')
+  then 'NOTICE BL25 PASS the two remaining strikes still count: a real third strike re-blocks' else 'NOTICE BL25 FAIL' end;
+update reservations set cancelled_by='restaurant' where id='60000000-0000-0000-0000-000000000034';
+select case when not app.guest_is_blocked('50000000-0000-0000-0000-000000000003')
+  then 'NOTICE BL26 PASS correcting who cancelled (guest -> restaurant) also reverses the strike' else 'NOTICE BL26 FAIL' end;
+-- Each automatic reversal leaves an audit row (codes only).
+select case when (select count(*) from audit_log where table_name='guest_blocks'
+                   and changes->>'reason_code'='auto_strike_reversed') = 2
+  then 'NOTICE BL27 PASS each automatic reversal is audited' else 'NOTICE BL27 FAIL' end;

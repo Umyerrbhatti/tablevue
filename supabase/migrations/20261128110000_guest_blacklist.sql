@@ -17,7 +17,8 @@
 --   B5 All streaks start at zero on deploy: only events recorded after this migration count.
 -- Streak rule: 3 strikes in a row -> blocked. Any arrived/seated/completed booking resets the
 -- streak (a partial no-show is completed with arrivals, so it resets). After an unblock the
--- streak restarts from zero.
+-- streak restarts from zero. P-7 (Rami QA): correcting a mistaken strike reverses it and lifts an
+-- automatic block that no longer has 3 strikes; the remaining strikes keep counting.
 -- ============================================================================
 begin;
 
@@ -66,13 +67,25 @@ create table if not exists public.guest_blocks (
   guest_id        uuid not null,
   action          text not null check (action in ('blocked','unblocked')),
   reason_code     text not null check (reason_code in
-                    ('auto_streak_3','guest_contacted','staff_error','manager_discretion')),
+                    ('auto_streak_3','auto_strike_reversed','guest_contacted','staff_error','manager_discretion')),
   actor_user_id   uuid,               -- null = system (auto block only)
   at              timestamptz not null default now(),
   check ((action = 'blocked' and reason_code = 'auto_streak_3' and actor_user_id is null)
-         or (action = 'unblocked' and reason_code <> 'auto_streak_3' and actor_user_id is not null)),
+         or (action = 'unblocked' and reason_code = 'auto_strike_reversed' and actor_user_id is null)
+         or (action = 'unblocked' and reason_code in ('guest_contacted','staff_error','manager_discretion')
+             and actor_user_id is not null)),
   foreign key (org_id, guest_id) references public.guests (org_id, id) on delete cascade
 );
+-- P-7: re-assert the checks on an existing table (system reversal of an automatic block).
+alter table public.guest_blocks drop constraint if exists guest_blocks_reason_code_check;
+alter table public.guest_blocks add constraint guest_blocks_reason_code_check check (reason_code in
+  ('auto_streak_3','auto_strike_reversed','guest_contacted','staff_error','manager_discretion'));
+alter table public.guest_blocks drop constraint if exists guest_blocks_check;
+alter table public.guest_blocks add constraint guest_blocks_check check (
+  (action = 'blocked' and reason_code = 'auto_streak_3' and actor_user_id is null)
+  or (action = 'unblocked' and reason_code = 'auto_strike_reversed' and actor_user_id is null)
+  or (action = 'unblocked' and reason_code in ('guest_contacted','staff_error','manager_discretion')
+      and actor_user_id is not null));
 create index if not exists guest_blocks_guest_idx on public.guest_blocks (guest_id, at desc);
 
 alter table public.guest_attendance_events enable row level security;
@@ -95,7 +108,8 @@ language sql stable security definer set search_path = '' as $$
                     where b.guest_id = p_guest order by b.at desc, b.id desc limit 1), false)
 $$;
 
--- Strikes since the later of the last visit and the last unblock.
+-- Strikes since the later of the last visit and the last MANUAL unblock (a system reversal,
+-- P-7, does not reset the streak: the remaining strikes still count).
 create or replace function app.guest_strike_streak(p_guest uuid) returns int
 language sql stable security definer set search_path = '' as $$
   select count(*)::int from public.guest_attendance_events e
@@ -103,7 +117,8 @@ language sql stable security definer set search_path = '' as $$
      and e.id > coalesce((select max(v.id) from public.guest_attendance_events v
                            where v.guest_id = p_guest and v.kind = 'visit'), 0)
      and e.at > coalesce((select max(b.at) from public.guest_blocks b
-                           where b.guest_id = p_guest and b.action = 'unblocked'), '-infinity'::timestamptz)
+                           where b.guest_id = p_guest and b.action = 'unblocked'
+                             and b.actor_user_id is not null), '-infinity'::timestamptz)
 $$;
 
 -- ---------------------------------------------------------------------------
@@ -111,9 +126,31 @@ $$;
 -- ---------------------------------------------------------------------------
 create or replace function app.reservations_attendance() returns trigger
 language plpgsql security definer set search_path = '' as $$
-declare v_kind text;
+declare v_kind text; v_was_strike boolean; v_n int;
 begin
-  if new.guest_id is null or new.status is not distinct from old.status then return null; end if;
+  if new.guest_id is null
+     or (new.status is not distinct from old.status and new.cancelled_by is not distinct from old.cancelled_by) then
+    return null;
+  end if;
+  -- P-7: a status correction away from a strike reverses that strike.
+  v_was_strike := old.status = 'no_show' or (old.status = 'cancelled' and old.cancelled_by = 'guest');
+  if v_was_strike and not (new.status = 'no_show' or (new.status = 'cancelled' and new.cancelled_by = 'guest')) then
+    delete from public.guest_attendance_events where reservation_id = new.id and kind = 'strike';
+    get diagnostics v_n = row_count;
+    -- Lift an automatic block that no longer has three strikes. A manual decision is never overridden:
+    -- only a block whose latest entry is the system's auto_streak_3 is lifted.
+    if v_n > 0 and app.guest_is_blocked(new.guest_id) and app.guest_strike_streak(new.guest_id) < 3
+       and exists (select 1 from public.guest_blocks b where b.guest_id = new.guest_id
+                    and b.id = (select max(id) from public.guest_blocks where guest_id = new.guest_id)
+                    and b.reason_code = 'auto_streak_3') then
+      insert into public.guest_blocks (org_id, guest_id, action, reason_code, actor_user_id)
+      values (new.org_id, new.guest_id, 'unblocked', 'auto_strike_reversed', null);
+      insert into public.audit_log (org_id, restaurant_id, table_name, row_key, action, changes, actor_user_id)
+      values (new.org_id, new.restaurant_id, 'guest_blocks', new.guest_id::text, 'INSERT',
+              jsonb_build_object('action', 'unblocked', 'reason_code', 'auto_strike_reversed',
+                                 'corrected_reservation', new.id), (select auth.uid()));
+    end if;
+  end if;
   v_kind := case when new.status in ('arrived','seated','completed') then 'visit'
                  when new.status = 'no_show' then 'strike'
                  when new.status = 'cancelled' and new.cancelled_by = 'guest' then 'strike'
@@ -133,7 +170,7 @@ begin
   return null;
 end $$;
 drop trigger if exists reservations_attendance on public.reservations;
-create trigger reservations_attendance after update of status on public.reservations
+create trigger reservations_attendance after update of status, cancelled_by on public.reservations
   for each row execute function app.reservations_attendance();
 
 -- ---------------------------------------------------------------------------
