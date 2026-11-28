@@ -1,0 +1,32 @@
+# UNREVIEWED DRAFT: Guest messaging and consent (migration 0008 draft)
+
+Status: unreviewed draft, local only. Not for staging or production.
+Files: `supabase/migrations/20261127210000_messaging_consent_draft.sql`, `supabase/tests/0008_messaging_consent_draft_behaviour.sql`.
+Sources used: ADR-0007 D7, D9 and D13, plus the 0006 rule that channels are WhatsApp and email only. Runbook v3.1 and Tariq's rulings were not available.
+Where a rule is open, the draft takes the most restrictive option and blocks the send.
+
+## What the draft enforces (from the sources)
+- Channels: WhatsApp and email only. SMS is rejected by the templates, the send guard and the STOP handler.
+- D7: `deposit_topup` and `deposit_refund` are queued only after a matching payment-provider confirmation is recorded for that deposit.
+- D9: templates cannot declare health or free-text parameters, and the send guard rejects any parameter the template does not declare.
+- D13: a web request that no host has linked yet gets transactional messages only, sent to the request's own contact details.
+- The send guard and the STOP handler are service_role only. The outbox stores no contact details.
+
+## Open questions for Tariq (security) and legal
+| # | Question | What the draft does now |
+|---|---|---|
+| Q1 | Do transactional (service) messages need a recorded consent row, or do they rest on another lawful basis (the booking contract)? Can STOP withdraw service messages? | Blocks a transactional message unless the latest `service` row is granted. STOP leaves `service` alone. |
+| Q2 | Which opt-out keywords count (Arabic equivalents, UNSUBSCRIBE, others)? For email, is a body keyword enough, or is a List-Unsubscribe link required? | Accepts only the exact word STOP, in any letter case. |
+| Q3 | D7 says the guest is messaged only after the provider's webhook confirms the payment, but `deposit_topup` carries a pay link, so it goes out before payment. Which confirmation should gate a top-up message? | Both templates need a provider confirmation of the matching kind (topup or refund). |
+| Q4 | For a web request no host has linked yet: may transactional messages go to its contact details without a consent row? Should the booking page capture service and marketing consent? | Transactional allowed, marketing and feedback blocked. |
+| Q5 | One phone or email can exist in several organisations. Does a STOP opt out every organisation, or only the one whose sender number received it? | Opts out every profile with that address, across organisations (test M26: 2 profiles). |
+| Q6 | Template wording, languages (Arabic and English), and the WhatsApp provider's template approval and ids. | Only keys, channels and parameter allowlists are seeded. No wording. |
+| Q7 | New consent sources `whatsapp_inbound` and `email_inbound`: is the provider message id acceptable as evidence, and how long is it kept? | Evidence is `STOP <provider message id>`. |
+| Q8 | Do marketing messages need quiet hours or a frequency cap? | None. |
+| Q9 | How long are outbox rows (template parameters) kept, and what happens to them on erasure? | On erasure `guest_id` becomes null. No retention job. |
+| Q10 | Should STOP also withdraw feedback requests? | Yes, for both channels. |
+| Q11 | Does consent expire, or need re-confirming after a set period? | No expiry. |
+| Q12 | Inbound webhook: who verifies the provider signature, and which provider is used? | Left to the app layer. The database function trusts its service_role caller. |
+
+## Found outside this scope
+- `tests/0006_1_expire_on_arrival_behaviour.sql` Q07 fails on the current schema, with or without this draft. `run_all.sh` does not run that suite.
