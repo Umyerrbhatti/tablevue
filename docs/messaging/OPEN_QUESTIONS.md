@@ -27,9 +27,9 @@ Where a rule is open, the draft takes the most restrictive option and blocks the
 | Q10 | Should STOP also withdraw feedback requests? | Yes, for both channels. |
 | Q11 | Does consent expire, or need re-confirming after a set period? | No expiry. |
 | Q12 | Inbound webhook: who verifies the provider signature, and which provider is used? | Left to the app layer. The database function trusts its service_role caller. |
-| Q13 | What counts as a "visit" for the 24-month clock? | Only a booking whose status reached arrived, seated or completed. Cancelled bookings and no-shows don't count. With no visit at all, the clock starts when the allergy was recorded. |
+| Q13 | What counts as a "visit" for the 24-month clock? | Only a booking whose status reached arrived, seated or completed. Cancelled bookings and no-shows don't count. With no visit at all, the clock starts when the allergy was recorded. | **Decision (Umair, 2026-11-28, relayed by the coordinator): Option A, as implemented.**
 | Q14 | Allergy rows saved before 0008b have no "remember" consent. Should we delete them, ask guests to re-consent, or back-fill consent from existing evidence? | The first purge deletes them (test A12). **Decision (Umair, 2026-11-28, relayed by the coordinator): hold the purge. Do not enable or schedule it in production until consent has been collected.** |
-| Q15 | When does the 30-day clock start for free-text notes on a profile allergy row? | From the row's created_at. |
+| Q15 | When does the 30-day clock start for free-text notes on a profile allergy row? | From the row's created_at. **Decision (Umair, 2026-11-28, relayed by the coordinator): Option B. LEGAL-BLOCKED.** Free-text notes on a profile allergy row are kept until the host deletes the guest; the clock starts at the guest's first seating after the reservation is confirmed. This replaces the approved 30-day rule, so it can't go live until legal signs off. Not yet in code: the draft still clears notes after 30 days. Open point: if notes are kept until deletion, what is the seating clock for? |
 | Q16 | Who runs the purge, and how often (pg_cron, an edge function, daily)? | Not scheduled. `app.purge_allergy_profiles()` is service_role only. Do not enable or schedule it until Umair decides (Q13, Q15 and Q16 still open). |
 
 ## Found outside this scope
