@@ -1,0 +1,38 @@
+--- page-patch/guest-orig.body.html	2026-11-26 12:37:23.974323822 +0000
++++ page-patch/guest-patched.body.html	2026-11-26 12:37:23.974384668 +0000
+@@ -1,3 +1,4 @@
++<script>document.documentElement.lang='en'</script>
+ <title>Your reservation</title>
+ <meta name="viewport" content="width=device-width,initial-scale=1">
+ <style>
+@@ -2326,13 +2327,14 @@
+ <script>
+ // Data is injected by the server as window.TV_RESERVATION. The QR encodes only the link, never guest details.
+ var DEMO={
+-  restaurant:{name:'Kilo Jeddah',address:'Add the restaurant address in Settings',mapsQuery:'Kilo Jeddah, Jeddah, Saudi Arabia',phone:'+966 12 000 0000'},
+-  reservation:{ref:'TV7K2Q9M',token:'TV7K2Q9M',guestFirst:'Ahmed',date:'2026-11-27',time:'20:00',duration:'90 min',covers:4,status:'confirmed'},
+-  terms:{version:2,text:'Deposit: SAR 600 for your party of 4, collected at booking.\nFull refund if you cancel at least 48 hours before your visit.\nNo-show or later cancellations: deposit is kept.\nA table is held for 15 minutes past the booked time.',acceptedAt:'2026-11-25'},
++  restaurant:{name:'Kilo Jeddah',address:'Red Sea Mall, King Abdulaziz Rd, Jeddah',mapsQuery:'Kilo Jeddah, Jeddah, Saudi Arabia',phone:'+966 12 000 0000'},
++  reservation:{ref:'DEMO',token:'DEMO',guestFirst:'Ahmed',date:'2026-11-27',time:'20:00',duration:'90 min',covers:4,status:'confirmed'},
++  terms:{version:2,text:'Deposit: SAR 600 for your party of 4, collected at booking.\nFull refund if you cancel at least 48 hours before your visit.\nNo-show or later cancellations: deposit is kept.\nA table is held for 10 minutes past the booked time.',accepted:true,acceptedAt:'2026-11-25'},
+   deposit:{amount:600,status:'collected'},
+   linkBase:'https://tablevue.app/r/'
+ };
+-var D=window.TV_RESERVATION||(location.search.indexOf('demo=1')>=0?DEMO:null);
++var DEMO_MODE=!window.TV_RESERVATION&&location.search.indexOf('demo=1')>=0;   // preview only: no scannable code, clear banner
++var D=window.TV_RESERVATION||(DEMO_MODE?DEMO:null);
+ var LINK=D?D.linkBase+(D.reservation.token||''):'';
+ window.TV_QR_TEXT=LINK;
+ 
+@@ -2358,8 +2360,10 @@
+   if(r.status==='completed'){note('Thank you for visiting',rs.name,'We hope you enjoyed your visit. We would love to see you again.');return}
+   if(r.status!=='confirmed'){note('Booking not confirmed yet',rs.name,'Your booking is still being confirmed. Your entry code appears here once the restaurant confirms it.');return}
+   var qrBox=h('div',{class:'qr'});
+-  var svgDoc=new DOMParser().parseFromString(qrSvg(LINK),'image/svg+xml');qrBox.appendChild(document.importNode(svgDoc.documentElement,true));
++  if(DEMO_MODE)qrBox.appendChild(h('div',{class:'muted',style:'width:220px;height:220px;max-width:100%;display:flex;align-items:center;justify-content:center;text-align:center;border:2px dashed var(--bdr);border-radius:10px;padding:16px;box-sizing:border-box'},'Demo: your entry code appears here on a real booking.'));
++  else{var svgDoc=new DOMParser().parseFromString(qrSvg(LINK),'image/svg+xml');qrBox.appendChild(document.importNode(svgDoc.documentElement,true))}
+   var app=document.getElementById('app');app.replaceChildren();
++  if(DEMO_MODE)app.appendChild(h('div',{class:'card',role:'note',style:'margin:0 0 14px;border-color:var(--gold)'},h('b',null,'Demo – not a real reservation.'),h('div',{class:'muted'},'This preview has no valid entry code.')));
+   app.appendChild(h('div',null,h('div',{class:'kicker'},'Reservation confirmed'),h('h1',null,rs.name),h('div',{class:'muted'},'Thank you, '+r.guestFirst+'. We look forward to welcoming you.')));
+   app.appendChild(h('div',{class:'card'},
+     h('div',{class:'grid'},
