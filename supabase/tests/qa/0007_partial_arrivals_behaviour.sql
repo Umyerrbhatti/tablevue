@@ -3,7 +3,7 @@
 -- Author: Rami (QA). Runs after the full chain incl. 0007. Isolated PG15/16 + local_supabase_stub only.
 -- Concurrency cases (A6c, A7, A8, B9) need two real connections: see tests/0007_concurrency.sh.
 --
--- API CONTRACT (0007b-0007d @d9901c6)
+-- API CONTRACT (0007b-0007i @834391f)
 --   check_in_by_token(rest, token)                           lookup only, changes nothing
 --   check_in_by_token(rest, token, count, idem_key, device)  confirm; over_party / idempotency_conflict are
 --                                                            RETURNED as result and logged in checkin_attempts
@@ -538,6 +538,31 @@ select qa.ok('PE05e','[N-5] purges scheduled: cron jobs tv_purge_* exist, or pg_
                        else ((xpath('//n/text()', query_to_xml('select count(*) as n from cron.job where jobname like ''tv_purge_%''', false, false, '')))[1]::text::int >= 4)::text end$$) in ('no pg_cron (deploy checklist)','true'))::text, 'true');
 select qa.ok('PE05f','[D9] audit row for the note carries no health content',
   qa.val($$select (count(*) filter (where changes ?| array['allergen_code','severity','note','epipen']))::text from audit_log where table_name='reservation_health_notes'$$), '0');
+
+-- ============================================================================
+-- I · Finalized invoice lock (0007h covers freeze, 0007i status lock / P-6). r11: completed, invoice finalized in PB13c.
+-- ============================================================================
+select qa.err('PI01','[0007h] owner UPDATE party_size after the invoice is finalized -> frozen (55000)',
+  $$update reservations set party_size = 6 where id='60000000-0000-0000-0000-000000000011'$$, 'invoice_finalized|frozen');
+set role service_role;
+select qa.err('PI02','[0007h] service_role UPDATE arrived_count after the invoice is finalized -> frozen (55000)',
+  $$update reservations set arrived_count = 3 where id='60000000-0000-0000-0000-000000000011'$$, 'invoice_finalized|frozen');
+reset role;
+select qa.as('a6') \g /dev/null
+insert into qa.kv select 'code_m1_r11_after', qa.grant('60000000-0000-0000-0000-000000000011',6);
+reset role;
+select qa.as('a3') \g /dev/null
+select qa.err('PI03','[P-6/0007i] host cannot reopen a completed, invoiced booking (status stays completed)',
+  $$update reservations set status = 'seated' where id='60000000-0000-0000-0000-000000000011'$$, 'invoice_finalized|frozen|completed');
+select qa.err('PI04','[0007h] host with a valid manager code cannot resize after finalize (credit note only)',
+  $$select qa.resize('60000000-0000-0000-0000-000000000011',6,'desk',(select v from qa.kv where k='code_m1_r11_after'))$$, 'invoice_finalized|credit|frozen');
+reset role;
+select qa.err('PI05','[P-6/0007i] even the owner cannot reopen it',
+  $$update reservations set status = 'arrived' where id='60000000-0000-0000-0000-000000000011'$$, 'invoice_finalized|frozen|completed');
+select qa.ok('PI06','[P-6] booking still completed 5/4/1, no table hold revived',
+  qa.val($$select status || '/' || party_size || '/' || arrived_count || '/' || no_show_count || '/' ||
+          coalesce((select bool_or(is_active)::text from reservation_tables where reservation_id='60000000-0000-0000-0000-000000000011'),'no tables')
+          from reservations where id='60000000-0000-0000-0000-000000000011'$$), 'completed/5/4/1/no tables');
 
 -- ============================================================================
 -- POS (D11)
