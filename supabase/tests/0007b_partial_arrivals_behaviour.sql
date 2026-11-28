@@ -24,11 +24,11 @@ insert into reservations (id,restaurant_id,guest_id,party_size,starts_at,status)
  ('60000000-0000-0000-0000-000000000002','20000000-0000-0000-0000-00000000000a','50000000-0000-0000-0000-000000000001',4,now()+interval '3 hours','confirmed'),
  ('60000000-0000-0000-0000-000000000003','20000000-0000-0000-0000-00000000000a','50000000-0000-0000-0000-000000000001',4,now()+interval '5 days','confirmed'),
  ('60000000-0000-0000-0000-000000000004','20000000-0000-0000-0000-00000000000a','50000000-0000-0000-0000-000000000001',4,now()-interval '20 hours','confirmed'),
- ('60000000-0000-0000-0000-000000000005','20000000-0000-0000-0000-00000000000a','50000000-0000-0000-0000-000000000001',3,now()+interval '6 hours','confirmed'),
+ ('60000000-0000-0000-0000-000000000005','20000000-0000-0000-0000-00000000000a','50000000-0000-0000-0000-000000000001',3,now()+interval '1 hour','confirmed'),
  ('60000000-0000-0000-0000-000000000006','20000000-0000-0000-0000-00000000000a','50000000-0000-0000-0000-000000000001',2,now()+interval '8 hours','confirmed'),
  ('60000000-0000-0000-0000-000000000007','20000000-0000-0000-0000-00000000000a','50000000-0000-0000-0000-000000000001',3,now()+interval '10 hours','confirmed'),
  ('60000000-0000-0000-0000-000000000008','20000000-0000-0000-0000-00000000000a','50000000-0000-0000-0000-000000000001',2,now()+interval '12 hours','confirmed'),
- ('60000000-0000-0000-0000-000000000009','20000000-0000-0000-0000-00000000000a','50000000-0000-0000-0000-000000000001',2,now()+interval '14 hours','confirmed');
+ ('60000000-0000-0000-0000-000000000009','20000000-0000-0000-0000-00000000000a','50000000-0000-0000-0000-000000000001',2,now()+interval '1 hour','confirmed');
 insert into reservation_tables (reservation_id,table_id) values
  ('60000000-0000-0000-0000-000000000001','40000000-0000-0000-0000-000000000008'),
  ('60000000-0000-0000-0000-000000000001','40000000-0000-0000-0000-000000000009');
@@ -79,7 +79,7 @@ select 'P14 arrival log: ' || string_agg(method || ' ' || delta || ' (' || befor
 -- ---------- partial party stays valid through seating; desk path (A9, A10) ----------
 set role authenticated; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000a3',false);
 select 'P15 1 of 4 by QR: ' || (check_in_by_token('20000000-0000-0000-0000-00000000000a',(select v from tok where name='r2'),1,'key-p15-0001')->>'result');
-update reservations set status='seated' where id='60000000-0000-0000-0000-000000000002';
+select test.seat('60000000-0000-0000-0000-000000000002') \g /dev/null   -- 0007n: seating goes through seat_reservation()
 select 'P16 seated with 1 of 4: ' || pg_temp.st('60000000-0000-0000-0000-000000000002') || ' (expect seated 1/4 link active)';
 select 'P17 1 more at the desk (no QR): ' || (record_arrival('60000000-0000-0000-0000-000000000002',1,'key-p17-0001','ipad-desk')->>'arrived_count') || ' (expect 2)';
 select 'P18 last 2 scan after seating: ' || (check_in_by_token('20000000-0000-0000-0000-00000000000a',(select v from tok where name='r2'),2,'key-p18-0001')->>'result')
@@ -102,13 +102,18 @@ do $$ begin update reservations set arrived_count = 1 where id='60000000-0000-00
 exception when insufficient_privilege then raise notice 'P24 PASS arrived_count not writable directly'; end $$;
 do $$ begin update reservations set party_size = 5 where id='60000000-0000-0000-0000-000000000006'; raise exception 'P25 FAIL';
 exception when insufficient_privilege then raise notice 'P25 PASS party_size only via change_party_size'; end $$;
-update reservations set status='seated' where id='60000000-0000-0000-0000-000000000009';
+reset role;
+insert into tables (id,restaurant_id,label,seats_max) values   -- 0007n: free tables so r09 and r05 can be seated
+ ('40000000-0000-0000-0000-000000000019','20000000-0000-0000-0000-00000000000a','T19',4),
+ ('40000000-0000-0000-0000-000000000015','20000000-0000-0000-0000-00000000000a','T15',4);
+set role authenticated; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000a3',false) \g /dev/null
+select test.seat('60000000-0000-0000-0000-000000000009') \g /dev/null   -- 0007n: seating goes through seat_reservation()
 select 'P26 seated with nothing counted = whole party: ' || pg_temp.st('60000000-0000-0000-0000-000000000009')
   || ' logged as ' || (select method from reservation_arrivals where reservation_id='60000000-0000-0000-0000-000000000009');
 do $$ begin update reservations set status='completed' where id='60000000-0000-0000-0000-000000000008'; raise exception 'P27 FAIL';
 exception when invalid_parameter_value then raise notice 'P27 PASS completing with 0 arrivals refused (use no_show)'; end $$;
 select 'P28 2 of 3 then completed: ' || (record_arrival('60000000-0000-0000-0000-000000000005',2,'key-p28-0001')->>'arrived_count');
-update reservations set status='seated' where id='60000000-0000-0000-0000-000000000005';
+select test.seat('60000000-0000-0000-0000-000000000005') \g /dev/null   -- 0007n: seating goes through seat_reservation()
 update reservations set status='completed' where id='60000000-0000-0000-0000-000000000005';
 reset role;
 select 'P29 completion (no link was issued for this booking): ' || status || ' arrived=' || arrived_count || ' no_show_count=' || no_show_count

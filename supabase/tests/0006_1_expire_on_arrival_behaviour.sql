@@ -15,6 +15,8 @@ insert into reservations (id,restaurant_id,guest_id,party_size,starts_at,status)
  ('60000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-00000000000a','50000000-0000-0000-0000-000000000001',4,now(),'confirmed'),
  ('60000000-0000-0000-0000-000000000002','20000000-0000-0000-0000-00000000000a','50000000-0000-0000-0000-000000000001',2,now(),'confirmed'),
  ('60000000-0000-0000-0000-000000000003','20000000-0000-0000-0000-00000000000a','50000000-0000-0000-0000-000000000001',2,now(),'confirmed');
+insert into tables (id,restaurant_id,label,seats_max) values   -- 0007n: seating needs a table
+ ('40000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-00000000000a','T1',4);
 create temp table tok (name text primary key, v text);
 grant all on tok to authenticated, service_role;
 set role authenticated; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000a3',false);
@@ -36,7 +38,7 @@ set role authenticated; select set_config('request.jwt.claim.sub','00000000-0000
 select 'Q04 host re-scan: ' || (check_in_by_token('20000000-0000-0000-0000-00000000000a',(select v from tok where name='a'))->>'result') || ' (expect already_arrived)';
 
 -- Q05-Q06: host seats the party directly (no scan) -> link expires too
-update reservations set status='seated' where id='60000000-0000-0000-0000-000000000002';
+select test.seat('60000000-0000-0000-0000-000000000002') \g /dev/null   -- 0007n: seating goes through seat_reservation()
 reset role;
 select 'Q05 seated without scan revokes: ' || coalesce(revoke_reason,'ACTIVE') || ' (expect arrived)'
   from reservation_guest_tokens where reservation_id='60000000-0000-0000-0000-000000000002';

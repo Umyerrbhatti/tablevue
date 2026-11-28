@@ -261,8 +261,10 @@ insert into reservations (id,restaurant_id,guest_id,party_size,starts_at,status)
 set role service_role;
 insert into qa.kv values ('t22', public.issue_guest_token('60000000-0000-0000-0000-000000000022'));
 reset role;
+insert into tables (id,restaurant_id,label,seats_max) values   -- 0007n: a free table so r22 can be seated
+ ('40000000-0000-0000-0000-000000000022','20000000-0000-0000-0000-00000000000a','T22',6);
 select qa.as('a3') \g /dev/null
-update reservations set status='seated' where id='60000000-0000-0000-0000-000000000022';
+select public.seat_reservation('60000000-0000-0000-0000-000000000022', array['40000000-0000-0000-0000-000000000022']::uuid[], 'qa-seat-r22-0001') \g /dev/null   -- 0007n: seating goes through seat_reservation()
 reset role;
 select qa.ok('PA13', '[D15] seated with nothing counted -> whole party, method status_default (ADR D15 as built)',
   qa.val($$select r.arrived_count || '/' || (select method from reservation_arrivals a where a.reservation_id=r.id order by created_at desc limit 1)
