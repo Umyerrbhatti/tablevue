@@ -1,3 +1,4 @@
+// SUPERSEDED by test-server-flow.js (server-aligned build). Kept for the pre-RPC build in git history; steps 4–6 now behave differently by design (combined tables, undo reason).
 // Scan → arrive → seat flow (Umair 28 Nov, steps 1–8) on the patched iPad host.
 const { chromium } = require('playwright'); const fs = require('fs'); const path = require('path');
 const FILE = path.resolve(process.argv[2] || 'work.html');

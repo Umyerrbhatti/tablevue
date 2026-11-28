@@ -1,5 +1,5 @@
---- ../ipad-patch/ipad-orig.body.html	2026-11-26 12:37:23.972216109 +0000
-+++ /home/user/maya-host-scan-seat/ipad-host.body.html	2026-11-28 16:08:31.598570506 +0000
+--- a/ipad-host.body.html
++++ b/ipad-host.body.html
 @@ -1,3 +1,4 @@
 +<script>document.documentElement.lang='en'</script>
  <title>TableVue Host</title>
@@ -71,7 +71,32 @@
  
  <script>
  //---------------------------------------------------------------------
-@@ -12698,10 +12727,15 @@
+@@ -12670,15 +12699,17 @@
+ 
+ /* ───────── constants ───────── */
+ var TODAY=iso(new Date()),TOM=addDays(TODAY,1);
++/* Reservation statuses = the server's canonical set (pending, booked, confirmed, arrived, seated, completed,
++   no_show, cancelled). Course progress is table_sessions.stage (r.stage), never a reservation status. */
+ var ST={
+-  booked:{l:'Booked',c:'#8A847D'},confirmed:{l:'Confirmed',c:'#C9973F'},arrived:{l:'Arrived',c:'#E8773F'},
+-  seated:{l:'Seated',c:'#5B9CF6'},appetizer:{l:'Appetizer',c:'#5B9CF6'},entree:{l:'Entrée',c:'#8B7CF6'},
+-  dessert:{l:'Dessert',c:'#C77DDB'},check:{l:'Check dropped',c:'#3DB87A'},paid:{l:'Paid',c:'#3DB87A'},
+-  left:{l:'Completed',c:'#55504B'},cancelled:{l:'Cancelled',c:'#E05252'},noshow:{l:'No-show',c:'#E05252'}
++  pending:{l:'Pending',c:'#8A847D'},booked:{l:'Booked',c:'#8A847D'},confirmed:{l:'Confirmed',c:'#C9973F'},arrived:{l:'Arrived',c:'#E8773F'},
++  seated:{l:'Seated',c:'#5B9CF6'},completed:{l:'Completed',c:'#55504B'},cancelled:{l:'Cancelled',c:'#E05252'},no_show:{l:'No-show',c:'#E05252'}
+ };
+-var FLOW=['booked','confirmed','arrived','seated','appetizer','entree','dessert','check','paid','left'];
+-var SEATED=['seated','appetizer','entree','dessert','check','paid'];
+-var PENDING=['booked','confirmed','arrived'];
++var STAGE={appetizer:{l:'Appetizer',c:'#5B9CF6'},entree:{l:'Entrée',c:'#8B7CF6'},dessert:{l:'Dessert',c:'#C77DDB'},check:{l:'Check dropped',c:'#3DB87A'},paid:{l:'Paid',c:'#3DB87A'}};
++var STAGES=['appetizer','entree','dessert','check','paid'];
++var FLOW=['booked','confirmed','arrived','seated','completed'];
++var SEATED=['seated'];
++var PENDING=['pending','booked','confirmed','arrived'];
+ var TAGS=['VIP','Birthday','Anniversary','Business','Allergy','Regular','Window','First visit','Press'];
+ var SOURCES=['Phone','Walk-in','TableVue app','Website','Google','Instagram','Concierge'];
+ var SECT={bar:'Bar',main:'Main Dining',private:'Private'};
+@@ -12698,10 +12729,15 @@
  /* ───────── seed data ───────── */
  var _id=100;function uid(p){return p+(++_id)}
  function mkT(id,x,y,seats,section,view,srv){return {id:id,x:x,y:y,r:seats<=2?18:seats<=4?21:seats<=6?25:28,seats:seats,section:section,view:view,server:srv,blocked:false,dirty:false}}
@@ -88,45 +113,205 @@
    q:'',tagFilter:'',qtab:'upcoming',drawer:null,selServer:'s1',pcap:24,closed:{},fstat:'all',tlScroll:0,
    note:'Chef special: lamb shank (limited 12). Table T28 out of service. Birthday cake for T8 at 7:45p.',
    tables:[
-@@ -12855,6 +12889,106 @@
-   return {confirmed:'Confirm',arrived:'Mark arrived',seated:'Seat',appetizer:'Appetizer served',entree:'Entrée served',dessert:'Dessert served',check:'Drop check',paid:'Mark paid',left:'Clear table'}[n];
+@@ -12721,20 +12757,22 @@
+ };
+ function R(date,start,name,phone,party,tables,status,o){
+   o=o||{};
++  if(STAGES.indexOf(status)>=0){o.stage=status;status='seated'}
+   if(o.deposit&&!o.dep){var dq=depositQuote(start,party,tables.length);o.dep={amount:dq,status:'collected',method:'mada',paid:dq}}
+   var r={id:uid('r'),restaurant:'kilo-jeddah',date:date,start:start,dur:o.dur||defDur(party),name:name,phone:phone||'',email:o.email||'',party:party,
+     tables:tables,status:status,tags:o.tags||[],notes:o.notes||'',source:o.source||'Phone',dep:o.dep||null,
+-    seatedAt:o.seatedAt||null,leftAt:o.leftAt||null,check:o.check||0,request:o.request||'',feedback:o.feedback||null,log:[]};
++    seatedAt:o.seatedAt||null,leftAt:o.leftAt||null,check:o.check||0,request:o.request||'',feedback:o.feedback||null,log:[],
++    stage:o.stage||null,arrived:o.arrived!=null?o.arrived:(['arrived','seated','completed'].indexOf(status)>=0?party:0)};
+   S.res.push(r);return r;
  }
- function advance(r){var n=FLOW[FLOW.indexOf(r.status)+1];if(n)setStatus(r,n)}
-+/* Host RPCs. In production each call goes to the server, which owns the rules below; these stubs apply the
-+   SAME rules locally so the prototype behaves like the server would. The UI never changes status itself. */
-+var UNDO_SERVER_MS=60000;   // server-side window for undo (UI shows 8 s)
+ function G(name,visits,avg,last,rating,tags,notes,phone){S.guests[name.toLowerCase()]={name:name,phone:phone||'',email:'',visits:visits,avg:avg,last:last,rating:rating,tags:tags||[],notes:notes||''}}
+ (function seed(){
+   var m=function(h,mi){return h*60+(mi||0)};
+-  R(TODAY,m(12),'Hana Al-Zahrani','+966 50 111 2201',4,['T8'],'left',{seatedAt:m(12,4),leftAt:m(13,25),check:520,tags:['Regular'],request:'Table near the window if possible.',feedback:{rating:5,comment:'Wonderful lunch. Service was quick and the lamb was perfect.',at:830}});
+-  R(TODAY,m(12,30),'Peter Williams','+966 55 220 3302',2,['T5'],'left',{seatedAt:m(12,31),leftAt:m(13,35),check:260,feedback:{rating:4,comment:'Great food, but the music was a little loud for a lunch.',at:840}});
+-  R(TODAY,m(13),'Nour Khalil','+966 54 330 4403',6,['T13'],'left',{seatedAt:m(13,10),leftAt:m(14,50),check:890,tags:['Birthday'],notes:'Birthday celebration',request:'Birthday lunch for my sister, please bring a dessert with a candle.',feedback:{rating:5,comment:'The staff made the birthday so special. Thank you!',at:900}});
+-  R(addDays(TODAY,-2),m(20),'Ahmed Al-Rashidi','+966 50 440 5504',4,['T8'],'left',{seatedAt:m(20,3),leftAt:m(21,40),check:310,tags:['Regular'],request:'Window table please.',feedback:{rating:5,comment:'Best steak in Jeddah. Our server Layla was excellent.',at:1300}});
+-  R(addDays(TODAY,-9),m(19,30),'Mohammed Al-Otaibi','+966 50 770 8807',6,['T14'],'left',{seatedAt:m(19,35),leftAt:m(21,30),check:540,tags:['VIP'],request:'Quiet table, we are discussing business.',feedback:{rating:4,comment:'Food was excellent. The wait for the check was a bit long.',at:1290}});
++  R(TODAY,m(12),'Hana Al-Zahrani','+966 50 111 2201',4,['T8'],'completed',{seatedAt:m(12,4),leftAt:m(13,25),check:520,tags:['Regular'],request:'Table near the window if possible.',feedback:{rating:5,comment:'Wonderful lunch. Service was quick and the lamb was perfect.',at:830}});
++  R(TODAY,m(12,30),'Peter Williams','+966 55 220 3302',2,['T5'],'completed',{seatedAt:m(12,31),leftAt:m(13,35),check:260,feedback:{rating:4,comment:'Great food, but the music was a little loud for a lunch.',at:840}});
++  R(TODAY,m(13),'Nour Khalil','+966 54 330 4403',6,['T13'],'completed',{seatedAt:m(13,10),leftAt:m(14,50),check:890,tags:['Birthday'],notes:'Birthday celebration',request:'Birthday lunch for my sister, please bring a dessert with a candle.',feedback:{rating:5,comment:'The staff made the birthday so special. Thank you!',at:900}});
++  R(addDays(TODAY,-2),m(20),'Ahmed Al-Rashidi','+966 50 440 5504',4,['T8'],'completed',{seatedAt:m(20,3),leftAt:m(21,40),check:310,tags:['Regular'],request:'Window table please.',feedback:{rating:5,comment:'Best steak in Jeddah. Our server Layla was excellent.',at:1300}});
++  R(addDays(TODAY,-9),m(19,30),'Mohammed Al-Otaibi','+966 50 770 8807',6,['T14'],'completed',{seatedAt:m(19,35),leftAt:m(21,30),check:540,tags:['VIP'],request:'Quiet table, we are discussing business.',feedback:{rating:4,comment:'Food was excellent. The wait for the check was a bit long.',at:1290}});
+   R(TODAY,m(19),'Ahmed Al-Rashidi','+966 50 440 5504',4,['T8'],'dessert',{seatedAt:m(19,5),tags:['Birthday','Regular'],notes:'Cake confirmed with pastry for 7:45',request:'Birthday dinner for my father. Could you bring a small cake, no candles please?',source:'TableVue app'});
+   R(TODAY,m(19,30),'Sara Johnson','+966 56 550 6605',2,['T5'],'entree',{seatedAt:m(19,32),source:'Website'});
+   R(TODAY,m(19),'Dr. Khalid Al-Mutairi','+966 50 660 7706',8,['T22'],'check',{seatedAt:m(18,58),tags:['VIP','Business'],notes:'Corporate dinner, set menu',request:'Set menu for 8, one guest is vegetarian.',deposit:true,dur:120});
+@@ -12768,15 +12806,15 @@
+   Object.keys(EM).forEach(function(k){if(S.guests[k])S.guests[k].email=EM[k]});
+   var AL={'leilani makoa':[{code:'milk',severity:'intolerance',epipen:false}],'walid haddad':[{code:'crustaceans',severity:'allergy',epipen:false}]};
+   Object.keys(AL).forEach(function(k){if(S.guests[k])S.guests[k].allergens=AL[k].slice()});
+-  R(addDays(TODAY,-10),m(19,30),'Sara Johnson','+966 56 550 6605',2,['T5'],'left',{seatedAt:m(19,35),leftAt:m(21,0),check:190});
+-  R(addDays(TODAY,-20),m(19,30),'Sara Johnson','+966 56 550 6605',2,['T5'],'left',{seatedAt:m(19,35),leftAt:m(21,0),check:210});
+-  R(addDays(TODAY,-30),m(19,30),'Sara Johnson','+966 56 550 6605',2,['T5'],'left',{seatedAt:m(19,35),leftAt:m(21,0),check:175});
+-  R(addDays(TODAY,-40),m(19,30),'Sara Johnson','+966 56 550 6605',2,['T5'],'left',{seatedAt:m(19,35),leftAt:m(21,0),check:230});
+-  R(addDays(TODAY,-50),m(19,30),'Sara Johnson','+966 56 550 6605',2,['T5'],'left',{seatedAt:m(19,35),leftAt:m(21,0),check:200});
++  R(addDays(TODAY,-10),m(19,30),'Sara Johnson','+966 56 550 6605',2,['T5'],'completed',{seatedAt:m(19,35),leftAt:m(21,0),check:190});
++  R(addDays(TODAY,-20),m(19,30),'Sara Johnson','+966 56 550 6605',2,['T5'],'completed',{seatedAt:m(19,35),leftAt:m(21,0),check:210});
++  R(addDays(TODAY,-30),m(19,30),'Sara Johnson','+966 56 550 6605',2,['T5'],'completed',{seatedAt:m(19,35),leftAt:m(21,0),check:175});
++  R(addDays(TODAY,-40),m(19,30),'Sara Johnson','+966 56 550 6605',2,['T5'],'completed',{seatedAt:m(19,35),leftAt:m(21,0),check:230});
++  R(addDays(TODAY,-50),m(19,30),'Sara Johnson','+966 56 550 6605',2,['T5'],'completed',{seatedAt:m(19,35),leftAt:m(21,0),check:200});
+   R(addDays(TODAY,-15),m(20),'Omar Farooq','+966 50 145 6614',4,['T17'],'cancelled',{});
+   R(addDays(TODAY,-25),m(20),'Omar Farooq','+966 50 145 6614',4,['T17'],'cancelled',{});
+-  R(addDays(TODAY,-5),m(20),'Walid Haddad','+966 50 112 3311',8,['T16'],'noshow',{});
+-  R(addDays(TODAY,-35),m(20),'Walid Haddad','+966 50 112 3311',8,['T16'],'noshow',{});
++  R(addDays(TODAY,-5),m(20),'Walid Haddad','+966 50 112 3311',8,['T16'],'no_show',{});
++  R(addDays(TODAY,-35),m(20),'Walid Haddad','+966 50 112 3311',8,['T16'],'no_show',{});
+   S.res.forEach(function(r){ensureGuest(r.name,r.phone,r.email)});
+   S.wait=[
+     {id:uid('w'),name:'Fahad Al-Ghamdi',phone:'+966 50 212 3321',party:4,quote:25,added:20*60,notified:false,notes:''},
+@@ -12804,11 +12842,11 @@
+ function toast(msg){var t=$('toast');t.textContent=msg;t.classList.add('on');clearTimeout(toast._t);toast._t=setTimeout(function(){t.classList.remove('on')},2400)}
+ function isToday(){return S.date===TODAY}
+ function dayRes(date){return S.res.filter(function(r){return r.date===(date||S.date)})}
+-function live(r){return r.status!=='cancelled'&&r.status!=='noshow'}
++function live(r){return r.status!=='cancelled'&&r.status!=='no_show'}
+ function span(r){
+   var s=r.start,e=r.start+r.dur;
+   if(SEATED.indexOf(r.status)>=0){s=Math.min(s,r.seatedAt==null?s:r.seatedAt);if(r.date===TODAY)e=Math.max(e,S.now)}
+-  if(r.status==='left'){s=Math.min(s,r.seatedAt==null?s:r.seatedAt);e=r.leftAt!=null?r.leftAt:e}
++  if(r.status==='completed'){s=Math.min(s,r.seatedAt==null?s:r.seatedAt);e=r.leftAt!=null?r.leftAt:e}
+   return [s,e];
+ }
+ function resOn(tid,date){return S.res.filter(function(r){return r.date===date&&live(r)&&r.tables.indexOf(tid)>=0})}
+@@ -12816,7 +12854,7 @@
+   if(t.blocked)return {st:'blocked'};
+   var rs=resOn(t.id,S.date),hit=null;
+   for(var i=0;i<rs.length;i++){
+-    var r=rs[i];if(r.status==='left')continue;
++    var r=rs[i];if(r.status==='completed')continue;
+     var sp=span(r);if(T>=sp[0]&&T<sp[1]){hit=r;if(SEATED.indexOf(r.status)>=0)break}
+   }
+   if(hit)return {st:SEATED.indexOf(hit.status)>=0?'seated':'reserved',res:hit};
+@@ -12850,11 +12888,223 @@
+ function slotCovers(date,slot,ignoreId){
+   return S.res.filter(function(r){return r.date===date&&live(r)&&r.id!==ignoreId&&r.start>=slot&&r.start<slot+30}).reduce(function(a,r){return a+r.party},0);
+ }
++function nextStep(r){
++  if(r.status==='seated'){var i=r.stage?STAGES.indexOf(r.stage):-1;return i<STAGES.length-1?{stage:STAGES[i+1]}:{status:'completed'}}
++  var n=FLOW[FLOW.indexOf(r.status)+1];return n?{status:n}:null;
++}
+ function primaryLabel(r){
+-  var n=FLOW[FLOW.indexOf(r.status)+1];if(!n)return null;
+-  return {confirmed:'Confirm',arrived:'Mark arrived',seated:'Seat',appetizer:'Appetizer served',entree:'Entrée served',dessert:'Dessert served',check:'Drop check',paid:'Mark paid',left:'Clear table'}[n];
++  var n=nextStep(r);if(!n)return null;
++  if(n.stage)return {appetizer:'Appetizer served',entree:'Entrée served',dessert:'Dessert served',check:'Drop check',paid:'Mark paid'}[n.stage];
++  return {confirmed:'Confirm',arrived:'Mark arrived',seated:'Seat',completed:'Clear table'}[n.status];
++}
++/* Course progress → table_sessions.stage (server event course_fired/course_served/check_dropped/paid) */
++function setStage(r,stage){r.stage=stage;rlog(r,'Course → '+STAGE[stage].l);log(r.name+' → '+STAGE[stage].l);render()}
++function advance(r){var n=nextStep(r);if(!n)return;if(n.stage)setStage(r,n.stage);else setStatus(r,n.status)}
++/* ═══ Host RPCs (server contract: migrations 0007/0007l partial arrivals, 0007n seat_and_undo_seat) ═══
++   Production: each method is one supabase.rpc() call (shown above it). The prototype stubs below apply the
++   SAME rules and return the SAME result shapes, so wiring the server in is a swap of method bodies.
++   The UI never writes reservation status itself. */
++var UNDO_SEAT_MS=60000;                       // server: 60 s from the latest 'seated' event (UI bar shows 8 s)
++var UNDO_REASONS=[['wrong_table','Wrong table'],['wrong_party','Wrong party'],['guest_moved','Guest moved'],['staff_error','Staff error']];
++S.user=S.user||{id:'u-host-1',name:'Host',role:'host'};   // signed-in staff (auth.uid + role at this restaurant)
++S.idem=S.idem||{};S.seatKeys=S.seatKeys||{};
++function newKey(){var a=new Uint8Array(12);(window.crypto||window.msCrypto).getRandomValues(a);return Array.prototype.map.call(a,function(b){return ('0'+b.toString(16)).slice(-2)}).join('')}
++function seatParty(r){return r.arrived>0?r.arrived:r.party}          // D15: nothing counted = whole party
++function checkinState(r){
++  if(r.status==='pending'||r.status==='booked')return 'not_confirmed';
++  if(r.status==='completed')return 'completed';
++  if(r.arrived>=r.party&&r.status==='seated')return 'seated';
++  if(r.arrived>=r.party)return 'already_arrived';
++  if(r.arrived>0)return 'partial';
++  return 'ready';
++}
++function checkinPayload(r,result){return {result:result,reservation_id:r.id,guest_first:r.name.split(' ')[0],party_size:r.party,arrived_count:r.arrived,remaining:Math.max(r.party-r.arrived,0),tables:r.tables.slice()}}
++function applyArrivedCount(r,delta,method,reason){
++  var before=r.arrived;r.arrived+=delta;
++  rlog(r,(delta>0?'Arrived +':'Arrival undone ')+delta+' ('+method+(reason?', '+reason:'')+') · '+r.arrived+'/'+r.party);
++  // server status trigger: first arrival confirmed→arrived; back to 0 arrived→confirmed
++  if(r.arrived>0&&r.status==='confirmed'&&before===0)applyStatus(r,'arrived');
++  else if(r.arrived===0&&before>0&&r.status==='arrived')applyStatus(r,'confirmed');
++  else render();
++}
 +var HostAPI={
-+  markArrived:function(r){
-+    if(r.status!=='confirmed')return Promise.reject(new Error('Only a confirmed booking can be marked arrived.'));
-+    if(r.date!==TODAY)return Promise.reject(new Error('This booking is for '+dlabel(r.date)+', not today.'));
-+    applyStatus(r,'arrived');r.arrivedAtMs=Date.now();rlog(r,'Marked arrived');return Promise.resolve({ok:true});
++  // rpc('check_in_by_token',{p_restaurant_id,p_token}) → payload (lookup only)
++  // rpc('check_in_by_token',{p_restaurant_id,p_token,p_count,p_idempotency_key,p_device_id}) → arrived|partial|over_party…
++  checkInByToken:function(token,count,key){
++    var code=String(token||'').trim().toUpperCase();
++    var r=S.res.filter(function(x){return x.token&&x.token.toUpperCase()===code})[0];
++    if(!r||r.status==='cancelled'||r.status==='no_show')return Promise.resolve({result:'not_found'});
++    if(r.arrived===0&&r.date!==TODAY)return Promise.resolve({result:'wrong_day',booking_date:r.date});
++    var st=checkinState(r);
++    if(count==null)return Promise.resolve(checkinPayload(r,st));
++    if(!key||key.length<8||key.length>100)return Promise.reject(new Error('count and idempotency key are required'));
++    var prev=S.idem[r.id+'|'+key];
++    if(prev!=null){if(prev!==count)return Promise.resolve({result:'idempotency_conflict'});return Promise.resolve(checkinPayload(r,checkinState(r)))}
++    if(st==='not_confirmed'||st==='completed')return Promise.resolve({result:st});
++    if(count<1||r.arrived+count>r.party)return Promise.resolve(checkinPayload(r,'over_party'));
++    S.idem[r.id+'|'+key]=count;applyArrivedCount(r,count,'qr');
++    return Promise.resolve(checkinPayload(r,r.arrived>=r.party?'arrived':'partial'));
 +  },
-+  undoArrived:function(r){
-+    if(r.status!=='arrived'||!r.arrivedAtMs||Date.now()-r.arrivedAtMs>UNDO_SERVER_MS)return Promise.reject(new Error('Too late to undo arrival.'));
-+    applyStatus(r,'confirmed');r.arrivedAtMs=null;rlog(r,'Arrival undone');return Promise.resolve({ok:true});
++  // rpc('record_arrival',{p_reservation_id,p_delta,p_idempotency_key,p_device_id,p_reason}) — desk path and undo
++  recordArrival:function(r,delta,key,reason){
++    if(!delta||!key||key.length<8||key.length>100)return Promise.reject(new Error('delta and idempotency key are required'));
++    var prev=S.idem[r.id+'|'+key];
++    if(prev!=null){if(prev!==delta)return Promise.reject(new Error('idempotency_conflict'));return Promise.resolve(checkinPayload(r,checkinState(r)))}
++    if(['confirmed','arrived','seated'].indexOf(r.status)<0)return Promise.reject(new Error('not_checkin_status'));
++    if(delta<0&&!reason)return Promise.reject(new Error('reason required to undo an arrival'));
++    if(r.arrived+delta<0||r.arrived+delta>r.party)return Promise.reject(new Error('over_party'));
++    S.idem[r.id+'|'+key]=delta;applyArrivedCount(r,delta,delta<0?'undo':'desk',reason);
++    return Promise.resolve(checkinPayload(r,checkinState(r)));
 +  },
-+  seatReservation:function(r,ids){
-+    if(r.status!=='arrived')return Promise.reject(new Error('Mark the guest arrived first.'));
-+    for(var i=0;i<ids.length;i++){var f=seatFit(tbl(ids[i]),r);if(!f.ok)return Promise.reject(new Error(f.why))}
-+    r.prevTables=r.tables.slice();r.tables=ids.slice();applyStatus(r,'seated');r.stage=null;r.seatedAtMs=Date.now();
-+    rlog(r,'Seated at '+ids.join('+'));return Promise.resolve({ok:true});
++  // rpc('seat_reservation',{p_reservation_id,p_table_ids,p_idempotency_key}) → {result:'seated'|'replay',…}
++  seatReservation:function(r,ids,key){
++    if(!ids||!ids.length)return Promise.reject(new Error('no tables chosen'));
++    if(!key||key.length<8||key.length>100)return Promise.reject(new Error('idempotency key required'));
++    var reqHash=r.id+'|'+ids.slice().sort().join(','),prev=S.seatKeys[key];
++    if(prev){if(prev!==reqHash)return Promise.reject(new Error('idempotency_conflict'));return Promise.resolve({result:'replay',status:r.status})}
++    if(r.status!=='confirmed'&&r.status!=='arrived')return Promise.reject(new Error('booking is not waiting to be seated (status '+r.status+')'));
++    if(r.date!==TODAY)return Promise.reject(new Error('booking is not for today'));
++    var ts=ids.map(tbl);
++    if(ts.some(function(t){return !t}))return Promise.reject(new Error('table not found at this restaurant'));
++    if(ts.some(function(t){return t.blocked}))return Promise.reject(new Error('table_blocked'));
++    if(ts.some(function(t){return occupiedBy(t.id,r.id)}))return Promise.reject(new Error('table_occupied'));
++    var seats=ts.reduce(function(a,t){return a+t.seats},0);
++    if(seats<seatParty(r))return Promise.reject(new Error('not_enough_seats'));
++    if(ts.length===1&&(ts[0].minSeats||1)>r.party)return Promise.reject(new Error('party_below_table_minimum'));
++    if(ts.some(function(t){return conflict(t.id,TODAY,S.now,r.dur,r.id)}))return Promise.reject(new Error('table_conflict'));
++    S.seatKeys[key]=reqHash;
++    if(r.arrived===0)r.arrived=r.party;           // status_default: the whole party
++    r.prevTables=r.tables.slice();r.tables=ids.slice();r.stage=null;r.seatedBy=S.user.id;r.seatedAtMs=Date.now();
++    applyStatus(r,'seated');rlog(r,'Seated at '+ids.join('+')+' (seat_reservation)');
++    return Promise.resolve({result:'seated',tables:ids.slice()});
 +  },
-+  undoSeat:function(r){
-+    if(r.status!=='seated'||!r.seatedAtMs||Date.now()-r.seatedAtMs>UNDO_SERVER_MS)return Promise.reject(new Error('Too late to undo seating.'));
-+    r.tables=(r.prevTables||[]).slice();applyStatus(r,'arrived');r.seatedAtMs=null;rlog(r,'Seating undone (seat_voided)');return Promise.resolve({ok:true});
++  // rpc('undo_seat',{p_reservation_id,p_reason_code}) → {result:'undone',status:'arrived'}
++  undoSeat:function(r,reason){
++    if(UNDO_REASONS.map(function(x){return x[0]}).indexOf(reason)<0)return Promise.reject(new Error('invalid_reason_code'));
++    if(r.status!=='seated')return Promise.reject(new Error('booking is not seated'));
++    if(!r.seatedAtMs)return Promise.reject(new Error('no seating to undo'));
++    if(Date.now()-r.seatedAtMs>UNDO_SEAT_MS)return Promise.reject(new Error('undo window (60 s) has passed'));
++    var mgr=S.user.role==='manager'||S.user.role==='owner';
++    if(r.seatedBy!==S.user.id&&!mgr)return Promise.reject(new Error('only the staff member who seated, or a manager, can undo'));
++    if(r.stage)return Promise.reject(new Error('service has started: use move/clear instead'));
++    r.tables=(r.prevTables||[]).slice();r.seatedAtMs=null;r.seatedBy=null;
++    applyStatus(r,'arrived');rlog(r,'Seating undone · seat_voided ('+reason+')');
++    return Promise.resolve({result:'undone',status:'arrived'});
 +  }
 +};
-+/* Can reservation r be seated at table t right now? One table, whole party. */
-+function seatFit(t,r){
-+  if(!t)return {ok:false,why:'Unknown table'};
-+  if(t.blocked)return {ok:false,why:t.id+' is out of service'};
-+  if(t.dirty)return {ok:false,why:t.id+' needs cleaning first'};
-+  if(t.seats<r.party)return {ok:false,why:'Seats '+t.seats+', too small for party of '+r.party};
-+  if((t.minSeats||1)>r.party)return {ok:false,why:t.id+' needs at least '+t.minSeats+' guests'};
-+  var c=conflict(t.id,TODAY,S.now,r.dur,r.id);
-+  if(c)return {ok:false,why:t.id+': '+c};
-+  return {ok:true};
++function occupiedBy(tid,ignoreId){return S.res.some(function(x){return x.id!==ignoreId&&x.date===TODAY&&x.status==='seated'&&x.tables.indexOf(tid)>=0})}
++/* Seat-mode class for one table: fit (green, seats the party alone), small (amber, free but needs combining), no (dimmed). */
++function seatClass(t,r){
++  if(!t)return {c:'no',why:'Unknown table'};
++  if(t.blocked)return {c:'no',why:t.id+' is out of service'};
++  if(t.dirty)return {c:'no',why:t.id+' needs cleaning first'};
++  if(occupiedBy(t.id,r.id))return {c:'no',why:t.id+' is occupied'};
++  var cf=conflict(t.id,TODAY,S.now,r.dur,r.id);if(cf)return {c:'no',why:t.id+': '+cf};
++  var p=seatParty(r);
++  if(t.seats<p)return {c:'small',why:'Seats '+t.seats+', too small for party of '+p};
++  if((t.minSeats||1)>r.party)return {c:'small',why:t.id+' needs at least '+t.minSeats+' guests on its own'};
++  return {c:'fit'};
 +}
++function seatFit(t,r){var k=seatClass(t,r);return k.c==='fit'?{ok:true}:{ok:false,why:k.why}}
 +/* 8-second undo bar */
 +function showUndo(msg,fn){
 +  var el=$('undo');clearTimeout(showUndo._t);
@@ -135,67 +320,128 @@
 +  showUndo._t=setTimeout(function(){el.classList.remove('on');el.replaceChildren()},8000);
 +}
 +function hideUndo(){clearTimeout(showUndo._t);$('undo').classList.remove('on');$('undo').replaceChildren()}
-+/* Step 2: guest sheet after a good scan */
-+function guestSheet(r){
-+  var occ=r.tags.filter(function(t){return ['Birthday','Anniversary','Business','Proposal','Celebration'].indexOf(t)>=0});
-+  var fl=flagsOf(r);
++var OCCASIONS=['Birthday','Anniversary','Business','Proposal','Celebration'];
++/* Step 2/3: guest sheet with an arrival count (scan → check_in_by_token; desk → record_arrival) */
++function arrivalSheet(r,o){
++  o=o||{};var key=newKey();
++  var remaining=Math.max(r.party-r.arrived,0),n=remaining;
++  var occ=r.tags.filter(function(t){return OCCASIONS.indexOf(t)>=0}),fl=flagsOf(r);
++  var cnt=h('b',{id:'arr-n',style:'min-width:30px;text-align:center;font-size:18px'},String(n));
++  var go=h('button',{class:'btn p',id:'gs-arrive'},'');
++  function sync(){cnt.textContent=String(n);go.textContent=n===remaining?(r.arrived?'Mark remaining '+n+' arrived':'Mark all '+n+' arrived'):'Mark '+n+' of '+remaining+' arrived'}
++  var minus=h('button',{type:'button','aria-label':'Fewer arriving now',onclick:function(){if(n>1){n--;sync()}}},'−');
++  var plus=h('button',{type:'button','aria-label':'More arriving now',onclick:function(){if(n<remaining){n++;sync()}}},'+');
++  var err=h('div',{class:'ferr',role:'alert'});
++  go.addEventListener('click',function(){
++    go.disabled=true;
++    var p=o.token?HostAPI.checkInByToken(o.token,n,key):HostAPI.recordArrival(r,n,key);
++    p.then(function(res){
++      if(res&&['arrived','partial','already_arrived','seated'].indexOf(res.result)<0&&res.result!=='ready'){go.disabled=false;err.textContent=arrivalMsg(res,r);return}
++      closeModal();afterArrival(r,n);
++    },function(e){go.disabled=false;err.textContent=e.message});
++  });
++  sync();
 +  openModal('Guest · '+r.name,[
 +    h('div',{class:'gsheet'},h('dl',{class:'kv'},
 +      h('dt',null,'Name'),h('dd',null,r.name),
-+      h('dt',null,'Party'),h('dd',null,r.party+' guests'),
++      h('dt',null,'Party'),h('dd',null,r.party+' guests'+(r.arrived?' · '+r.arrived+' of '+r.party+' already here':'')),
 +      h('dt',null,'Time'),h('dd',null,fmt(r.start)+(r.date!==TODAY?' · '+dlabel(r.date):'')),
-+      h('dt',null,'Status'),h('dd',null,badge(r.status)),
++      h('dt',null,'Status'),h('dd',null,stBadge(r)),
 +      h('dt',null,'Occasion'),h('dd',null,occ.length?occ.map(tagChip):'—'),
 +      h('dt',null,'Notes'),h('dd',null,[r.request?h('div',{style:'color:#8db6f7'},'✎ '+r.request):null,r.notes?h('div',null,'Staff: '+r.notes):null,(!r.request&&!r.notes)?'—':null]))),
-+    fl.length?h('div',{class:'row'},fl.map(function(f){return h('span',{class:'badge',style:'background:'+FLAG[f].c+';color:#000'},FLAG[f].g+' '+FLAG[f].l)})):null],
-+    [h('button',{class:'btn',onclick:closeModal},'Close'),
-+     r.status==='confirmed'?h('button',{class:'btn p',id:'gs-arrive',onclick:function(){closeModal();markArrived(r)}},'Mark arrived'):null]);
++    fl.length?h('div',{class:'row'},fl.map(function(f){return h('span',{class:'badge',style:'background:'+FLAG[f].c+';color:#000'},FLAG[f].g+' '+FLAG[f].l)})):null,
++    remaining>0?h('div',null,h('div',{class:'lbl'},'Arriving now'),h('div',{class:'stepper'},minus,cnt,plus,h('span',{style:'color:var(--muted);font-size:12px'},'of '+remaining+(r.arrived?' still expected':'')))):null,
++    err],
++    [h('button',{class:'btn',onclick:closeModal},'Close'),remaining>0&&(r.status==='confirmed'||r.status==='arrived')?go:null]);
 +}
-+/* Step 3 */
-+function markArrived(r){
-+  HostAPI.markArrived(r).then(function(){
-+    S.qtab='arrived';startSeating(r);
-+    showUndo(r.name+' marked arrived',function(){
-+      HostAPI.undoArrived(r).then(function(){if(S.seatFor===r.id)stopSeating();S.qtab='upcoming';toast('Arrival undone for '+r.name);render()},function(e){toast(e.message)});
-+    });
-+  },function(e){toast(e.message)});
++function arrivalMsg(res,r){
++  return {not_found:'No booking matches this code.',wrong_day:'This booking is for '+dlabel(res.booking_date||'')+', not today.',not_confirmed:'This booking is not confirmed yet. Confirm it first.',
++    completed:'This visit is already completed.',over_party:'That is more guests than the booking ('+(r?r.party:'')+').',idempotency_conflict:'This check-in was already sent with a different count. Reopen the guest and try again.',
++    already_arrived:'All guests have already arrived.',seated:(r?r.name:'Guest')+' is already seated.'}[res.result]||res.result;
 +}
-+/* Step 4–6: seat mode on the floor plan */
-+function startSeating(r){S.seatFor=r.id;S.seatPick=null;S.seatWhy='';S.view='floor';S.viewT=S.now;render(true)}
-+function stopSeating(){S.seatFor=null;S.seatPick=null;S.seatWhy=''}
-+function seatTarget(){var r=S.seatFor&&S.res.filter(function(x){return x.id===S.seatFor})[0];return r&&r.status==='arrived'?r:null}
++function afterArrival(r,n){
++  S.qtab='arrived';startSeating(r);
++  var key=newKey();
++  showUndo(n+' of '+r.party+' arrived · '+r.name,function(){
++    HostAPI.recordArrival(r,-n,key,'host_undo').then(function(){if(r.status!=='arrived'&&S.seatFor===r.id)stopSeating();if(r.status==='confirmed')S.qtab='upcoming';toast('Arrival undone for '+r.name);render()},function(e){toast(e.message)});
++  });
++}
++/* Step 4–6: seat mode (single or combined tables) */
++function startSeating(r){S.seatFor=r.id;S.seatSel=[];S.seatWhy='';S.seatKey=null;S.view='floor';S.viewT=S.now;render(true)}
++function stopSeating(){S.seatFor=null;S.seatSel=[];S.seatWhy='';S.seatKey=null}
++function seatTarget(){var r=S.seatFor&&S.res.filter(function(x){return x.id===S.seatFor})[0];return r&&(r.status==='arrived'||r.status==='confirmed')?r:null}
++function selSeats(){return (S.seatSel||[]).reduce(function(a,id){return a+tbl(id).seats},0)}
 +function seatTap(t){
 +  var r=seatTarget();if(!r)return;
-+  var f=seatFit(t,r);
-+  if(!f.ok){S.seatWhy=f.why;S.seatPick=null;renderContent();return}
-+  S.seatWhy='';S.seatPick=t.id;renderContent();
++  var k=seatClass(t,r),sel=S.seatSel=S.seatSel||[],i=sel.indexOf(t.id);
++  if(i>=0){sel.splice(i,1);S.seatKey=null;S.seatWhy='';renderContent();return}
++  if(k.c==='no'){S.seatWhy=k.why;renderContent();return}
++  sel.push(t.id);S.seatKey=null;
++  S.seatWhy=(k.c==='small'&&sel.length===1)?k.why+' · tap another table to combine':'';
++  renderContent();
 +  setTimeout(function(){var b=document.getElementById('seat-go');if(b)b.focus()},0);
 +}
++function seatReady(r){var sel=S.seatSel||[];if(!sel.length)return false;if(selSeats()<seatParty(r))return false;if(sel.length===1&&seatClass(tbl(sel[0]),r).c!=='fit')return false;return true}
 +function seatConfirm(){
-+  var r=seatTarget(),tid=S.seatPick;if(!r||!tid)return;
-+  HostAPI.seatReservation(r,[tid]).then(function(){
++  var r=seatTarget(),ids=(S.seatSel||[]).slice();if(!r||!ids.length)return;
++  if(!S.seatKey)S.seatKey=newKey();                 // one key per attempt: a retry after a network error is a replay
++  HostAPI.seatReservation(r,ids,S.seatKey).then(function(res){
 +    stopSeating();S.qtab='seated';render(true);
-+    showUndo(r.name+' seated at '+tid,function(){
-+      HostAPI.undoSeat(r).then(function(){S.qtab='arrived';startSeating(r);toast('Seating undone · '+r.name+' is back in Arrived')},function(e){toast(e.message)});
-+    });
-+  },function(e){S.seatWhy=e.message;S.seatPick=null;renderContent()});
++    if(res.result==='replay'){toast(r.name+' was already seated');return}
++    showUndo(r.name+' seated at '+ids.join('+'),function(){undoSeatFlow(r)});
++  },function(e){S.seatWhy=e.message;S.seatSel=[];S.seatKey=null;renderContent()});
++}
++function undoSeatFlow(r){
++  openModal('Undo seating · '+r.name,[h('p',null,'Why are you undoing this seating? This is recorded.'),
++    h('div',{class:'row'},UNDO_REASONS.map(function(x){return h('button',{class:'btn','data-reason':x[0],onclick:function(){
++      closeModal();
++      HostAPI.undoSeat(r,x[0]).then(function(){S.qtab='arrived';startSeating(r);toast('Seating undone · '+r.name+' is back in Arrived')},function(e){toast(e.message)});
++    }},x[1])}))],[h('button',{class:'btn',onclick:closeModal},'Keep seated')]);
 +}
 +function seatBar(){
 +  var r=seatTarget();if(!r)return null;
-+  var who=r.name+' ('+r.party+')';
-+  if(S.seatPick)return h('div',{class:'seatbar confirm',role:'region','aria-label':'Confirm seating'},
-+    h('span',{class:'msg'},'Seat '+who+' at '+S.seatPick+'?'),
++  var p=seatParty(r),who=r.name+' ('+(r.arrived&&r.arrived<r.party?r.arrived+' of '+r.party:p)+')',sel=S.seatSel||[];
++  if(sel.length&&seatReady(r))return h('div',{class:'seatbar confirm',role:'region','aria-label':'Confirm seating'},
++    h('span',{class:'msg'},'Seat '+who+' at '+sel.join('+')+'?'+(sel.length>1?' · '+selSeats()+' seats combined':'')),
 +    h('button',{class:'btn p',id:'seat-go',onclick:seatConfirm},'Seat guest'),
-+    h('button',{class:'btn',onclick:function(){S.seatPick=null;renderContent()}},'Choose another'));
++    h('button',{class:'btn',onclick:function(){S.seatSel=[];S.seatKey=null;S.seatWhy='';renderContent()}},'Choose another'));
 +  return h('div',{class:'seatbar',role:'region','aria-label':'Seat guest'},
-+    h('span',{class:'msg'},'Tap a green table for '+who),
++    h('span',{class:'msg'},sel.length?'Selected '+sel.join('+')+' · '+selSeats()+' of '+p+' seats · tap another table to combine':'Tap a green table for '+who),
++    sel.length?h('button',{class:'btn',onclick:function(){S.seatSel=[];S.seatWhy='';renderContent()}},'Clear'):null,
 +    h('button',{class:'btn',onclick:function(){stopSeating();renderContent()}},'Not now'),
 +    S.seatWhy?h('div',{class:'why',role:'alert'},S.seatWhy):null);
-+}
+ }
+-function advance(r){var n=FLOW[FLOW.indexOf(r.status)+1];if(n)setStatus(r,n)}
  function setStatus(r,st){
    if(SEATED.indexOf(st)>=0&&SEATED.indexOf(r.status)<0){return seat(r,st)}
    applyStatus(r,st);
-@@ -12898,15 +13032,18 @@
+@@ -12866,7 +13116,7 @@
+   else if(wasConfirmed&&(st==='booked'||st==='pending')&&r.token){r.token=null;rlog(r,'Guest link revoked: booking no longer confirmed')}
+   if(SEATED.indexOf(st)>=0&&r.seatedAt==null)r.seatedAt=S.now;
+   if(PENDING.indexOf(st)>=0){r.seatedAt=null}
+-  if(st==='left'){
++  if(st==='completed'){
+     r.leftAt=S.now;
+     r.tables.forEach(function(id){tbl(id).dirty=true});
+     var g=guestOf(r);
+@@ -12885,28 +13135,31 @@
+     onPick:function(ids){r.tables=ids;rlog(r,'Table → '+ids.join('+'));applyStatus(r,st||'seated');toast(r.name+' seated at '+ids.join('+'))}});
+ }
+ function cancelRes(r,status,reason){
+-  if(r.dep&&r.dep.status==='collected'&&(status==='cancelled'||status==='noshow')){
++  if(r.dep&&r.dep.status==='collected'&&(status==='cancelled'||status==='no_show')){
+     var pol=depPolicyFor(r.start);
+     var refund=status==='cancelled'?hoursUntil(r)>=pol.refundHours:!pol.forfeitNoShow;
+-    r.dep.status=refund?'refunded':'forfeited';rlog(r,'Deposit '+r.dep.status+' ('+(status==='cancelled'?'cancelled':'no-show')+')');
++    r.dep.status=refund?'refunded':'forfeited';rlog(r,'Deposit '+r.dep.status+' ('+(status==='cancelled'?'cancelled':'no show')+')');
+   }
+-  if(r.dep&&r.dep.status==='required'&&(status==='cancelled'||status==='noshow')){r.dep.status='waived';r.dep.waivedReason='Booking cancelled before payment';rlog(r,'Deposit closed: cancelled before payment')}
+-  r.status=status;if(status==='cancelled'||status==='noshow'){r.token=null;rlog(r,'Guest link revoked')}
++  if(r.dep&&r.dep.status==='required'&&(status==='cancelled'||status==='no_show')){r.dep.status='waived';r.dep.waivedReason='Booking cancelled before payment';rlog(r,'Deposit closed: cancelled before payment')}
++  r.status=status;if(status==='cancelled'||status==='no_show'){r.token=null;rlog(r,'Guest link revoked')}
+   rlog(r,ST[status].l+(reason?' · '+reason:''));
+   log(r.name+' '+ST[status].l.toLowerCase()+(reason?' ('+reason+')':''));
+   render();
  }
  
  /* ───────── modal infra ───────── */
@@ -220,7 +466,47 @@
  function confirmModal(title,msg,okLabel,fn,danger){
    openModal(title,h('p',null,msg),[
      h('button',{class:'btn',onclick:closeModal},'Back'),
-@@ -13236,7 +13373,7 @@
+@@ -13163,7 +13416,7 @@
+ 
+ function openTable(id){
+   var t=tbl(id),T=S.viewT,a=tableAt(t,T),cur=a.res;
+-  var rs=resOn(t.id,S.date).filter(function(r){return r.status!=='left'}).sort(function(x,y){return x.start-y.start});
++  var rs=resOn(t.id,S.date).filter(function(r){return r.status!=='completed'}).sort(function(x,y){return x.start-y.start});
+   var body=[
+     h('div',{class:'row',style:'align-items:center'},
+       h('span',{class:'badge',style:'background:'+stColor(a.st)+'22;color:'+stColor(a.st)},stLabel(a.st)),
+@@ -13208,8 +13461,13 @@
+   var g=guestOf(r),late=isLate(r),pl=primaryLabel(r);
+   var stepper=h('div',{class:'steps'},FLOW.map(function(s,i){
+     var idx=FLOW.indexOf(r.status),on=s===r.status;
+-    return h('button',{class:'step'+(on?' on':i<idx?' done':''),style:on?'background:'+ST[s].c:'',onclick:function(){if(s!==r.status&&r.status!=='left')setStatus(r,s)}},ST[s].l);
+-  }));
++    return h('button',{class:'step'+(on?' on':i<idx?' done':''),style:on?'background:'+ST[s].c:'',onclick:function(){
++      if(s===r.status||r.status==='completed')return;
++      if(s==='arrived'&&r.status==='confirmed'){closeDrawer();arrivalSheet(r,{desk:true});return}   // counted arrival
++      if(s==='seated'&&r.status==='arrived'){closeDrawer();startSeating(r);return}                  // seat_reservation
++      setStatus(r,s)}},ST[s].l);
++  }),r.status==='seated'?STAGES.map(function(g,i){var gi=r.stage?STAGES.indexOf(r.stage):-1;
++    return h('button',{class:'step'+(g===r.stage?' on':i<gi?' done':''),style:g===r.stage?'background:'+STAGE[g].c:'',onclick:function(){setStage(r,g)}},STAGE[g].l)}):null);
+   var checkIn=h('input',{class:'in',type:'number',min:0,value:r.check||'',placeholder:'0',style:'max-width:120px',onchange:function(){r.check=Math.max(0,+this.value||0)}});
+   var notes=h('textarea',{class:'in',rows:3,placeholder:'Notes…',onchange:function(){r.notes=this.value;rlog(r,'Notes updated')}},r.notes);
+   var tagRow=h('div',{class:'row'},TAGS.map(function(t){
+@@ -13224,19 +13482,19 @@
+     acts.push(h('button',{class:'btn',onclick:function(){moveTable(r)}},'Move table'));
+   }
+   if(SEATED.indexOf(r.status)>=0)acts.push(h('button',{class:'btn',onclick:function(){moveTable(r)}},'Move table'));
+-  if(SEATED.indexOf(r.status)>=0||r.status==='left')acts.push(h('button',{class:'btn',onclick:function(){printCheck(r)}},'Print check'));
++  if(SEATED.indexOf(r.status)>=0||r.status==='completed')acts.push(h('button',{class:'btn',onclick:function(){printCheck(r)}},'Print check'));
+   if(r.status==='confirmed')acts.push(h('button',{class:'btn',onclick:function(){openConfirmation(r)}},'Guest confirmation'));
+   acts.push(h('button',{class:'btn',onclick:function(){msgModal({name:r.name,phone:r.phone,party:r.party,time:fmt(r.start)},function(k,txt,ch){rlog(r,'Message sent by '+(ch||'?')+': '+k+' to '+(ch==='email'?(r.email||S.guests[r.name.toLowerCase()]&&S.guests[r.name.toLowerCase()].email||''):(r.phone||'')));log('Message by '+(ch||'?')+' to '+r.name+': '+k);renderDrawer()},late?'Running late?':'Confirmation')}},'Message'));
+   if(PENDING.indexOf(r.status)>=0){
+     acts.push(h('button',{class:'btn d',onclick:function(){reasonModal(r,'cancelled','Cancel reservation',['Guest request','Duplicate','Restaurant closed','Other'])}},'Cancel'));
+-    acts.push(h('button',{class:'btn d',onclick:function(){confirmModal('Mark no-show','Mark '+r.name+' as a no-show? The table is released.','Mark no-show',function(){cancelRes(r,'noshow','')},true)}},'No-show'));
++    acts.push(h('button',{class:'btn d',onclick:function(){confirmModal('Mark no-show','Mark '+r.name+' as a no-show? The table is released.','Mark no-show',function(){cancelRes(r,'no_show','')},true)}},'No-show'));
+   }
+-  if(r.status==='cancelled'||r.status==='noshow')acts.push(h('button',{class:'btn',onclick:function(){if(r.dep&&(r.dep.status==='forfeited'||r.dep.status==='refunded'))r.dep.status=(r.dep.paid||0)>0?'collected':'required';applyStatus(r,'booked')}},'Restore'));
++  if(r.status==='cancelled'||r.status==='no_show')acts.push(h('button',{class:'btn',onclick:function(){if(r.dep&&(r.dep.status==='forfeited'||r.dep.status==='refunded'))r.dep.status=(r.dep.paid||0)>0?'collected':'required';applyStatus(r,'booked')}},'Restore'));
+   put(d,[
      h('div',{class:'dhd'},
        h('div',{style:'flex:1;min-width:0'},
          h('div',{class:'hd',style:'font-size:17px;font-weight:700'},r.name),
@@ -229,15 +515,24 @@
        h('button',{class:'x',onclick:closeDrawer,'aria-label':'Close'},'×')),
      h('div',{class:'dbody'},
        stepper,
-@@ -13278,6 +13415,7 @@
+@@ -13254,7 +13512,7 @@
+       r.request?h('div',{class:'card',style:'border-color:rgba(91,156,246,.45);background:rgba(91,156,246,.07)'},h('div',{class:'lbl',style:'color:#8db6f7'},'✎ Guest request'),h('div',{style:'font-size:13px;line-height:1.45'},r.request)):null,
+       h('div',null,h('div',{class:'lbl'},'Tags'),tagRow,tagAdder(function(n){if(r.tags.indexOf(n)<0)r.tags.push(n);render()})),
+       h('div',null,h('div',{class:'lbl'},'Staff notes'),notes),
+-      r.status==='left'?feedbackCard(r):null,
++      r.status==='completed'?feedbackCard(r):null,
+       h('div',null,h('div',{class:'lbl'},'Check total (SAR) — recorded to guest profile on completion'),checkIn),
+       h('div',{class:'card'},h('div',{class:'lbl'},'Guest profile'),
+         h('div',{style:'font-size:12px'},g?(g.visits+' past visits · avg check '+(g.avg?'SAR '+g.avg:'—')+' · last visit '+g.last):'—'),
+@@ -13278,6 +13536,7 @@
  var FLAG={A:{g:'!',c:'#E05252',l:'Allergy'},V:{g:'★',c:'#E8B55A',l:'VIP'},R:{g:'✎',c:'#5B9CF6',l:'Guest request'}};
  function flagsOf(r){var f=[],g=S.guests[r.name.trim().toLowerCase()];if((g&&hasAlert(g))||r.tags.indexOf('Allergy')>=0||ALLERGY_RE.test(r.request+' '+r.notes))f.push('A');if((g&&g.tags.indexOf('VIP')>=0)||r.tags.indexOf('VIP')>=0)f.push('V');if(r.request)f.push('R');return f}
  function stars(n){return '★'.repeat(n)+'☆'.repeat(5-n)}
-+function occasionOf(r){return r.tags.filter(function(t){return ['Birthday','Anniversary','Business','Proposal','Celebration'].indexOf(t)>=0}).join(', ')}
++function occasionOf(r){return r.tags.filter(function(t){return OCCASIONS.indexOf(t)>=0}).join(', ')}
  function tagChip(t){return h('span',{class:'chip'+(t==='VIP'?' vip':t==='Allergy'?' al':'')},t)}
  function tagAdder(cb){
    var inp=h('input',{class:'in',placeholder:'New tag…',maxlength:20,'aria-label':'New tag',style:'max-width:150px;padding:5px 8px;font-size:12px'});
-@@ -13325,7 +13463,7 @@
+@@ -13325,7 +13584,7 @@
  function renderTop(){
    var c=counts();
    put($('topbar'),[
@@ -246,7 +541,7 @@
      h('button',{class:'btn sm',onclick:cycleRail,'aria-label':'Show or hide navigation',title:'Navigation: hidden, icons, full'},'☰ Menu'),
      h('div',{class:'pill'},'Kilo Jeddah'),
      h('div',{class:'sp'}),
-@@ -13339,7 +13477,6 @@
+@@ -13339,7 +13598,6 @@
        h('button',{class:'btn sm',title:'Forward 15 min (demo)',onclick:function(){tick(15)}},'▶')),
      h('button',{class:'btn p',onclick:function(){resForm()}},'+ Reservation'),
      h('button',{class:'btn p',onclick:function(){walkinForm()}},'+ Walk-in'),
@@ -254,19 +549,28 @@
      h('button',{class:'btn bell',onclick:openLog,'aria-label':'Activity'},'Activity',S.unread?h('i',null,S.unread):null),
      h('button',{class:'btn',onclick:function(){toast('Synced · '+fmt(S.now));}},'Sync')
    ]);
-@@ -13390,18 +13527,27 @@
+@@ -13380,6 +13638,7 @@
+   return (r.name+' '+r.phone+' '+r.tables.join(' ')+' '+r.notes+' '+r.request+' '+r.tags.join(' ')).toLowerCase().indexOf(q)>=0;
+ }
+ function shiftOf(r){return svcAt(r.start).id}
++function stBadge(r){var g=r.status==='seated'&&r.stage&&STAGE[r.stage];return g?h('span',{class:'badge',style:'background:'+g.c+'33;color:'+g.c},'Seated · '+g.l):badge(r.status)}
+ function badge(st){return h('span',{class:'badge',style:'background:'+ST[st].c+'33;color:'+ST[st].c},ST[st].l)}
+ 
+ /* floor */
+@@ -13390,18 +13649,28 @@
    floorTables().filter(isSeat).forEach(function(t){
      var a=tableAt(t,o.T),col=stColor(a.st),dim=o.dim&&o.dim(t),stroke=col,fill=col+'26';
      if(o.mode==='server'){stroke=srv(t.server).c;fill=stroke+'30'}
 -    var g=sv('g',{class:'tbl',opacity:dim?'.22':'1',onclick:function(){o.onTable(t)}});
-+    var fitOk=o.seatFor&&!dim;
-+    if(fitOk&&o.sel!==t.id){stroke='#3DB87A'}
-+    var g=sv('g',{class:'tbl',opacity:dim?'.22':'1',onclick:function(){o.onTable(t)},role:'button',tabindex:'0','aria-label':'Table '+t.id+', '+t.seats+' seats'+(o.seatFor?(fitOk?', available for this party':', not available'):''),
++    var sc=o.seatClass?o.seatClass(t):null,fitOk=sc==='fit'||sc==='small',picked=o.seatSel&&o.seatSel.indexOf(t.id)>=0;
++    if(sc==='fit')stroke='#3DB87A';else if(sc==='small')stroke='#E8B55A';
++    if(picked)stroke='#F0EBE0';
++    var g=sv('g',{class:'tbl',opacity:dim?'.22':'1',onclick:function(){o.onTable(t)},role:'button',tabindex:'0','aria-label':'Table '+t.id+', '+t.seats+' seats'+(o.seatFor?(picked?', selected':sc==='fit'?', available for this party':sc==='small'?', too small alone, can combine':', not available'):''),'data-seat':sc||'',
 +      onkeydown:function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();o.onTable(t)}}});
 +    g.appendChild(sv('circle',{cx:t.x,cy:t.y,r:Math.max(t.r+9,24),fill:'transparent','pointer-events':'all'}));   // ≥44px touch target on iPad
      for(var i=0;i<t.seats;i++){var ang=Math.PI*2*i/t.seats-Math.PI/2;g.appendChild(sv('circle',{cx:t.x+(t.r+6)*Math.cos(ang),cy:t.y+(t.r+6)*Math.sin(ang),r:2.6,fill:'#4a4642'}))}
 -    g.appendChild(sv('circle',{class:'main',cx:t.x,cy:t.y,r:t.r,fill:fill,stroke:o.sel===t.id?'#E8B55A':stroke,'stroke-width':o.sel===t.id?3:2}));
-+    g.appendChild(sv('circle',{class:'main',cx:t.x,cy:t.y,r:t.r,fill:fill,stroke:o.sel===t.id?'#E8B55A':stroke,'stroke-width':o.sel===t.id||fitOk?3.5:2}));
++    g.appendChild(sv('circle',{class:'main',cx:t.x,cy:t.y,r:t.r,fill:fill,stroke:o.sel===t.id?'#E8B55A':stroke,'stroke-width':picked?4.5:(o.sel===t.id||fitOk?3.5:2),'stroke-dasharray':sc==='small'&&!picked?'4 3':null}));
      var tx=sv('text',{x:t.x,y:t.y-1,'text-anchor':'middle',fill:'#F0EBE0','font-size':'10','font-weight':'700','font-family':'Space Grotesk'});tx.textContent=t.id;g.appendChild(tx);
      var sub='';
      if(o.mode==='server')sub=srv(t.server).name;
@@ -285,7 +589,7 @@
      if(a.res&&o.mode!=='server'&&a.st!=='blocked')flagsOf(a.res).forEach(function(f,i){
        var fx=t.x-t.r+1+i*11,fy=t.y-t.r-3;
        g.appendChild(sv('circle',{cx:fx,cy:fy,r:5,fill:FLAG[f].c}));
-@@ -13425,13 +13571,15 @@
+@@ -13425,13 +13694,15 @@
      h('div',{class:'tabs'},[['status','Status'],['server','Servers']].map(function(s){return h('button',{class:'tab'+(S.overlay===s[0]?' on':''),onclick:function(){S.overlay=s[0];renderContent()}},s[1])})),
      h('div',{class:'sp'}),
      h('div',{class:'legend'},[['free','Available'],['reserved','Reserved'],['seated','Occupied'],['dirty','Cleaning'],['blocked','Closed']].map(function(l){return h('span',null,h('i',{class:'dot',style:'background:'+stColor(l[0])}),l[1])}),['A','V','R'].map(function(f){return h('span',null,h('i',{class:'dot',style:'background:'+FLAG[f].c}),FLAG[f].g+' '+FLAG[f].l)})));
@@ -293,8 +597,8 @@
 -  var svg=floorSVG({T:T,mode:S.overlay,dim:function(t){
 +  var q=S.q.trim().toLowerCase(),sr=seatTarget();
 +  if(sr){T=S.viewT=S.now}
-+  var svg=floorSVG({T:T,mode:S.overlay,seatFor:sr,sel:sr?S.seatPick:null,dim:function(t){
-+    if(sr)return !seatFit(t,sr).ok;
++  var svg=floorSVG({T:T,mode:S.overlay,seatFor:sr,seatSel:sr?(S.seatSel||[]):null,seatClass:sr?function(t){return seatClass(t,sr).c}:null,dim:function(t){
++    if(sr)return seatClass(t,sr).c==='no';
      if(S.section!=='all'&&t.section!==S.section)return true;
      if(q||S.tagFilter){var rs=resOn(t.id,S.date);return !((q&&t.id.toLowerCase()===q)||rs.some(match))}
      return false},
@@ -305,16 +609,121 @@
  }
  
  /* timeline */
-@@ -13768,7 +13916,7 @@
+@@ -13450,7 +13721,7 @@
+     resOn(t.id,S.date).forEach(function(r){
+       var sp=span(r),a=Math.max(sp[0],s0),b=Math.min(sp[1],s1);if(b<=a)return;
+       var dim=(S.q.trim()||S.tagFilter)&&!match(r);
+-      cells.appendChild(h('div',{class:'tl-bar',style:'left:'+((a-s0)/30*cw)+'px;width:'+Math.max(30,(b-a)/30*cw-2)+'px;background:'+ST[r.status].c+(r.status==='left'?'':'')+';opacity:'+(dim?'.25':r.status==='left'?'.55':'1')+(isLate(r)?';outline:2px solid var(--bad)':''),title:r.name+' · '+r.party+' · '+ST[r.status].l+(r.request?' · '+r.request:''),
++      cells.appendChild(h('div',{class:'tl-bar',style:'left:'+((a-s0)/30*cw)+'px;width:'+Math.max(30,(b-a)/30*cw-2)+'px;background:'+ST[r.status].c+(r.status==='completed'?'':'')+';opacity:'+(dim?'.25':r.status==='completed'?'.55':'1')+(isLate(r)?';outline:2px solid var(--bad)':''),title:r.name+' · '+r.party+' · '+ST[r.status].l+(r.request?' · '+r.request:''),
+         onclick:function(e){e.stopPropagation();openRes(r.id)}},flagsOf(r).map(function(f){return FLAG[f].g}).join('')+(flagsOf(r).length?' ':'')+r.name,h('small',null,r.party+' · '+fmtS(r.start)+(r.tables.length>1?' · '+r.tables.join('+'):''))));
+     });
+     return h('div',{class:'tl-row'},h('div',{class:'tl-lab'},t.id,h('small',null,t.seats+'p')),cells);
+@@ -13468,14 +13739,14 @@
+ 
+ /* list */
+ function renderList(){
+-  var filters=[['all','All'],['pending','Upcoming'],['seated','Seated'],['done','Completed'],['cancelled','Cancelled / No-show']];
++  var filters=[['all','All'],['pending','Upcoming'],['seated','Seated'],['completed','Completed'],['cancelled','Cancelled / No-show']];
+   var rs=dayRes().filter(function(r){
+     if(shiftOf(r)!==S.shift&&!S.q.trim())return false;
+     if(!match(r))return false;
+     var f=S.fstat;
+     if(f==='pending')return PENDING.indexOf(r.status)>=0;
+     if(f==='seated')return SEATED.indexOf(r.status)>=0;
+-    if(f==='done')return r.status==='left';
++    if(f==='completed')return r.status==='completed';
+     if(f==='cancelled')return !live(r);
+     return true;
+   }).sort(function(a,b){return a.start-b.start});
+@@ -13488,7 +13759,7 @@
+         h('td',{class:'mono'},fmt(r.start)),
+         h('td',null,flagsOf(r).map(function(f){return h('span',{class:'badge',title:FLAG[f].l,style:'background:'+FLAG[f].c+';color:#000;margin-right:4px'},FLAG[f].g)}),h('b',null,r.name),isLate(r)?h('span',{class:'badge',style:'background:rgba(224,82,82,.15);color:var(--bad);margin-left:6px'},'Late'):null),
+         h('td',null,r.party),h('td',{class:'mono',style:'color:var(--gold)'},r.tables.join('+')||'—'),
+-        h('td',null,badge(r.status)),
++        h('td',null,stBadge(r)),
+         h('td',null,r.tags.map(tagChip)),
+         h('td',{style:'color:#8db6f7;max-width:220px'},r.request),h('td',{style:'color:var(--muted);max-width:180px'},r.notes),h('td',{style:'color:var(--muted)'},r.source));
+     }):h('tr',null,h('td',{colspan:9,class:'empty'},'No reservations match.'))));
+@@ -13525,7 +13796,7 @@
+     var nextCard=h('div',{class:'card',style:'margin-bottom:12px'},h('h4',null,'Carry to next visit'),
+       h('div',{class:'lbl'},'Preferences'),notes,
+       h('div',{class:'lbl',style:'margin-top:10px'},'Upcoming bookings'),
+-      upcoming.length?upcoming.map(function(r){return h('div',{class:'logi',style:'cursor:pointer',onclick:function(){openRes(r.id)}},h('span',null,dlabel(r.date)+' '+fmt(r.start)),h('span',{style:'flex:1'},'party of '+r.party+' · '+(r.tables.join('+')||'no table')),badge(r.status))}):h('div',{style:'color:var(--muted);font-size:12px'},'No upcoming bookings.'));
++      upcoming.length?upcoming.map(function(r){return h('div',{class:'logi',style:'cursor:pointer',onclick:function(){openRes(r.id)}},h('span',null,dlabel(r.date)+' '+fmt(r.start)),h('span',{style:'flex:1'},'party of '+r.party+' · '+(r.tables.join('+')||'no table')),stBadge(r))}):h('div',{style:'color:var(--muted);font-size:12px'},'No upcoming bookings.'));
+     var posCard=h('div',{class:'card',style:'margin-bottom:12px'},h('div',{class:'row',style:'justify-content:space-between;align-items:center'},h('h4',null,'Spend & favourites'),h('span',{class:'badge',style:'background:var(--card2);color:var(--muted)'},pos?'POS connected':'POS not connected')),
+       h('dl',{class:'kv'},
+         h('dt',null,'Total spend'),h('dd',null,pos?'SAR '+pos.spend:'—'),
+@@ -13534,7 +13805,7 @@
+         h('dt',null,'Top dishes'),h('dd',null,pos&&pos.dishes&&pos.dishes.length?pos.dishes.join(', '):'—'),
+         h('dt',null,'Top dessert'),h('dd',null,pos&&pos.dessert?pos.dessert:'—')),
+       h('div',{style:'font-size:11px;color:var(--muted);margin-top:8px'},'Connect a POS (Foodics, Oracle Simphony, Revel or Oracle MICROS) to fill these in automatically from checks.'));
+-    var histCard=h('div',{class:'card',style:'margin-top:12px'},h('h4',null,'Reservation history'),hist.length?hist.map(function(r){return h('div',{class:'logi',style:'cursor:pointer',onclick:function(){openRes(r.id)}},h('span',null,dlabel(r.date)),h('span',{style:'flex:1'},fmt(r.start)+' · party of '+r.party+' · '+(r.tables.join('+')||'unassigned')),badge(r.status))}):h('div',{style:'color:var(--muted)'},'No reservations on record.'));
++    var histCard=h('div',{class:'card',style:'margin-top:12px'},h('h4',null,'Reservation history'),hist.length?hist.map(function(r){return h('div',{class:'logi',style:'cursor:pointer',onclick:function(){openRes(r.id)}},h('span',null,dlabel(r.date)),h('span',{style:'flex:1'},fmt(r.start)+' · party of '+r.party+' · '+(r.tables.join('+')||'unassigned')),stBadge(r))}):h('div',{style:'color:var(--muted)'},'No reservations on record.'));
+     put(right,[header,kpis,frequencyCard(g),contact,allergyCard,tagCard,nextCard,posCard,commentsCard(hist),histCard]);
+   }else put(right,h('div',{class:'empty'},'Select a guest'));
+   return h('div',{class:'split'},left,right);
+@@ -13649,9 +13920,9 @@
+ function guestHistory(name){
+   var k=String(name||'').trim().toLowerCase();
+   var rs=S.res.filter(function(r){return r.restaurant===S.restaurantId&&r.name.trim().toLowerCase()===k});
+-  var closed=rs.filter(function(r){return r.status==='left'||r.status==='cancelled'||r.status==='noshow'});
++  var closed=rs.filter(function(r){return r.status==='completed'||r.status==='cancelled'||r.status==='no_show'});
+   var cancels=closed.filter(function(r){return r.status==='cancelled'}).length,total=closed.length;
+-  return {visits:rs.filter(function(r){return r.status==='left'}).length,cancels:cancels,noshows:rs.filter(function(r){return r.status==='noshow'}).length,total:total,rate:total?cancels/total:0};
++  return {visits:rs.filter(function(r){return r.status==='completed'}).length,cancels:cancels,noshows:rs.filter(function(r){return r.status==='no_show'}).length,total:total,rate:total?cancels/total:0};
+ }
+ function derivedTags(name){
+   var g=guestHistory(name),out=[];
+@@ -13679,7 +13950,7 @@
+       depNumber(S.rules,'noShowFlag','No-show risk after (no-shows)',1)));
+ }
+ function transferModal(r){
+-  if(SEATED.indexOf(r.status)>=0||r.status==='left'||r.status==='cancelled'||r.status==='noshow'){toast('Only upcoming bookings can be transferred');return}
++  if(SEATED.indexOf(r.status)>=0||r.status==='completed'||r.status==='cancelled'||r.status==='no_show'){toast('Only upcoming bookings can be transferred');return}
+   var dateIn=h('input',{class:'in',type:'date',value:r.date,min:TODAY,'aria-label':'New date'});
+   var timeSel=h('select',{class:'in','aria-label':'New time'},S.services.map(function(svc){return h('optgroup',{label:svc.name},slotsOf(svc).map(function(m){return h('option',{value:m,selected:m===r.start},fmt(m))}))}));
+   var msg=h('div',{class:'avail'});
+@@ -13757,32 +14028,32 @@
+     acts.push(h('button',{class:'btn sm',onclick:stop(function(){etaModal(r)})},'Running late'));
+     acts.push(h('button',{class:'btn sm',onclick:stop(function(){transferModal(r)})},'Transfer'));
+     acts.push(h('button',{class:'btn sm d',onclick:stop(function(){reasonModal(r,'cancelled','Cancel reservation',['Guest request','Duplicate','Restaurant closed','Other'])})},'Cancel'));
+-    if(late)acts.push(h('button',{class:'btn sm d',onclick:stop(function(){confirmModal('Mark no-show','Mark '+r.name+' as a no-show? The deposit follows the policy.','No-show',function(){cancelRes(r,'noshow','')},true)})},'No-show'));
++    if(late)acts.push(h('button',{class:'btn sm d',onclick:stop(function(){confirmModal('Mark no-show','Mark '+r.name+' as a no-show? The deposit follows the policy.','No-show',function(){cancelRes(r,'no_show','')},true)})},'No-show'));
+   }
+   if(r.status==='arrived')acts.push(h('button',{class:'btn sm p',onclick:stop(function(){seat(r)})},'Seat'));
+-  if(SEATED.indexOf(r.status)>=0||r.status==='left')acts.push(h('button',{class:'btn sm',onclick:stop(function(){openRes(r.id)})},'Open'));
++  if(SEATED.indexOf(r.status)>=0||r.status==='completed')acts.push(h('button',{class:'btn sm',onclick:stop(function(){openRes(r.id)})},'Open'));
+   return h('div',{class:'qi'+(late?' late':'')+(r.tags.indexOf('VIP')>=0?' vip':''),style:'margin-bottom:8px;cursor:pointer',onclick:function(){openRes(r.id)}},
+     h('div',{class:'qrow',style:'flex-wrap:wrap'},
+       h('span',{class:'qtime',style:'min-width:64px'},fmt(r.start)),
+       h('span',{style:'display:inline-flex;gap:3px'},fl.map(function(f){return h('span',{class:'badge',title:FLAG[f].l,style:'background:'+FLAG[f].c+';color:#000'},FLAG[f].g)})),
        h('span',{class:'qname'},r.name),
        h('span',{class:'qmeta',style:'margin:0'},r.party+' guests · '+(r.tables.join('+')||'no table')),
-       badge(r.status),
+-      badge(r.status),
 -      late?h('span',{class:'badge',style:'background:rgba(224,82,82,.15);color:var(--bad)'},'Late '+(S.now-r.start)+'m'):null,
++      stBadge(r),
 +      late?h('span',{class:'badge',style:'background:rgba(224,82,82,.15);color:var(--late)'},'Late '+(S.now-r.start)+'m'):null,
        !late&&r.lateEta?h('span',{class:'badge',style:'background:rgba(91,156,246,.15);color:var(--info)'},'ETA '+fmt(r.lateEta)):null),
      tagsOfRes(r).length||r.request?h('div',{class:'qmeta'},tagsOfRes(r).map(tagChip),r.request?h('div',{style:'color:#8db6f7;margin-top:4px'},'✎ '+r.request):null):null,
      h('div',{class:'qact'},acts));
-@@ -13866,9 +14014,17 @@
+ }
+ function renderToday(){
+   var all=dayRes(TODAY).sort(function(a,b){return a.start-b.start});
+-  var tabs=[['all','All'],['upcoming','Upcoming'],['arrived','Arrived'],['seated','Seated'],['late','Late'],['done','Done'],['cancelled','Cancelled / no-show']];
++  var tabs=[['all','All'],['upcoming','Upcoming'],['arrived','Arrived'],['seated','Seated'],['late','Late'],['completed','Completed'],['cancelled','Cancelled / no-show']];
+   function inTab(r,t){
+     if(t==='upcoming')return PENDING.indexOf(r.status)>=0&&r.status!=='arrived';
+     if(t==='arrived')return r.status==='arrived';
+     if(t==='seated')return SEATED.indexOf(r.status)>=0;
+     if(t==='late')return isLate(r)||(!!r.lateEta&&PENDING.indexOf(r.status)>=0);
+-    if(t==='done')return r.status==='left';
+-    if(t==='cancelled')return r.status==='cancelled'||r.status==='noshow';
++    if(t==='completed')return r.status==='completed';
++    if(t==='cancelled')return r.status==='cancelled'||r.status==='no_show';
+     return true;
+   }
+   var liveRs=all.filter(live);
+@@ -13866,9 +14137,17 @@
    if(ok){toast('Copied. Paste it anywhere.');return}
    try{navigator.clipboard.writeText(val).then(function(){toast('Copied. Paste it anywhere.')},function(){toast('Select the text above and copy it')})}catch(e){toast('Select the text above and copy it')}
  }
@@ -334,20 +743,47 @@
    var box=function(label,hint,val){return h('div',{style:'margin-top:12px'},h('div',{class:'lbl'},label),
      h('div',{style:'font-size:12px;color:var(--muted);margin-bottom:4px'},hint),
      h('textarea',{class:'in',rows:2,readOnly:true,'aria-label':label,onclick:function(){this.select()}},val),
-@@ -13924,11 +14080,7 @@
-   var code=codeFromText(text),r=findByCode(code);
+@@ -13921,19 +14200,16 @@
+   return hit[0]||null;
+ }
+ function lookupCode(text,msgEl){
+-  var code=codeFromText(text),r=findByCode(code);
++  var code=codeFromText(text);
    function say(t,ok){if(msgEl){msgEl.textContent=t;msgEl.style.color=ok?'var(--ok)':'var(--bad)'}}
-   if(!r){say('No booking matches this code.',false);return}
+-  if(!r){say('No booking matches this code.',false);return}
 -  if(r.status==='confirmed'){
 -    applyStatus(r,'arrived');
 -    say('Arrived: '+r.name+' · '+r.party+' guests'+(r.tables.length?' · '+r.tables.join('+'):''),true);
 -    stopScan();closeModal();openRes(r.id);toast(r.name+' has arrived');return;
 -  }
-+  if(r.status==='confirmed'){stopScan();closeModal();guestSheet(r);return}
-   if(r.status==='arrived'){say(r.name+' has already arrived.',true);stopScan();closeModal();openRes(r.id);return}
-   if(SEATED.indexOf(r.status)>=0){say(r.name+' is already seated.',true);stopScan();closeModal();openRes(r.id);return}
-   if(r.status==='left'){say(r.name+' has already completed this visit.',true);return}
-@@ -14220,7 +14372,7 @@
+-  if(r.status==='arrived'){say(r.name+' has already arrived.',true);stopScan();closeModal();openRes(r.id);return}
+-  if(SEATED.indexOf(r.status)>=0){say(r.name+' is already seated.',true);stopScan();closeModal();openRes(r.id);return}
+-  if(r.status==='left'){say(r.name+' has already completed this visit.',true);return}
+-  if(r.status==='cancelled'||r.status==='noshow'){say('This booking is '+(r.status==='noshow'?'a no-show':'cancelled')+'. Entry is not allowed.',false);return}
+-  say('This booking is not confirmed yet. Confirm it first.',false);
++  if(!code){say('No booking matches this code.',false);return}
++  HostAPI.checkInByToken(code).then(function(res){
++    var r=res.reservation_id&&S.res.filter(function(x){return x.id===res.reservation_id})[0];
++    if(res.result==='ready'||res.result==='partial'){stopScan();closeModal();arrivalSheet(r,{token:code});return}
++    if(res.result==='already_arrived'){say(arrivalMsg(res,r),true);stopScan();closeModal();if(r&&r.status==='arrived')startSeating(r);else openRes(r.id);return}
++    if(res.result==='seated'){say(arrivalMsg(res,r),true);stopScan();closeModal();openRes(r.id);return}
++    say(arrivalMsg(res,r),false);
++  });
+ }
+ function openScan(){
+   var msg=h('div',{class:'avail wn',role:'status',style:'margin-top:8px'},'Point the camera at the guest\'s QR code, or type the code.');
+@@ -13975,8 +14251,8 @@
+   var svcRows=S.services.map(function(svc){
+     var rs=live1.filter(function(r){return svcAt(r.start).id===svc.id});
+     var peak=0;for(var m=svc.start;m<svc.end;m+=30)peak=Math.max(peak,slotCovers(TODAY,m));
+-    var noshow=todayRes.filter(function(r){return r.status==='noshow'&&svcAt(r.start).id===svc.id}).length;
+-    return [svc.name+' '+fmtS(svc.start)+'–'+fmtS(svc.end),rs.length,coversOf(rs),coversOf(rs.filter(function(r){return SEATED.indexOf(r.status)>=0})),coversOf(rs.filter(function(r){return r.status==='left'})),noshow,peak+' / '+svc.cap+' ('+Math.round(peak/svc.cap*100)+'%)'];
++    var noshow=todayRes.filter(function(r){return r.status==='no_show'&&svcAt(r.start).id===svc.id}).length;
++    return [svc.name+' '+fmtS(svc.start)+'–'+fmtS(svc.end),rs.length,coversOf(rs),coversOf(rs.filter(function(r){return SEATED.indexOf(r.status)>=0})),coversOf(rs.filter(function(r){return r.status==='completed'})),noshow,peak+' / '+svc.cap+' ('+Math.round(peak/svc.cap*100)+'%)'];
+   });
+   var fwd=[];
+   for(var i=0;i<14;i++){
+@@ -14220,7 +14496,7 @@
      h('div',{class:'fg'},h('div',null,h('div',{class:'lbl'},'Name'),name),h('div',null,h('div',{class:'lbl'},'Section'),sec),
        seat?h('div',null,h('div',{class:'lbl'},'Minimum covers'),min):null,seat?h('div',null,h('div',{class:'lbl'},'Maximum covers'),max):null,
        h('div',{class:'full'},h('div',{class:'lbl'},'Description (optional)'),desc)),err],
@@ -356,7 +792,7 @@
     h('button',{class:'btn p',onclick:function(){
       var nm=name.value.trim().toUpperCase(),mn=+min.value,mx=+max.value;
       if(!nm){err.textContent='Enter a name.';return}
-@@ -14231,7 +14383,7 @@
+@@ -14231,7 +14507,7 @@
       if(oldId!==nm)S.joins=S.joins.map(function(p){return p.map(function(x){return x===oldId?nm:x})});
       if(seat){t.minSeats=mn;t.seats=mx;t.r=tableRadius(t)}
       DES.sel=nm;closeModal();drawLayoutCanvas();renderInspector();toast((seat?'Table ':'Item ')+nm+' saved');
@@ -365,7 +801,7 @@
  }
  function renderInspector(){
    var box=DES.insp;if(!box)return;
-@@ -14308,6 +14460,7 @@
+@@ -14308,6 +14584,7 @@
  }
  
  function api(p,opt){
@@ -373,7 +809,7 @@
    opt=opt||{};
    var hd={'Content-Type':'application/json'};
    if(S.tok)hd.Authorization='Bearer '+S.tok;
-@@ -14315,6 +14468,11 @@
+@@ -14315,6 +14592,11 @@
      .then(function(r){return r.json().catch(function(){return {}}).then(function(j){if(!r.ok)throw new Error(j.error||('HTTP '+r.status));return j})});
  }
  function loadPrinters(){
@@ -385,7 +821,7 @@
    return api('/printers').then(function(j){
      S.printers=j.printers||[];S.printerMsg='';
    }).catch(function(){
-@@ -14334,6 +14492,7 @@
+@@ -14334,6 +14616,7 @@
    return {restaurant:'Kilo Jeddah',date:dlabel(r.date),time:fmt(r.start)+' - '+fmt(r.leftAt!=null?r.leftAt:S.now),guest:r.name,party:r.party,table:r.tables.join('+')||'-',server:tb.length&&tb[0].server?srv(tb[0].server).name:'-',total:r.check||null,deposit:r.dep&&r.dep.status==='collected'?r.dep.amount:0,managerComment:r.managerComment||''};
  }
  function printOn(r,p){
@@ -393,7 +829,7 @@
    api('/printers/'+p.id+'/check',{method:'POST',body:checkPayload(r)}).then(function(j){
      toast('Sent to '+p.name);pollJob(j.id,0);
    }).catch(function(err){
-@@ -14342,6 +14501,19 @@
+@@ -14342,6 +14625,19 @@
    });
  }
  function renderPrinters(){
@@ -413,7 +849,16 @@
    var tok=h('input',{class:'in',type:'password',placeholder:'Bridge access token',value:S.tok||'','aria-label':'Bridge access token',style:'max-width:280px'});
    var connect=h('button',{class:'btn p',onclick:function(){
      S.tok=tok.value.trim();try{sessionStorage.setItem('tv_bridge_token',S.tok)}catch(e){}
-@@ -14457,12 +14629,13 @@
+@@ -14419,7 +14715,7 @@
+   var svc=svcById(S.shift),s0=svc.start,s1=svc.end,rs=dayRes().filter(live);
+   var tot=rs.reduce(function(a,r){return a+r.party},0),seatsTotal=S.tables.filter(function(t){return !t.blocked}).reduce(function(a,t){return a+t.seats},0);
+   var seatedNow=rs.filter(function(r){return SEATED.indexOf(r.status)>=0}).reduce(function(a,r){return a+r.party},0);
+-  var ns=dayRes().filter(function(r){return r.status==='noshow'}).length,cn=dayRes().filter(function(r){return r.status==='cancelled'}).length;
++  var ns=dayRes().filter(function(r){return r.status==='no_show'}).length,cn=dayRes().filter(function(r){return r.status==='cancelled'}).length;
+   var kp=h('div',{class:'grid g4',style:'padding:14px'},[[tot,'Covers booked'],[seatedNow+' / '+seatsTotal,'Seats in use'],[rs.length?(tot/rs.length).toFixed(1):'—','Avg party'],[ns+' / '+cn,'No-shows / Cancels']].map(function(k){return h('div',{class:'card kpi'},h('div',{class:'v'},k[0]),h('div',{class:'k'},k[1]))}));
+   var rowsEl=[];
+   for(var m=s0;m<s1;m+=30){(function(m){
+@@ -14457,12 +14753,13 @@
  function renderQueue(){
    var rs=dayRes().filter(match).sort(function(a,b){return a.start-b.start});
    var groups={
@@ -421,15 +866,16 @@
 +    upcoming:rs.filter(function(r){return PENDING.indexOf(r.status)>=0&&r.status!=='arrived'}),
 +    arrived:rs.filter(function(r){return r.status==='arrived'}),
      seated:rs.filter(function(r){return SEATED.indexOf(r.status)>=0}),
-     done:rs.filter(function(r){return r.status==='left'||!live(r)})
+-    done:rs.filter(function(r){return r.status==='left'||!live(r)})
++    completed:rs.filter(function(r){return r.status==='completed'||!live(r)})
    };
    var wl=isToday()?S.wait.filter(function(w){return !S.q.trim()||(w.name+w.phone).toLowerCase().indexOf(S.q.trim().toLowerCase())>=0}):[];
 -  var tabs=[['upcoming','Upcoming',groups.upcoming.length],['seated','Seated',groups.seated.length],['waitlist','Waitlist',wl.length],['done','Done',groups.done.length]];
-+  var tabs=[['upcoming','Upcoming',groups.upcoming.length],['arrived','Arrived',groups.arrived.length],['seated','Seated',groups.seated.length],['waitlist','Waitlist',wl.length],['done','Done',groups.done.length]];
++  var tabs=[['upcoming','Upcoming',groups.upcoming.length],['arrived','Arrived',groups.arrived.length],['seated','Seated',groups.seated.length],['waitlist','Waitlist',wl.length],['completed','Completed',groups.completed.length]];
    var list=h('div',{class:'qlist'});
    if(S.qtab==='waitlist'){
      if(!wl.length)list.appendChild(h('div',{class:'empty'},isToday()?'Waitlist is empty':'Waitlist only applies to today'));
-@@ -14482,22 +14655,30 @@
+@@ -14482,22 +14779,31 @@
      if(!items.length)list.appendChild(h('div',{class:'empty'},'Nothing here'));
      items.forEach(function(r){
        var late=isLate(r),pl=primaryLabel(r);
@@ -437,21 +883,23 @@
 -      if(PENDING.indexOf(r.status)>=0||SEATED.indexOf(r.status)>=0)acts.push(h('button',{class:'btn sm p',onclick:function(e){e.stopPropagation();advance(r)}},pl));
 -      if(late)acts.push(h('button',{class:'btn sm',onclick:function(e){e.stopPropagation();msgModal({name:r.name,phone:r.phone,party:r.party,time:fmt(r.start)},function(k,t,ch){rlog(r,'Message sent by '+(ch||'?')+': '+k+' to '+(ch==='email'?(r.email||S.guests[r.name.toLowerCase()]&&S.guests[r.name.toLowerCase()].email||''):(r.phone||'')));log('Message by '+(ch||'?')+' to '+r.name+': '+k);render()},'Running late?')}},'Message guest'));
 -      if(late)acts.push(h('button',{class:'btn sm d',onclick:function(e){e.stopPropagation();confirmModal('Mark no-show','Mark '+r.name+' as a no-show?','Mark no-show',function(){cancelRes(r,'noshow','')},true)}},'No-show'));
+-      if(r.status==='left'||!live(r))acts.push(h('button',{class:'btn sm',onclick:function(e){e.stopPropagation();openRes(r.id)}},'Details'));
 +      var acts=[],more=[];
 +      // one primary action per card
-+      if(r.status==='confirmed')acts.push(h('button',{class:'btn sm p',onclick:function(e){e.stopPropagation();markArrived(r)}},'Mark arrived'));
++      if(r.status==='confirmed')acts.push(h('button',{class:'btn sm p',onclick:function(e){e.stopPropagation();arrivalSheet(r,{desk:true})}},'Mark arrived'));
 +      else if(r.status==='arrived')acts.push(h('button',{class:'btn sm p',onclick:function(e){e.stopPropagation();startSeating(r)}},'Seat'));
++      if(r.status==='arrived'&&r.arrived<r.party)more.push(h('button',{class:'btn sm',onclick:function(e){e.stopPropagation();arrivalSheet(r,{desk:true})}},'Add arrivals'));
 +      else if(PENDING.indexOf(r.status)>=0||SEATED.indexOf(r.status)>=0)acts.push(h('button',{class:'btn sm p',onclick:function(e){e.stopPropagation();advance(r)}},pl));
-+      if(live(r)&&r.status!=='left')more.push(h('button',{class:'btn sm',onclick:function(e){e.stopPropagation();msgModal({name:r.name,phone:r.phone,party:r.party,time:fmt(r.start)},function(k,t,ch){rlog(r,'Message sent by '+(ch||'?')+': '+k+' to '+(ch==='email'?(r.email||S.guests[r.name.toLowerCase()]&&S.guests[r.name.toLowerCase()].email||''):(r.phone||'')));log('Message by '+(ch||'?')+' to '+r.name+': '+k);render()},'Running late?')}},'Message guest'));
-+      if(late)more.push(h('button',{class:'btn sm d',onclick:function(e){e.stopPropagation();confirmModal('Mark no-show','Mark '+r.name+' as a no-show?','Mark no-show',function(){cancelRes(r,'noshow','')},true)}},'No-show'));
-       if(r.status==='left'||!live(r))acts.push(h('button',{class:'btn sm',onclick:function(e){e.stopPropagation();openRes(r.id)}},'Details'));
-+      if(live(r)&&r.status!=='left')more.push(h('button',{class:'btn sm',onclick:function(e){e.stopPropagation();resForm({res:r})}},'Edit'));
++      if(live(r)&&r.status!=='completed')more.push(h('button',{class:'btn sm',onclick:function(e){e.stopPropagation();msgModal({name:r.name,phone:r.phone,party:r.party,time:fmt(r.start)},function(k,t,ch){rlog(r,'Message sent by '+(ch||'?')+': '+k+' to '+(ch==='email'?(r.email||S.guests[r.name.toLowerCase()]&&S.guests[r.name.toLowerCase()].email||''):(r.phone||'')));log('Message by '+(ch||'?')+' to '+r.name+': '+k);render()},'Running late?')}},'Message guest'));
++      if(late)more.push(h('button',{class:'btn sm d',onclick:function(e){e.stopPropagation();confirmModal('Mark no-show','Mark '+r.name+' as a no-show?','Mark no-show',function(){cancelRes(r,'no_show','')},true)}},'No-show'));
++      if(r.status==='completed'||!live(r))acts.push(h('button',{class:'btn sm',onclick:function(e){e.stopPropagation();openRes(r.id)}},'Details'));
++      if(live(r)&&r.status!=='completed')more.push(h('button',{class:'btn sm',onclick:function(e){e.stopPropagation();resForm({res:r})}},'Edit'));
 +      if(more.length){var open=S.menuFor===r.id;
 +        acts.push(h('button',{class:'btn sm','aria-label':'More actions for '+r.name,'aria-expanded':open?'true':'false','aria-haspopup':'true',onclick:function(e){e.stopPropagation();S.menuFor=open?null:r.id;renderQueue()}},'⋯'));}
        list.appendChild(h('div',{class:'qi'+(late?' late':'')+(r.tags.indexOf('VIP')>=0?' vip':''),onclick:function(){openRes(r.id)}},
          h('div',{class:'qrow'},h('span',{class:'qname'},r.name),h('span',{class:'qtime'},SEATED.indexOf(r.status)>=0&&r.seatedAt!=null?fmtD(Math.max(0,S.now-r.seatedAt)):fmtS(r.start))),
 -        h('div',{class:'qmeta'},r.party+' guests · '+(r.tables.join('+')||'no table')+' · ',badge(r.status),late?h('span',{style:'color:var(--bad);margin-left:6px'},'Late '+(S.now-r.start)+'m'):null),
-+        h('div',{class:'qmeta'},r.party+' guests · '+(r.tables.join('+')||'no table')+' · ',badge(r.status),late?h('span',{style:'color:var(--late);margin-left:6px'},'Late '+(S.now-r.start)+'m'):null),
++        h('div',{class:'qmeta'},r.party+' guests'+(r.arrived&&r.arrived<r.party&&live(r)?' · '+r.arrived+' of '+r.party+' here':'')+' · '+(r.tables.join('+')||'no table')+' · ',stBadge(r),late?h('span',{style:'color:var(--late);margin-left:6px'},'Late '+(S.now-r.start)+'m'):null),
          r.tags.length?h('div',{class:'qmeta'},r.tags.map(tagChip)):null,
          r.request?h('div',{class:'qmeta',style:'color:#8db6f7;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden'},'✎ '+r.request):null,
          r.notes?h('div',{class:'qmeta'},'Staff: '+r.notes):null,
