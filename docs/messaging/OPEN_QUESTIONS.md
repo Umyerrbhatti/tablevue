@@ -27,6 +27,10 @@ Where a rule is open, the draft takes the most restrictive option and blocks the
 | Q10 | Should STOP also withdraw feedback requests? | Yes, for both channels. |
 | Q11 | Does consent expire, or need re-confirming after a set period? | No expiry. |
 | Q12 | Inbound webhook: who verifies the provider signature, and which provider is used? | Left to the app layer. The database function trusts its service_role caller. |
+| Q13 | What counts as a "visit" for the 24-month clock? | Only a booking whose status reached arrived, seated or completed. Cancelled bookings and no-shows don't count. With no visit at all, the clock starts when the allergy was recorded. |
+| Q14 | Allergy rows saved before 0008b have no "remember" consent. Should we delete them, ask guests to re-consent, or back-fill consent from existing evidence? | The first purge deletes them (test A12). Decide before the first production run. |
+| Q15 | When does the 30-day clock start for free-text notes on a profile allergy row? | From the row's created_at. |
+| Q16 | Who runs the purge, and how often (pg_cron, an edge function, daily)? | Not scheduled. `app.purge_allergy_profiles()` is service_role only. |
 
 ## Found outside this scope
 - `tests/0006_1_expire_on_arrival_behaviour.sql` Q07 fails on the current schema, with or without this draft. `run_all.sh` does not run that suite.

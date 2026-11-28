@@ -58,6 +58,8 @@ do $$ begin update deposit_terms_versions set terms_text='x';
   raise exception 'B12 FAIL'; exception when insufficient_privilege then raise notice 'B12 PASS terms versions are append-only'; end $$;
 
 -- ---------- allergens drive the Allergy tag ----------
+-- 0008b (draft): profile allergy data needs the "remember for future visits" consent
+insert into consents (guest_id,purpose,granted,source) values ('50000000-0000-0000-0000-000000000001','health_data_allergy_profile',true,'in_person');
 insert into guest_allergens (guest_id,allergen_code,severity) values ('50000000-0000-0000-0000-000000000001','vegetarian','preference');
 select 'B13 dietary preference does not tag Allergy: ' || not exists (select 1 from guest_tags gt join tags t on t.id=gt.tag_id where t.system_key='allergy');
 insert into guest_allergens (guest_id,allergen_code,severity,epipen_carried) values ('50000000-0000-0000-0000-000000000001','tree_nuts','anaphylaxis',true);
