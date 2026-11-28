@@ -16,8 +16,9 @@ MIG=(20261124120000_guest_crm_tags_feedback 20261125080000_fine_dining_p1 202611
      20261127170000_party_change_completion_guards
      20261127180000_audit_redaction_coverage
      20261127190000_finalized_invoice_lock
-     20261127200000_finalized_status_lock)
-for suite in 0002_guest_crm_behaviour 0003_0004_behaviour 0005_print_agents_behaviour 0005_1_erasure_behaviour 0005_2_privileges_behaviour 0006_guest_links_booking_behaviour  0006_2_pos_push_behaviour 0007a_booking_request_hardening_behaviour 0007b_partial_arrivals_behaviour 0007c_review_fixes_behaviour 0007d_approval_checkin_behaviour 0007e_audit_redaction_behaviour 0007f_party_change_guards_behaviour 0007g_audit_coverage_behaviour 0007h_invoice_lock_behaviour; do
+     20261127200000_finalized_status_lock
+     20261127210000_notes_slip_printing)
+for suite in 0002_guest_crm_behaviour 0003_0004_behaviour 0005_print_agents_behaviour 0005_1_erasure_behaviour 0005_2_privileges_behaviour 0006_guest_links_booking_behaviour  0006_2_pos_push_behaviour 0007a_booking_request_hardening_behaviour 0007b_partial_arrivals_behaviour 0007c_review_fixes_behaviour 0007d_approval_checkin_behaviour 0007e_audit_redaction_behaviour 0007f_party_change_guards_behaviour 0007g_audit_coverage_behaviour 0007h_invoice_lock_behaviour 0007j_notes_slip_behaviour; do
   db="tv_test_${suite%%_*}_$$"
   psql "$PGURL/postgres" -qc "drop database if exists $db" -c "create database $db"
   psql "$PGURL/$db" -q -v ON_ERROR_STOP=1 -f tests/local_supabase_stub.sql
@@ -27,7 +28,7 @@ for suite in 0002_guest_crm_behaviour 0003_0004_behaviour 0005_print_agents_beha
   psql "$PGURL/postgres" -qc "drop database $db"
 done
 
-# QA suites (Rami): run on their own fresh chains. Known open item: PE05b (D9, pending Umair) stays red.
+# QA suites (Rami): run on their own fresh chains. PE05b updated for the D9 host-print decision (0007j).
 apply_chain() {
   psql "$PGURL/postgres" -qc "drop database if exists $1" -c "create database $1"
   psql "$PGURL/$1" -q -v ON_ERROR_STOP=1 -f tests/local_supabase_stub.sql

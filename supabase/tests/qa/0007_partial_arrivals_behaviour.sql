@@ -525,8 +525,9 @@ select qa.err('PE05a','[D9] health note needs in-person consent',
 insert into qa.kv select 'hn1', public.add_health_note('60000000-0000-0000-0000-000000000013','Seat 3',(select code from allergen_catalog order by code limit 1),'anaphylaxis',true,null,'in_person','v1')::text;
 select qa.ok('PE05', '[D9] note stored with a reservation-scoped consent, no name column',
   qa.val($$select (select count(*) from information_schema.columns where table_name='reservation_health_notes' and column_name ~ 'name')::text$$), '0');
-select qa.ok('PE05b','[D9 "kitchen-only"] a HOST can read companion health notes (expect 0 rows)',
-  qa.val($$select count(*)::text from reservation_health_notes$$), '0');
+-- D9 revised 2026-11-27 (Umair): hosts may print the notes slip, so a host reads the booking's notes.
+select qa.ok('PE05b','[D9 revised: host-print] a HOST of the restaurant can read the companion health note (expect 1 row)',
+  qa.val($$select count(*)::text from reservation_health_notes$$), '1');
 reset role;
 select qa.err('PE05c','[D9] notes are immutable (owner UPDATE refused)',
   $$update reservation_health_notes set severity='mild' where true$$, 'immutable');
