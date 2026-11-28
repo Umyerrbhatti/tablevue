@@ -67,16 +67,31 @@ do $$ begin insert into notes_slip_records (org_id,restaurant_id,reservation_id,
   raise exception 'NS10 FAIL';
 exception when check_violation then raise notice 'NS10 PASS a record cannot hold a guest name'; end $$;
 
--- R6: no staff role can read records directly or through the RPC (viewer roles still OPEN).
+-- R6: no direct table reads for any client role; reads go through the audited RPC.
 set role authenticated; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000a3',false) \g /dev/null
 do $$ begin perform count(*) from public.notes_slip_records; raise exception 'NS11 FAIL';
-exception when insufficient_privilege then raise notice 'NS11 PASS host cannot select slip records'; end $$;
+exception when insufficient_privilege then raise notice 'NS11 PASS host cannot select slip records directly'; end $$;
 reset role;
-do $$ declare v uuid; begin select id into v from public.notes_slip_records;
-  set local role authenticated; perform set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000a6',true);
-  perform public.get_notes_slip_record(v); raise exception 'NS12 FAIL';
-exception when sqlstate 'P0002' then raise notice 'NS12 PASS manager refused by get_notes_slip_record (viewer roles pending decision)'; end $$;
+-- 0007k: all staff roles at the restaurant may view; other restaurants' staff are refused and logged.
+create temp table rid as select id from notes_slip_records; grant select on rid to authenticated, service_role;
+set role authenticated;
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000a3',false) \g /dev/null
+select case when (public.get_notes_slip_record((select id from rid))->>'result') = 'ok'
+  then 'NOTICE NS12 PASS host at the restaurant can view a past record' else 'NOTICE NS12 FAIL' end;
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000a6',false) \g /dev/null
+select case when (public.get_notes_slip_record((select id from rid))->'content'->'notes'->0->>'seat') = 'Seat 1'
+  then 'NOTICE NS12a PASS manager at the restaurant can view a past record' else 'NOTICE NS12a FAIL' end;
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000a4',false) \g /dev/null
+select case when (public.get_notes_slip_record((select id from rid))::text) = '{"result": "not_found"}'
+  then 'NOTICE NS12b PASS host of another restaurant refused (no content returned)' else 'NOTICE NS12b FAIL' end;
+select case when (public.get_notes_slip_record(gen_random_uuid())->>'result') = 'not_found'
+  then 'NOTICE NS12c PASS unknown record id gets the same not_found answer' else 'NOTICE NS12c FAIL' end;
 reset role;
+select case when (select count(*) from audit_log where table_name='notes_slip_records' and action='DENIED'
+                   and actor_user_id='00000000-0000-0000-0000-0000000000a4') = 2
+  then 'NOTICE NS12d PASS both refused attempts are logged' else 'NOTICE NS12d FAIL' end;
+select case when (select count(*) from audit_log where action='DENIED' and changes::text ~* 'peanut|anaphylaxis|seat|allergen') = 0
+  then 'NOTICE NS12e PASS refusal log rows carry no health text' else 'NOTICE NS12e FAIL' end;
 
 -- R1/R2: the agent reads content only while it holds the claim; error text is not stored.
 set role authenticated; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000d1',false) \g /dev/null
@@ -104,13 +119,17 @@ exception when insufficient_privilege then raise notice 'NS18 PASS records canno
 do $$ begin delete from notes_slip_records; raise exception 'NS19 FAIL';
 exception when insufficient_privilege then raise notice 'NS19 PASS records are deleted only by guest erasure'; end $$;
 
+-- 0007k: health notes are not purged before erasure (slip records and notes stay until then).
+select case when (select count(*) from reservation_health_notes where purged_at is null) = 2
+  then 'NOTICE NS19a PASS booking notes are kept until erasure' else 'NOTICE NS19a FAIL' end;
+
 -- R3/R6: service_role read is audited, with no health text.
 set role service_role;
 select case when (public.get_notes_slip_record((select id from public.notes_slip_records))->>'note_count') = '1'
   then 'NOTICE NS20 PASS service_role can read a record' else 'NOTICE NS20 FAIL' end;
 reset role;
-select case when (select count(*) from audit_log where table_name='notes_slip_records' and action='ACCESS') = 1
-  then 'NOTICE NS21 PASS record access is audited' else 'NOTICE NS21 FAIL' end;
+select case when (select count(*) from audit_log where table_name='notes_slip_records' and action='ACCESS') = 3
+  then 'NOTICE NS21 PASS every successful view is audited (host, manager, service_role)' else 'NOTICE NS21 FAIL' end;
 select case when (select count(*) from audit_log where table_name='notes_slip_records' and action='INSERT') = 1
   then 'NOTICE NS22 PASS print is audited' else 'NOTICE NS22 FAIL' end;
 select case when (select count(*) from audit_log where changes::text ~* 'peanut|anaphylaxis|Carries pen|"note"|severity|allergen') = 0
@@ -118,7 +137,7 @@ select case when (select count(*) from audit_log where changes::text ~* 'peanut|
 
 -- Erasure: records and their print jobs go with the guest, and the deletion is audited.
 set role authenticated; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000a1',false) \g /dev/null
-select 'NS24 erase counts: ' || (e->>'notes_slip_records_deleted') || ' record(s), ' || (e->>'notes_slip_jobs_deleted') || ' job(s)'
+select 'NS24 erase counts: ' || (e->>'notes_slip_records_deleted') || ' record(s), ' || (e->>'notes_slip_jobs_deleted') || ' job(s), ' || (e->>'health_notes_purged') || ' health note(s) purged'
   from (select public.erase_guest('50000000-0000-0000-0000-000000000001') e) x;
 reset role;
 select case when (select count(*) from notes_slip_records) = 0 and (select count(*) from print_jobs where kind='notes_slip') = 0
@@ -130,3 +149,10 @@ select case when (select count(*) from audit_log where changes::text ~* 'peanut|
   then 'NOTICE NS27 PASS no health text or name in the audit log after erasure' else 'NOTICE NS27 FAIL' end;
 select case when (select count(*) from print_jobs where kind='chit') = 1
   then 'NOTICE NS28 PASS erasure left unrelated print jobs alone' else 'NOTICE NS28 FAIL' end;
+select case when (select count(*) from reservation_health_notes
+                   where reservation_id='60000000-0000-0000-0000-000000000001'
+                     and (purged_at is null or allergen_code is not null or severity is not null or note is not null)) = 0
+  then 'NOTICE NS29 PASS erasure purged the guest booking health notes immediately' else 'NOTICE NS29 FAIL' end;
+select case when (select (changes->>'health_notes_purged')::int = 2 from audit_log
+                   where table_name='guests' and action='DELETE' and row_key='50000000-0000-0000-0000-000000000001')
+  then 'NOTICE NS30 PASS erasure audit records the health-note purge count' else 'NOTICE NS30 FAIL' end;
