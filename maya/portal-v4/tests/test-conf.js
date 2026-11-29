@@ -28,7 +28,7 @@ const decode = buf => { const png = PNG.sync.read(buf); const r = jsQR(new Uint8
   let p = await page(PORTAL);
   const nav = s => p.click('.nav-item[data-screen=' + s + ']');
   const open = async name => { await nav('reservations'); await p.selectOption('#sc-reservations select[aria-label="Date range"]', 'all'); await p.locator('#sc-reservations tbody tr', { hasText: name }).filter({ hasNotText: 'Completed' }).first().click(); };
-  ok('core 1.4.0 + qrcode loaded', await p.evaluate(() => TVCore.VERSION === '1.4.0' && typeof qrcode === 'function'));
+  ok('core 1.5.0 + qrcode loaded', await p.evaluate(() => TVCore.VERSION === '1.5.0' && typeof qrcode === 'function'));
 
   await open('Aisha Rahman');
   ok('booked: no Guest confirmation action (gated)', await p.locator('#slide [data-act=guestconf]').count() === 0 && await p.locator('#slide [data-act=confirm]').count() === 1);

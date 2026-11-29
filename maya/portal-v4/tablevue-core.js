@@ -11,7 +11,7 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  var VERSION = '1.4.0';
+  var VERSION = '1.5.0';
   var DEP_MODELS = { none: 'No deposit', per_cover: 'Per cover', per_table: 'Per table', fixed_per_booking: 'Fixed per booking (events)' };
   /* Reservation statuses: canonical set agreed with the Architect (matches migrations 0002-0005). */
   var STATUSES = ['pending', 'booked', 'confirmed', 'arrived', 'seated', 'completed', 'no_show', 'cancelled'];
@@ -261,7 +261,7 @@
   /**
    * Host-stand check-in by QR scan or typed code. Pure: returns what to do, the caller applies it.
    * Same outcomes as the iPad host app (lookupCode); also accepts the Ref (the iPad's Ref is its token). Today's booking wins.
-   * result: 'arrive' (confirmed -> mark arrived) | 'already_arrived' | 'already_seated' | 'completed'
+   * result: 'arrive' (nobody in yet: ask how many) | 'partial' (some in: ask how many more; .arrived/.remaining) | 'already_arrived' | 'already_seated' | 'completed'
    *         | 'refused' (cancelled / no-show) | 'not_confirmed' | 'not_found'
    */
   /* ── Link / code expiry (owned here; server enforces the same rule) ──
@@ -302,6 +302,28 @@
       codePrefix: c ? c.slice(0, 3) + '…' : '', codeLength: c.length };
   }
 
+  /* ── Arrivals by count (server: record_arrival / check_in_by_token, migration 0007b partial arrivals) ──
+     arrived_count 0..party_size. First arrival moves confirmed -> arrived; back to 0 moves arrived -> confirmed.
+     A negative delta (undo) needs one of the server's reason codes. */
+  var ARRIVAL_REASONS = ['host_error', 'guest_left', 'duplicate_scan', 'other'];
+  function arrivedCount(r) {
+    if (!r) return 0;
+    if (r.arrived != null) return r.arrived;
+    var s = normStatus(r.status);
+    return (s === 'arrived' || s === 'completed' || SEATED.indexOf(s) >= 0) ? (r.party || 0) : 0;   // status_default: whole party
+  }
+  /** Pure: what record_arrival(delta, reason) would do. Caller applies {arrived, status} on ok. */
+  function recordArrival(r, delta, reason) {
+    var s = normStatus(r && r.status), n = arrivedCount(r), party = (r && r.party) || 0;
+    if (!r || ['confirmed', 'arrived', 'seated'].indexOf(s) < 0) return { ok: false, result: 'not_checkin_status' };
+    if (!delta || delta !== Math.floor(delta)) return { ok: false, result: 'invalid_delta' };
+    if (delta < 0 && !reason) return { ok: false, result: 'reason_required' };
+    if (reason != null && ARRIVAL_REASONS.indexOf(reason) < 0) return { ok: false, result: 'invalid_reason' };
+    if (n + delta < 0 || n + delta > party) return { ok: false, result: 'over_party', arrived: n, remaining: party - n };
+    var m = n + delta, st = s;
+    if (m > 0 && s === 'confirmed') st = 'arrived'; else if (m === 0 && s === 'arrived') st = 'confirmed';
+    return { ok: true, result: m >= party ? 'arrived' : 'partial', arrived: m, remaining: party - m, status: st };
+  }
   function checkInByCode(resList, text, today, nowMin) {
     var code = codeFromText(text);
     if (!code) return { result: 'not_found', ok: false, code: code };
@@ -313,7 +335,9 @@
     if (!r) return { result: 'not_found', ok: false, code: code };
     if (nowMin != null && !tokenRevoked(r) && tokenExpired(r, today, nowMin)) return { result: 'expired', ok: false, booking: r, code: code };
     var s = normStatus(r.status), out = function (res, ok) { return { result: res, ok: ok, booking: r, code: code }; };
-    if (s === 'confirmed') return out('arrive', true);
+    var n = arrivedCount(r);
+    if ((s === 'confirmed' || s === 'arrived') && n > 0 && n < (r.party || 0)) { var o = out('partial', true); o.arrived = n; o.remaining = r.party - n; return o; }
+    if (s === 'confirmed' && n === 0) { var a = out('arrive', true); a.arrived = 0; a.remaining = r.party || 0; return a; }
     if (s === 'arrived') return out('already_arrived', true);
     if (SEATED.indexOf(s) >= 0) return out('already_seated', true);
     if (s === 'completed') return out('completed', true);
@@ -411,6 +435,7 @@
     depositPlan: depositPlan, checkTransfer: checkTransfer, applyTransfer: applyTransfer,
     guestKey: guestKey, visitPattern: visitPattern, derivedFlags: derivedFlags, DEFAULT_RULES: DEFAULT_RULES, rulesToDb: rulesToDb, normStatus: normStatus, migrateStatus: migrateStatus, LINK_GRACE_MIN: LINK_GRACE_MIN, tokenExpiresAt: tokenExpiresAt, tokenExpired: tokenExpired, CHECKIN_LIMIT: CHECKIN_LIMIT, checkinGate: checkinGate, checkinRecord: checkinRecord, checkinAudit: checkinAudit,
     validateRules: validateRules, validatePolicy: validatePolicy,
-    confirmationAllowed: confirmationAllowed, newToken: newToken, tokenRevoked: tokenRevoked, guestPayload: guestPayload, mapsUrl: mapsUrl, telUrl: telUrl, codeFromText: codeFromText, checkInByCode: checkInByCode
+    confirmationAllowed: confirmationAllowed, newToken: newToken, tokenRevoked: tokenRevoked, guestPayload: guestPayload, mapsUrl: mapsUrl, telUrl: telUrl, codeFromText: codeFromText, checkInByCode: checkInByCode,
+    ARRIVAL_REASONS: ARRIVAL_REASONS, arrivedCount: arrivedCount, recordArrival: recordArrival
   };
 });

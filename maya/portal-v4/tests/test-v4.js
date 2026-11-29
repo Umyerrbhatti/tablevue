@@ -20,7 +20,7 @@ const path = require('path');
   const toastText = p => p.locator('#toast').textContent();
 
   let p = await fresh();
-  ok('core loaded', await p.evaluate(() => !!window.TVCore && TVCore.VERSION === '1.4.0'));
+  ok('core loaded', await p.evaluate(() => !!window.TVCore && TVCore.VERSION === '1.5.0'));
 
   /* ── pattern flags ── */
   await nav(p, 'reservations'); await p.selectOption('#sc-reservations select[aria-label="Date range"]', 'all');
@@ -63,6 +63,8 @@ const path = require('path');
   ok('Late tab shows late + running-late', lateTab.includes('Tariq Hussein') && lateTab.includes('Aisha Rahman'));
   await p.click('#sc-today [data-tab=all]');
   await row(p, 'Nadia Boukhalfa').locator('[data-act=arrived]').click();
+  ok('Arrived opens count, defaults to whole party', /Mark all \d+ arrived/.test(await p.textContent('#arr-go')));
+  await p.click('#arr-go');
   ok('Arrived', (await row(p, 'Nadia Boukhalfa').textContent()).includes('Arrived'));
   await row(p, 'Nadia Boukhalfa').locator('[data-act=seat]').click();
   ok('Seat keeps table', (await row(p, 'Nadia Boukhalfa').textContent()).includes('Seated') && (await row(p, 'Nadia Boukhalfa').textContent()).includes('T1'));

@@ -24,6 +24,7 @@ const PORTAL = 'file://' + path.join(__dirname, process.env.PAGE || 'portal-v4.h
   await p.clock.fastForward(31000); await p.waitForTimeout(100);
   ok('after 30 s: unlocked', !(await p.isDisabled('#ci-code')) && /try a code again/.test(await p.textContent('#ci-msg')));
   await p.fill('#ci-code', 'goodcode2345678'); await p.press('#ci-code', 'Enter');
+  await p.click('#ci-confirm');
   ok('correct code after unlock: checked in', await p.evaluate(id => __T.S.ALL.find(r => r.id === id).status, id) === 'arrived');
   // expired: yesterday's booking with a live-looking token
   const exp = await p.evaluate(() => { const { S, render, TODAY } = __T; const r = S.res.find(x => x.status === 'confirmed' && x.token == null); const d = new Date(TODAY + 'T12:00:00'); d.setDate(d.getDate() - 1); r.date = d.toISOString().slice(0, 10); r.start = 12 * 60; r.token = 'OLDCODE23456789'; render(); return r.id; });
