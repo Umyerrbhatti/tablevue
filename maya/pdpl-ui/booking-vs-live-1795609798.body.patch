@@ -1,0 +1,195 @@
+--- a/booking.body.html
++++ b/booking.body.html
+@@ -1,9 +1,10 @@
++<script>document.documentElement.lang='en'</script>
+ <title>Book a table</title>
+ <meta name="viewport" content="width=device-width,initial-scale=1">
+ <style>
+-:root{--bg:#0d0d0d;--card:#161616;--bdr:#2a2a2a;--txt:#f0ebe0;--mut:#9a948b;--gold:#c9973f;--bad:#e05252;--ok:#3db87a;--field:#1d1d1d}
+-@media (prefers-color-scheme: light){:root:not([data-theme="dark"]){--bg:#fbf8f2;--card:#fff;--bdr:#e4ddd0;--txt:#1b1a18;--mut:#6b655c;--gold:#8a6420;--bad:#b02a2a;--ok:#1d7a4e;--field:#fff}}
+-:root[data-theme="light"]{--bg:#fbf8f2;--card:#fff;--bdr:#e4ddd0;--txt:#1b1a18;--mut:#6b655c;--gold:#8a6420;--bad:#b02a2a;--ok:#1d7a4e;--field:#fff}
++:root{--on-gold:#000;--bg:#0d0d0d;--card:#161616;--bdr:#2a2a2a;--txt:#f0ebe0;--mut:#9a948b;--gold:#c9973f;--bad:#e05252;--ok:#3db87a;--field:#1d1d1d}
++@media (prefers-color-scheme: light){:root:not([data-theme="dark"]){--on-gold:#fff;--bg:#fbf8f2;--card:#fff;--bdr:#e4ddd0;--txt:#1b1a18;--mut:#6b655c;--gold:#8a6420;--bad:#b02a2a;--ok:#1d7a4e;--field:#fff}}
++:root[data-theme="light"]{--on-gold:#fff;--bg:#fbf8f2;--card:#fff;--bdr:#e4ddd0;--txt:#1b1a18;--mut:#6b655c;--gold:#8a6420;--bad:#b02a2a;--ok:#1d7a4e;--field:#fff}
+ :root{color-scheme:light dark}
+ body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.5 Inter,system-ui,sans-serif;padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) 32px max(16px,env(safe-area-inset-left))}
+ main{max-width:520px;margin:0 auto}
+@@ -14,7 +15,7 @@
+ input.err,select.err{border-color:var(--bad)}
+ .err-t{color:var(--bad);font-size:12px;margin-top:4px;min-height:0}
+ .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+-.btn{display:block;width:100%;text-align:center;padding:13px;border-radius:12px;background:var(--gold);color:#000;font-weight:700;border:0;font:inherit;margin-top:16px;cursor:pointer;text-decoration:none;box-sizing:border-box}
++.btn{display:block;width:100%;text-align:center;padding:13px;border-radius:12px;background:var(--gold);color:var(--on-gold);font-weight:700;border:0;font:inherit;margin-top:16px;cursor:pointer;text-decoration:none;box-sizing:border-box}
+ .btn.out{background:transparent;color:var(--gold);border:1px solid var(--bdr)}
+ .muted{color:var(--mut);font-size:13px}
+ .stepper{display:flex;align-items:center;gap:12px}
+@@ -26,6 +27,13 @@
+ .logo{width:56px;height:56px;border-radius:12px;object-fit:cover;background:var(--field);border:1px solid var(--bdr);flex-shrink:0}
+ .notice{border:1px solid var(--bdr);border-radius:12px;padding:14px;margin-top:14px}
+ @media (max-width:380px){.two{grid-template-columns:1fr}}
++.hrow{border:1px solid var(--bdr);border-radius:10px;padding:10px;margin-top:8px;display:grid;gap:8px}
++.hrow .top{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
++.hrow select{width:auto;min-height:44px}
++.tick{display:flex;gap:10px;align-items:flex-start;margin-top:10px;font-size:13px;line-height:1.4}
++.tick input{width:22px;height:22px;flex:none;margin:1px 0 0}
++.lnk{background:none;border:1px solid var(--bdr);color:var(--txt);border-radius:10px;min-height:44px;padding:0 14px;font:inherit}
++.small{font-size:12px;color:var(--mut)}
+ </style>
+ <main id="app"><p class="muted">Loading…</p></main>
+ <script>
+@@ -35,7 +43,14 @@
+   online:{open:true,maxParty:8,largeMsg:'For parties larger than 8, please call or email us so we can plan your table.',contact:'both'},
+   services:[{name:'Morning',start:420,end:660,step:30},{name:'Lunch',start:720,end:930,step:15},{name:'Dinner',start:1080,end:1410,step:15}]
+ };
+-var C=window.TV_BOOKING||(location.search.indexOf('demo=1')>=0?DEMO:null);
++var DEMO_MODE=!window.TV_BOOKING&&location.search.indexOf('demo=1')>=0;   // preview only: nothing is ever sent in demo mode
++var C=window.TV_BOOKING||(DEMO_MODE?DEMO:null);
++/* Requests are only accepted when the server provides an endpoint (C.submitUrl). The entry-code promise is only made
++   when a delivery route is configured (C.delivery, e.g. ['whatsapp','email']). Until then the page says neither. */
++function canSubmit(){return !DEMO_MODE&&!!(C&&C.submitUrl&&/^https:\/\//.test(C.submitUrl))}
++function deliveryText(){var d=(C&&C.delivery)||[];var m=d.filter(function(x){return x==='whatsapp'||x==='email'}).map(function(x){return x==='whatsapp'?'WhatsApp':'email'});
++  return m.length?'Once the restaurant confirms, your confirmation and entry code come by '+m.join(' or ')+'.':'The restaurant will contact you to confirm your table.'}
++function demoBanner(){return DEMO_MODE?h('div',{class:'notice',role:'note',style:'border-color:var(--gold);margin:0 0 12px'},h('b',null,'Demo – not a real booking page.'),h('div',{class:'muted'},'Requests made here are not sent anywhere.')):null}
+ 
+ function h(tag,attrs){
+   var e=document.createElement(tag);attrs=attrs||{};
+@@ -75,10 +90,80 @@
+     h('div',{class:'card'},h('div',{class:'lbl'},'Request received'),
+       h('h2',{style:'margin:4px 0 8px;font-size:18px'},'Thank you, '+name+'.'),
+       h('div',null,date+' · '+time+' · '+party+' guests'),
+-      h('div',{class:'muted',style:'margin-top:10px'},'The restaurant will confirm your table. Once confirmed, you will receive your confirmation and entry code by WhatsApp or email.')));
++      h('div',{class:'muted',style:'margin-top:10px'},deliveryText())));
++}
++/* ── Allergies & dietary needs (PDPL review, approved 29 Nov) ──
++   Optional. Per seat (S1 = you, S2… = your guests), never names. Entries for other guests are "relayed by
++   the booker": the booker confirms those guests agreed; staff confirm at the table. A child seat needs a
++   guardian (you or an adult seat). "Remember for future visits" is only for your own entry (S1), unticked,
++   separate from the booking terms. Consent wording is pending counsel: the version key is a placeholder. */
++var CONSENT_WORDING={relay:'consent.health.relay.PENDING_COUNSEL_v0',self:'consent.health.self.PENDING_COUNSEL_v0',remember:'consent.health.remember.PENDING_COUNSEL_v0'};
++var HEALTH_MAX=140;   // server: reservation_health_notes.note <= 140
++function seatLabelServer(n,child){return (child?'Child ':'Seat ')+n}   // server CHECK: ^(Guest|Seat|Child) [0-9]{1,2}$
++function healthPanel(getParty){
++  var rows=[],remember=h('input',{type:'checkbox',id:'h-remember'}),agree=h('input',{type:'checkbox',id:'h-agree'});
++  var list=h('div'),agreeBox=h('label',{class:'tick',hidden:''},agree,h('span',null,'You confirm these guests agreed to share this with the restaurant.'));
++  var remBox=h('label',{class:'tick',hidden:''},remember,h('span',null,'Remember my allergy details for future visits (optional).'));
++  var add=h('button',{type:'button',class:'lnk',id:'h-add',onclick:function(){addRow()}},'+ Add allergy or dietary need');
++  function seatsUsed(){return rows.map(function(r){return r.seat})}
++  function adults(except){return rows.filter(function(r){return r!==except&&!r.child.checked}).map(function(r){return r.seat})}
++  function addRow(){
++    var party=getParty(),used=seatsUsed(),free=[];for(var i=1;i<=party;i++)if(used.indexOf(i)<0)free.push(i);
++    if(!free.length)return;
++    var row={seat:free[0]};
++    row.sel=h('select',{'aria-label':'Seat',onchange:function(){row.seat=+this.value;draw()}});
++    row.child=h('input',{type:'checkbox','aria-label':'Child'});row.child.addEventListener('change',draw);
++    row.guard=h('select',{'aria-label':'Guardian'});
++    row.text=h('textarea',{rows:2,maxlength:String(HEALTH_MAX),placeholder:'e.g. peanut allergy (severe), no shellfish','aria-label':'Allergy or dietary need'});
++    row.del=h('button',{type:'button',class:'lnk','aria-label':'Remove',onclick:function(){rows.splice(rows.indexOf(row),1);draw()}},'Remove');
++    rows.push(row);draw();row.text.focus();
++  }
++  function draw(){
++    var party=getParty();
++    rows=rows.filter(function(r){return r.seat<=party});
++    rows.forEach(function(r){
++      var used=seatsUsed();r.sel.replaceChildren();
++      for(var i=1;i<=party;i++)if(i===r.seat||used.indexOf(i)<0)r.sel.appendChild(h('option',{value:String(i)},i===1?'S1 (you)':'S'+i));
++      r.sel.value=String(r.seat);
++      if(r.seat===1)r.child.checked=false;                    // the booker is an adult
++      r.childLbl=r.childLbl||h('label',{class:'tick',style:'margin:0'},r.child,h('span',null,'Child'));
++      r.childLbl.hidden=r.seat===1;
++      var g=adults(r).filter(function(x){return x!==r.seat});if(g.indexOf(1)<0)g.unshift(1);
++      var cur=r.guard.value;r.guard.replaceChildren(h('option',{value:''},'Guardian…'));
++      g.forEach(function(x){r.guard.appendChild(h('option',{value:String(x)},x===1?'Guardian: S1 (you)':'Guardian: S'+x))});
++      r.guard.value=g.indexOf(+cur)>=0?cur:'1';r.guard.hidden=!r.child.checked;
++    });
++    list.replaceChildren.apply(list,rows.map(function(r){return h('div',{class:'hrow','data-seat':'S'+r.seat},h('div',{class:'top'},r.sel,r.childLbl,r.guard,r.del),r.text)}));
++    var relayed=rows.some(function(r){return r.seat!==1}),self=rows.some(function(r){return r.seat===1});
++    agreeBox.hidden=!relayed;if(!relayed)agree.checked=false;
++    remBox.hidden=!self;if(!self)remember.checked=false;
++    add.hidden=rows.length>=party;
++  }
++  return {
++    el:h('div',{id:'health'},h('div',{class:'lbl'},'Allergies & dietary needs (optional)'),
++      h('div',{class:'small'},'Add one per guest by seat (S1 is you). No names. Staff will check with each guest at the table.'),list,add,agreeBox,remBox),
++    sync:draw,
++    validate:function(){
++      var filled=rows.filter(function(r){return r.text.value.trim()});
++      if(filled.some(function(r){return r.child.checked&&!r.guard.value}))return 'Choose a guardian for each child.';
++      if(filled.some(function(r){return r.seat!==1})&&!agree.checked)return 'Please confirm your guests agreed to share their allergy details, or remove their entries.';
++      return '';
++    },
++    payload:function(){
++      var lang=document.documentElement.lang||'en',at=new Date().toISOString();
++      var out=rows.filter(function(r){return r.text.value.trim()}).map(function(r){
++        var child=r.child.checked,relay=r.seat!==1;
++        return {seat:'S'+r.seat,seat_label:seatLabelServer(r.seat,child),child:child,guardian_seat:child?'S'+r.guard.value:null,
++          note:r.text.value.trim().slice(0,HEALTH_MAX),relayed:relay,
++          consent:{purpose:'health_data_allergy',source:child?'guardian':(relay?'booker_relay':'self'),wording_version:relay||child?CONSENT_WORDING.relay:CONSENT_WORDING.self,lang:lang,at:at}};
++      });
++      var rem=remember.checked&&out.some(function(x){return x.seat==='S1'});
++      return {entries:out,remember:rem?{purpose:'health_data_allergy_profile',seat:'S1',wording_version:CONSENT_WORDING.remember,lang:lang,at:at}:null};
++    }
++  };
+ }
+ function render(){
+-  if(!C){var a=document.getElementById('app');a.replaceChildren(h('div',{class:'notice'},h('b',null,'This booking link is not valid.'),h('div',{class:'muted'},'Please check the link or contact the restaurant.')));return}
++  if(!C){var a=document.getElementById('app');a.replaceChildren(h('div',{class:'notice'},h('h1',{style:'font-size:18px'},'This booking link is not valid.'),h('div',{class:'muted'},'Please check the link or contact the restaurant.')));return}
+   if(!C.online.open){closedView();return}
+   var app=document.getElementById('app');
+   var today=iso(new Date());
+@@ -88,7 +173,8 @@
+   var name=h('input',{placeholder:'Your name','aria-label':'Your name',autocomplete:'name'});
+   var phone=h('input',{placeholder:'+966 5x xxx xxxx','aria-label':'Phone',inputmode:'tel',autocomplete:'tel'});
+   var email=h('input',{placeholder:'Email (optional)','aria-label':'Email',inputmode:'email',autocomplete:'email'});
+-  var req=h('textarea',{rows:2,placeholder:'Allergies, occasion, seating preference (optional)','aria-label':'Requests'});
++  var req=h('textarea',{rows:2,placeholder:'Occasion, seating preference (optional)','aria-label':'Requests'});
++  var hp=healthPanel(function(){return party});
+   var err=h('div',{class:'err-t',role:'alert'});
+   function slots(){
+     slotBox.replaceChildren();time=null;
+@@ -106,8 +192,8 @@
+   }
+   date.addEventListener('change',slots);
+   slots();
+-  var minus=h('button',{type:'button','aria-label':'Fewer guests',onclick:function(){party=Math.max(1,party-1);partyLbl.textContent=party}},'−');
+-  var plus=h('button',{type:'button','aria-label':'More guests',onclick:function(){party=Math.min(20,party+1);partyLbl.textContent=party;if(party>C.online.maxParty){largeView(party)}}},'+');
++  var minus=h('button',{type:'button','aria-label':'Fewer guests',onclick:function(){party=Math.max(1,party-1);partyLbl.textContent=party;hp.sync()}},'−');
++  var plus=h('button',{type:'button','aria-label':'More guests',onclick:function(){party=Math.min(20,party+1);partyLbl.textContent=party;hp.sync();if(party>C.online.maxParty){largeView(party)}}},'+');
+   var submit=h('button',{class:'btn',type:'button',onclick:function(){
+     var bad=[];
+     [name,phone,email].forEach(function(i){i.classList.remove('err')});
+@@ -116,9 +202,21 @@
+     if(email.value.trim()&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.value.trim())){email.classList.add('err');bad.push('Please enter a valid email, or leave it empty.')}
+     if(!date.value||date.value<today){bad.push('Please choose a date from today onward.')}
+     if(time==null)bad.push('Please choose a time.');
++    var hv=hp.validate();if(hv)bad.push(hv);
+     if(bad.length){err.textContent=bad.join(' ');return}
+-    doneView(name.value.trim(),date.value,fmt(time),party);
++    if(!canSubmit()){
++      // No endpoint: never pretend the request was received. Keep what the guest typed and point them to the restaurant.
++      unavailable.replaceChildren(h('b',null,'Online requests aren\'t available yet.'),h('div',{class:'muted',style:'margin-top:6px'},'Your details have not been sent. Please contact the restaurant to book.'),h('div',null,contactBlock()));
++      unavailable.hidden=false;unavailable.scrollIntoView({block:'nearest'});return;
++    }
++    var payload={date:date.value,time:fmt(time),start:time,party:party,name:name.value.trim(),phone:phone.value.trim(),email:email.value.trim(),request:req.value.trim(),health:hp.payload()};
++    submit.disabled=true;submit.textContent='Sending…';
++    fetch(C.submitUrl,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),credentials:'omit'})
++      .then(function(res){if(!res.ok)throw new Error('HTTP '+res.status);doneView(payload.name,payload.date,payload.time,payload.party)})
++      .catch(function(){submit.disabled=false;submit.textContent='Request this table';err.textContent='We couldn\'t send your request. Please try again, or contact the restaurant.'});
+   }},'Request this table');
++  var unavailable=h('div',{class:'notice',role:'alert',hidden:''});
++  if(DEMO_MODE){submit.disabled=true;submit.textContent='Demo – requests are not sent';submit.style.opacity='.6'}
+   app.replaceChildren(header(),
+     h('div',{class:'card'},
+       h('div',{class:'lbl'},'Date'),date,
+@@ -126,8 +224,10 @@
+       h('div',{class:'lbl'},'Time'),slotBox,
+       h('div',{class:'lbl'},'Your details'),h('div',{class:'two'},name,phone),email,
+       h('div',{class:'lbl'},'Requests'),req,
+-      err,submit),
+-    h('div',{class:'muted',style:'text-align:center;margin-top:14px'},'Booking is confirmed by the restaurant. Your entry code comes by WhatsApp or email.'));
++      hp.el,
++      err,submit,unavailable),
++    h('div',{class:'muted',style:'text-align:center;margin-top:14px'},'Booking is confirmed by the restaurant. '+deliveryText()));
++  if(DEMO_MODE)app.insertBefore(demoBanner(),app.firstChild);
+ }
+ render();
+ </script>
