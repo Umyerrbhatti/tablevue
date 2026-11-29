@@ -1,0 +1,11 @@
+00000000-0000-0000-0000-0000000000a3
+Q01 first scan: ready (expect arrived)
+Q02 link revoked on arrival: ACTIVE (expect arrived)
+Q03 guest page after arrival: {"ref": "TV-21A2798D", "date": "2026-11-27", "time": "18:54", "terms": null, "covers": 4, "status": "confirmed", "deposit": null, "restaurant": {"name
+00000000-0000-0000-0000-0000000000a3
+Q04 host re-scan: ready (expect already_arrived)
+Q05 seated without scan revokes: arrived (expect arrived)
+00000000-0000-0000-0000-0000000000a3
+Q06 scan after seating: seated (expect seated)
+ERROR:  Q07 FAIL
+CONTEXT:  PL/pgSQL function inline_code_block line 1 at RAISE

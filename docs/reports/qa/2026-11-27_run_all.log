@@ -1,0 +1,516 @@
+NOTICE:  database "tv_test_0002_1444" does not exist, skipping
+=== 0002_guest_crm_behaviour (chain applied twice)
+T01 system+default tags seeded per org: 9
+T02 ends_at defaulted from party size: 01:30:00
+NOTICE T03 PASS overlapping booking on same table rejected
+T04 after cancel, slot reusable; first booking active=false
+NOTICE T05 PASS re-activating cancelled booking into a taken slot rejected
+T06 EN allergy -> reservation tag: true, guest tag: true
+T07 "No special requests" not tagged: true
+T08 Arabic allergy tagged: true
+T09 "coconut" does not trigger nut rule: true
+T10 avg_rating=3.50 count=2
+T11 rating<=3 auto follow_up: true
+T12 after edit avg_rating=4.50
+NOTICE T13 PASS one review per reservation
+T14 direct write to avg_rating ignored: 4.50
+NOTICE T15 PASS second host cannot seat an occupied table
+NOTICE T16 PASS reservation at A cannot hold a table at B
+T17 outbox: no POS job for a booking not in the venue: 0 (expect 0; 0006.2 pushes on seating)
+T18 hostA sees reservations: 4 (expect 4, all at A)
+T19 hostA sees Cielo reservation: 0
+T20 hostA sees guest Leilani: 1
+T21 original frozen: true, edited_by set: true
+T22 hostA reads audit_log rows: 0 (expect 0, manager+)
+T23 hostA removed Allergy guest tag rows: 0 (expect 0)
+NOTICE T24 PASS host cannot create system tags
+NOTICE T25 PASS tag names unique per org, case-insensitive
+NOTICE T26 PASS POS secret column not readable via API role
+T27 hostB sees reservations: 1 (expect 1, Cielo only)
+T28 hostB sees guest Leilani before she visits Cielo: 0 (expect 0)
+T29 hostB reviews visible: 0 (expect 0)
+T30 upsert_guest finds existing org guest by phone: true
+T31 hostB now sees Leilani (shared CRM): 1
+NOTICE T32 PASS hostB cannot use restaurant A
+T33 managerA audit rows (guest_request edit present): 1
+T34 managerA can remove Allergy guest tag: 1
+T35 owner sees reservations across group: 5 (expect 5)
+T36 other org owner sees Kilo data: res=0 guests=0 tags=0
+NOTICE T37 PASS anon has no access
+T38 audit_log append-only: checking
+NOTICE T38 PASS audit rows cannot be deleted
+NOTICE:  database "tv_test_0003_1444" does not exist, skipping
+=== 0003_0004_behaviour (chain applied twice)
+NOTICE B01 PASS non-numeric guest_flags setting rejected
+NOTICE B02 PASS cut-off hour outside 0-6 rejected
+B03 00:30 Riyadh on 28 Nov belongs to business date: 2026-11-27
+B04 same instant with cut-off 0 (Cielo default 4 applies): 2026-11-28
+NOTICE B05 PASS overlapping service period rejected
+B06 20:00 local booking assigned to: Dinner
+B07 terms versions stored: 2, v1 text preserved: true
+B08 quote 4 covers: 400.00
+NOTICE B09 PASS deposit above zero needs accepted terms
+NOTICE B10 PASS deposit at A cannot reference a Cielo booking
+NOTICE B11 PASS accepted terms version cannot be rewritten
+NOTICE B12 PASS terms versions are append-only
+B13 dietary preference does not tag Allergy: true
+B14 anaphylaxis tags guest: true, and upcoming booking: true
+B15 new booking inherits Allergy from profile: true
+NOTICE B16 PASS payments are append-only (refunds are new rows)
+B17 first invoice ICV=1, PIH is ZATCA seed: true
+NOTICE B18 PASS second invoice blocked until first has its hash
+B19 finalized: true
+B20 second invoice ICV=2, previous_hash chains to first: true
+NOTICE B21 PASS issued invoice totals immutable
+B22 zatca_status still updatable: reported
+B23 refresh rows: 1
+B24 27 Nov dinner booked covers (4 + 3 after-midnight): 7
+B25 flags (5 closed, 2 cancels, 2 no-shows): canceller=true no_show_risk=true frequent=false
+B26 unknown guest returns one all-false row: 1/false
+B27 hostB (Cielo) sees Kilo: deposits=0 payments=0 allergens=0 consents=0 visit_stats=0 periods=0 terms=0 (expect all 0)
+B28 hostB flags for Kilo guest via function: 0 rows of data
+B29 hostA sees own: deposits=1 allergens=2 visit_stats=1
+B30 hostA reads invoices: 0 (expect 0, manager+)
+NOTICE B31 PASS host cannot waive a deposit
+NOTICE B32 PASS host cannot comp
+B33 hostA deleted allergens: 0 (expect 0, manager+)
+NOTICE B34 PASS staff cannot issue invoices (server only)
+B35 manager comp recorded with own id as approver: true
+B36 manager waived deposit; audit rows: 2
+NOTICE B37 PASS anon blocked on all 17 new tables/views
+NOTICE:  database "tv_test_0005_1444" does not exist, skipping
+=== 0005_print_agents_behaviour (chain applied twice)
+A1 host enqueues: true
+t
+NOTICE A2 PASS phone in payload rejected
+NOTICE A3 PASS host cannot print at another restaurant
+NOTICE A4 PASS staff user cannot claim jobs
+A5 Cielo device claims Kilo jobs: 0 (expect 0)
+A6 Cielo device can read Kilo jobs: 0 (expect 0)
+A7 heartbeat returns server time: true
+A8 device 1 claimed: 1
+A9 device 2 gets the other job only (no double print): 1 (expect 1)
+NOTICE A10 PASS device cannot complete a job it did not claim
+NOTICE A11 PASS no direct UPDATE on print_jobs
+A12 failure returns job to queue: pending
+A13 retry then success: done
+NOTICE A14 PASS deactivated device locked out immediately
+NOTICE:  database "tv_test_0005_1444" does not exist, skipping
+=== 0005_1_erasure_behaviour (chain applied twice)
+E01 audit rows mentioning guest name or health text before erasure (0007e: health text is never copied, so only the name row remains): 1
+NOTICE E02 PASS direct UPDATE on session events still blocked
+NOTICE E03 PASS direct DELETE on consents still blocked
+NOTICE E04 PASS audit redaction impossible outside erase_guest()
+NOTICE E05 PASS host cannot erase a guest
+E06 erase_guest result: {"audit_rows_redacted": 12, "staff_notes_deleted": 1, "reservations_scrubbed": 1, "review_comments_removed": 1}
+E07 guest gone: true, allergens gone: true, consents gone: true
+E08 reservation kept, guest_id null, request text removed: true
+E09 staff notes removed: true, review kept without comment: true
+E10 audit rows still mentioning guest text: 0 (expect 0)
+E11 erasure itself is logged: true
+E12 reservation deleted, session event kept with reservation_id null: true
+NOTICE:  database "tv_test_0005_1444" does not exist, skipping
+=== 0005_2_privileges_behaviour (chain applied twice)
+P01 superuser/migration context is_service: true
+NOTICE P02 PASS host cannot TRUNCATE reservations, guests, payments, invoices, audit_log, consents, session events
+P03 host is_service inside SECURITY DEFINER: false (expect false)
+NOTICE P04 PASS host cannot call server-only RPCs
+NOTICE P05 PASS internal mutators not callable by staff
+P06 host still works through RLS: reservations visible=1
+P07 anon is_service inside SECURITY DEFINER: false (expect false)
+P08 service_role is_service: true (expect true)
+P09 public functions anon can execute: none
+P10 public functions authenticated can execute: add_health_note,agent_heartbeat,booking_request_match,change_party_size,check_in_by_token,check_in_by_token,claim_print_jobs,complete_print_job,confirm_booking_request,deposit_quote,enqueue_print_job,erase_guest,grant_manager_approval,guest_flags,guest_flags_for_restaurant,issue_guest_token,record_arrival,upsert_guest
+P11 tables where anon/authenticated hold TRUNCATE: 0 (expect 0)
+P12 a table created later inherits no TRUNCATE for authenticated: true
+NOTICE:  database "tv_test_0006_1444" does not exist, skipping
+=== 0006_guest_links_booking_behaviour (chain applied twice)
+NOTICE G01 PASS legacy status "left" rejected
+NOTICE G02 PASS "done" rejected, canonical is completed
+NOTICE G03 PASS SMS channel rejected
+NOTICE G04 PASS online_booking.contact=sms rejected
+NOTICE G05 PASS link lifetime above 168 h rejected
+NOTICE G06 PASS no link for an unconfirmed booking
+G07 token is 22-char base64url: true
+G08 reissue leaves exactly one active token: 1
+G09 only the hash is stored (no text column, hash matches): true/true
+G10 expiry = booking end + 24 h: true
+G11 old (reissued) token: not_found
+G12 case-altered token: not_found
+G13 valid token, host confirms 4 arriving (0007b: count is explicit): {"result": "arrived", "tables": ["T8"], "remaining": 0, "party_size": 4, "guest_first": "Ahmed", "arrived_count": 4, "reservation_id": "60000000-0000-0000-0000-000000000001"}
+G14 second scan (lookup): already_arrived
+G15 booking in 2 days: wrong_day
+NOTICE G16 PASS host A cannot scan for Cielo
+NOTICE G17 PASS staff cannot read the token table
+NOTICE G18 PASS staff cannot call the guest-page RPC
+G19 host B scanning Kilo code at Cielo: not_found
+G20 guest page keys: covers,date,deposit,duration_min,guest_first,ref,restaurant,status,terms,time
+G21 status of a confirmed booking: confirmed, ref is TV- code not token: true
+G22 no contact PII in payload: true
+G23 time change recomputes expiry: true
+G24 un-confirm revokes: unconfirmed
+G25 revoked token on guest page: null
+NOTICE G26 PASS revoked token cannot be revived (tombstone)
+G27 cancelled booking: guest page=null
+NOTICE G28 PASS check-in guessing is rate-limited
+G29 Cielo closed: open=false slots=0
+G30 Kilo in 2 days: slots=29 first=18:00 last=01:00 contact phone/email=+966120000000/hidden
+G31 request: {"status": "pending", "request_ref": "TV-D476C006"}
+G32 same idempotency key, no duplicate: TV-D476C006 rows=1
+NOTICE G33 PASS allergy text without consent: health_consent_required
+G34 with consent: pending
+G34b consent recorded on the request, not on any profile: 0 (expect 0 profile consents; 0007a keeps it on booking_requests until a host confirms)
+NOTICE G35 PASS party above max rejected: party_size_not_allowed
+NOTICE G36 PASS off-grid time rejected: slot_unavailable
+NOTICE G37 PASS closed restaurant rejected: booking_closed
+G38 pacing: covers in slot=6, slot offered for 6 more (cap 10, expect false): false
+G39 stored as pending/website, status not settable by guest: true
+G40 erase_guest: true
+G41 erasure revoked the link: guest_erased
+NOTICE G42 PASS service_role cannot TRUNCATE audit_log
+NOTICE G43 PASS even the owner role cannot TRUNCATE payments
+G44 authenticated INSERT on server-only tables (audit_log, invoices, pos_checks, guest_tokens, rate limits): false (expect false)
+G45 authenticated UPDATE on guests.avg_rating: false (expect false)
+G46 host can still write allowed tables (session event inserted): 1
+NOTICE G47 PASS host B cannot issue a link for a Kilo booking (reported as not found)
+NOTICE G48 PASS host cannot erase guests
+NOTICE G49 PASS authenticated role with no user id is not treated as the server
+NOTICE:  database "tv_test_0006_1444" does not exist, skipping
+=== 0006_2_pos_push_behaviour (chain applied twice)
+S01 confirmed booking, pre-assigned table, size change: none (expect none)
+S02 arrived with table: open_table (expect open_table)
+S03 seated, same table: open_table (expect open_table)
+S04 table joined: open_table,update_table (expect open_table,update_table)
+S05 covers change: open_table,update_table,update_table (expect +update_table)
+S06 last payload tables/covers: [{"label": "T8", "table_id": "40000000-0000-0000-0000-000000000001"}, {"label": "T9", "table_id": "40000000-0000-0000-0000-000000000002"}] / 5
+S07 no name/phone/allergy in any POS payload: true
+S08 disabled integration gets nothing: 0 (expect 0)
+S09 completed: open_table,update_table,update_table (expect no new job)
+S10 seated with no table yet: none (expect none)
+S11 table number assigned: open_table (expect open_table)
+S12 seating undone: open_table,cancel_table (expect open_table,cancel_table)
+S13 seated again: open_table,cancel_table,open_table (expect +open_table)
+S14 sequence keys unique and ordered: 1,2,3
+S15 cancelled after seating: open_table,cancel_table,open_table,cancel_table (expect +cancel_table)
+S16 restaurant without POS: none (expect none)
+S17 host assigns table to arrived walk-in: open_table (expect open_table)
+NOTICE S18 PASS staff cannot write POS jobs directly
+NOTICE S19 PASS staff cannot call the POS sync function
+S20 table move in one transaction: open_table,update_table / final tables T9 (expect open_table,update_table / T9)
+S21 all tables removed: open_table,update_table,cancel_table (expect +cancel_table)
+S22 table assigned again: open_table,update_table,cancel_table,open_table (expect +open_table)
+S23 seat + assign in one transaction: open_table (expect open_table)
+S24 while paused: none (expect none)
+S25 re-activated: party seated while paused is opened: open_table (expect open_table)
+S26 re-activated: table cancelled while paused is closed: open_table,cancel_table (expect open_table,cancel_table)
+S27 re-activation does not duplicate unchanged parties: open_table,update_table,cancel_table,open_table (expect unchanged from S22)
+S28 after purge, covers change still sent: pos.update_table seq 2 covers 4 (expect pos.update_table seq 2 covers 4)
+NOTICE S29 PASS sync state cannot be truncated
+NOTICE:  database "tv_test_0007a_1444" does not exist, skipping
+=== 0007a_booking_request_hardening_behaviour (chain applied twice)
+H01 request with an existing guest's phone: guest_id on booking=null, profile consents=0, profile tags=0 (expect null, 0, 0)
+H02 contact details and consent held on the request: true/true
+H03 guests table unchanged: 1 (expect 1)
+NOTICE H04 PASS plain status update cannot accept a web request
+H05 match view: {"guest_name": "Huda S.", "name_matches": false, "phone_matches_guest": null} (expect phone match true, name match false)
+NOTICE H06 PASS cannot create a duplicate profile for a known phone: phone_matches_existing_guest
+NOTICE H07 PASS host of another restaurant gets not_found
+H08 confirm (existing): confirmed
+H09 after confirm: linked=true, consent on profile=1, request copy cleared=true
+H10 confirm (new guest): booked
+H11 new profile created only on confirm: 1 (expect 1)
+H12 replay same payload returns the real status: booked (expect booked)
+NOTICE H13 PASS same key, different party size: idempotency_conflict
+H14 hold 1: pending
+H15 hold 2: pending
+H16 slot2 offered for 4 more while holds are live (cap 10, 8 held): false (expect false)
+H17 after the 20-min hold the slot is offered again: true (expect true)
+H18 expired holds stay pending for the host to review: 2 (expect 2)
+H19 holds 3-6: pending,pending,pending,pending
+NOTICE H20 PASS open holds capped per restaurant
+H21 client key 1-5: pending,pending,pending,pending,pending
+NOTICE H22 PASS per-client limit (5 per hour) with rotating phones
+H23 no raw phone or IP in rate-limit buckets: true (expect true)
+H24 a table created later has no TRUNCATE for service_role: true
+NOTICE H25 PASS service_role cannot TRUNCATE tokens, request keys, requests, POS sync state
+NOTICE H26 PASS even the owner cannot TRUNCATE booking_requests
+H27 every append-only/protected table has a TRUNCATE guard: all guarded
+H28 purge_rate_limits removed old windows: true
+H29 purge_booking_requests clears contact details of stale unconfirmed requests: 1 (expect 1)
+H30 purged request keeps no contact data: true
+NOTICE H31 PASS staff cannot run purges
+NOTICE H32 PASS staff cannot read raw booking requests
+NOTICE:  database "tv_test_0007b_1444" does not exist, skipping
+=== 0007b_partial_arrivals_behaviour (chain applied twice)
+P01 scan is a lookup: ready remaining=6 / confirmed 0/6 link=active (expect ready 6 / confirmed 0/6 active)
+P02 2 of 6 arrive: partial / arrived 2/6 link=active (expect partial / arrived 2/6 link active)
+P03 over the remaining (5 of 4): over_party / arrived 2/6 link=active (expect over_party / unchanged 2/6)
+P04 zero count: over_party (expect over_party)
+NOTICE P05 PASS confirm without idempotency key rejected
+P06 retry of the same confirm: 2 (expect 2, not 4)
+P07 same key, different count: idempotency_conflict (expect idempotency_conflict)
+P08 guest page after the first arrival: date,restaurant,state,time (expect date,restaurant,state,time)
+P09 the remaining 4 arrive later: arrived / arrived 6/6 link=arrived (expect arrived / arrived 6/6 link=arrived)
+P10 re-scan when full (lookup): already_arrived (expect already_arrived)
+P11 re-scan cannot add: over_party (expect over_party)
+P12 guest page when full: null (expect null)
+P13 failed attempts logged (over_party, idempotency_conflict): idempotency_conflict=1,over_party=3, with device and 8-char token prefix: true
+P14 arrival log: qr 2 (0->2), qr 4 (2->6)
+P15 1 of 4 by QR: partial
+P16 seated with 1 of 4: seated 1/4 link=active (expect seated 1/4 link active)
+P17 1 more at the desk (no QR): 2 (expect 2)
+P18 last 2 scan after seating: arrived / seated 4/4 link=arrived (expect arrived / seated 4/4 link=arrived)
+P19 desk +1 then undo: 1->0 / confirmed 0/3 link=active (expect 1->0 / confirmed 0/3 link active)
+NOTICE P20 PASS undo needs a reason
+P21 undo after full: 4 / arrived 4/6 link=arrived (expect 4 / arrived 4/6 link stays arrived - no revival)
+P22 they come back at the desk: already_arrived (expect already_arrived)
+NOTICE P23 PASS desk cannot exceed the party size
+NOTICE P24 PASS arrived_count not writable directly
+NOTICE P25 PASS party_size only via change_party_size
+P26 seated with nothing counted = whole party: seated 2/2 link=none logged as status_default
+NOTICE P27 PASS completing with 0 arrivals refused (use no_show)
+P28 2 of 3 then completed: 2
+P29 completion (no link was issued for this booking): completed arrived=2 no_show_count=1 link=none
+P30 partial no-show does not mark the guest as no-show risk: false
+P31 first scan of yesterday's booking: wrong_day (expect wrong_day)
+P32 2 of 4 recorded at the desk last night: 2
+P33 stragglers scan after the cutoff: arrived (expect arrived)
+P34 change days ahead, no approval: changed
+P35 change after arrival: {"result": "approval_required", "reasons": ["near_slot", "after_arrival"], "new_size": 7}
+NOTICE P36 PASS a host cannot create approval codes
+P37 manager redeeming their own code: {"reason": "self_approval", "result": "approval_invalid"} (expect approval_invalid / self_approval)
+P38 host applies with the manager's code: changed / arrived 6/7 link=arrived (expect changed / arrived 6/7 link stays revoked)
+P39 used code again: approval_invalid (expect approval_invalid)
+P40 guest page after increase on a full party: null (expect null)
+P41 change log: 6->7 reasons=near_slot,after_arrival approver is manager=true actor is host=true
+NOTICE P42 PASS cannot go below arrived (6)
+P43 more than the tables seat: ["near_slot", "after_arrival", "over_seats"] (expect over_seats among reasons)
+P44 decrease with a collected deposit needs a manager: ["deposit_decrease"]
+P45 increase with a collected per-cover deposit: topup_due 100.00 (expect topup_due 100.00)
+NOTICE P46 PASS host of another restaurant cannot record arrivals
+NOTICE P47 PASS host of another restaurant cannot change party size
+P48 host B sees Kilo arrival/change logs: 0 (expect 0)
+NOTICE P49 PASS staff cannot write the arrival log directly
+NOTICE P50 PASS failed check-in log is server-only
+NOTICE P51 PASS arrival log is append-only, even for the owner
+NOTICE P52 PASS party size log is append-only
+NOTICE P53 PASS consent must be in person from the guest concerned
+NOTICE P54 PASS a name cannot be used as the seat label
+P55 note added: true
+P56 host sees it: 1
+NOTICE P57 PASS staff cannot edit health notes
+P58 host of another restaurant sees it: 0 (expect 0)
+P59 consent recorded against the booking and seat: true
+P60 audit row has no health content: true
+P61 purge after 30 days: 1 (expect 1)
+P62 tombstone kept, content gone: true
+NOTICE P63 PASS no new link while the party is in
+NOTICE P64 PASS revoked link cannot be revived
+P65 untouched booking keeps its link: confirmed 0/3 link=active
+P66 cancel: cancelled 0/3 link=cancelled (expect link=cancelled)
+P67a refresh: 1
+P67 daily covers for the 2-of-3 completed booking: completed=2 no_show_covers=1 booked=3 (expect completed=2 no_show_covers=1 booked=3)
+NOTICE:  database "tv_test_0007c_1444" does not exist, skipping
+=== 0007c_review_fixes_behaviour (chain applied twice)
+NOTICE C01 PASS client key is required (N-4): client_key_required
+NOTICE C02 PASS plain guest_id assignment on a web request refused (N-1)
+NOTICE C03 PASS client-set app.confirming_request is ignored (N-2)
+NOTICE C04 PASS client-set app.arrival_rpc is ignored (N-2)
+NOTICE C05 PASS party_size still protected with the flag set
+C06 match, guest of this restaurant: {"match": "match_this_restaurant", "prompt": "Confirm identity with the guest before linking", "guest_name": "Fatima Al-Harbi", "name_matches": false, "open_request": true}
+C07 match, guest only at another property: {"match": "match_in_group", "prompt": "Confirm identity with the guest before linking", "guest_name": "Leila N.", "name_matches": false, "open_request": true}
+C08 match lookups audited without PII: 2 rows, PII-free=true
+C09 confirm via RPC still works: confirmed
+C10 consent dated at the request, not at confirmation: true, references the request: true
+C11 bucket key is not a plain SHA-256 of the phone: true, uses the HMAC: true
+NOTICE C12 PASS even service_role cannot read the pepper
+C13 1 of 4 arrive: 1
+NOTICE C14 PASS no_show refused once a guest has arrived
+NOTICE C15 pg_cron not installed here: purges are a deploy checklist item
+NOTICE:  database "tv_test_0007d_1444" does not exist, skipping
+=== 0007d_approval_checkin_behaviour (chain applied twice)
+D01 code approved for 6->5, host tries 6->2: {"reason": "wrong_change", "result": "approval_invalid"} (expect approval_invalid / wrong_change)
+D02 same code for the approved change: changed (expect changed)
+D03 guesses 2-5: approval_invalid,approval_invalid,approval_invalid,approval_locked
+D04 the real code after 5 failures: approval_locked (expect approval_locked)
+D05 open codes voided and audited: 0 open, audit rows=1 (expect 0 open, 1 audit)
+D06 failures recorded: 5 (expect 5: D01 + 4 guesses)
+NOTICE D07 PASS no client read path to approval codes
+NOTICE D08 PASS no client read path to approval failures
+D09 scanned at the wrong restaurant: not_found
+D10 scanned after cancellation: not_found
+D11 random code: not_found
+D12 log reasons: wrong_restaurant,revoked,not_found (expect wrong_restaurant,revoked,not_found)
+D13 wrong-restaurant row does not reveal the other restaurant's booking: true
+NOTICE D14 PASS recent check-in log rows cannot be deleted
+D15 90-day purge: 1 (expect 1)
+NOTICE:  database "tv_test_0007e_1444" does not exist, skipping
+=== 0007e_audit_redaction_behaviour (chain applied twice)
+AR01 audit rows written: 3
+AR02 no health or free text in the audit log: true
+AR03 the change itself is still recorded: true, non-sensitive values kept: true
+NOTICE:  database "tv_test_0007f_1444" does not exist, skipping
+=== 0007f_party_change_guards_behaviour (chain applied twice)
+F01 2 of 3 arrive, completed: 2
+F02 correction after completion needs a manager: ["after_completion"]
+F03 corrected with approval: changed
+F04 after correction: completed 2/2 no_show_count=0 (expect completed 2/2 no_show_count=0)
+F05 free text not kept in the change log: true
+NOTICE F06 PASS longer booking colliding with the next one on T8: table_overlap: the longer booking collides with the next one on this table
+F07 custom 3-hour booking keeps its end time: changed
+F08 durations: 4 guests=90.0000000000000000min, 5 guests=180.0000000000000000min (expect 4 guests=90 unchanged after F06, 5 guests=180 custom kept)
+F09 with the table free, 4 -> 5 stretches to the 5-guest default: changed minutes=120.0000000000000000 (expect changed 120)
+NOTICE F10 PASS an unknown role cannot write arrived_count
+NOTICE F11 PASS an unknown role cannot write party_size
+NOTICE F12 PASS child health note refused until guardian consent exists
+F13 triggers on reservations with a column list on columns a BEFORE trigger changes (arrived_count, no_show_count): none (expect none)
+NOTICE:  database "tv_test_0007g_1444" does not exist, skipping
+=== 0007g_audit_coverage_behaviour (chain applied twice)
+AC01 unreviewed free-text columns on audited tables: none (expect none)
+AC02 a new audited free-text column is caught: true
+NOTICE:  database "tv_test_0007h_1444" does not exist, skipping
+=== 0007h_invoice_lock_behaviour (chain applied twice)
+IL01 before finalize the size can still be corrected: 5
+IL02 invoice finalized: true
+NOTICE IL03 PASS service_role cannot change covers after finalize
+NOTICE IL04 PASS even the owner cannot change party_size after finalize
+NOTICE IL05 PASS no_show_count frozen too
+NOTICE IL05b PASS arrived_count frozen for the owner
+NOTICE IL05c PASS arrived_count frozen for service_role
+NOTICE IL07 PASS a finalized booking cannot be reopened (0007i)
+IL06 other fields still editable: true, covers 5/4/1
+NOTICE:  database "tv_test_qa_1444" does not exist, skipping
+=== qa/0007_partial_arrivals_behaviour (chain applied twice)
+PA00 PASS [D2] 2-arg scan is a lookup only: shows remaining, changes nothing
+PA01 PASS [A1] confirm 2 of 6 -> partial
+PA01b PASS [A1] arrived_count 2, status arrived
+PA01c PASS [A1/Q02] link still active while partial
+PA01d PASS [A1/Q03] guest page still served while partial
+PA01e PASS [D4/G20-G22] guest page after first arrival: no name, count, deposit, terms, status
+PA02 PASS [A3] confirm more than remaining (5 > 4) -> over_party, not clamped
+PA02b PASS [A3] count unchanged after over_party
+PA02c PASS [A3] over_party attempt logged in checkin_attempts
+PA03 PASS [A4] count 0 rejected (over_party/invalid), nothing recorded
+PA03b PASS [A4] negative count on the QR path rejected (undo is desk-only with reason)
+PA04 PASS [A6] replay same key + same count: no double count
+PA04b PASS [A6/D2] replay same key, different count -> idempotency_conflict
+PA04c PASS [D2] idempotency key required on confirm (count and idempotency key are required)
+PA04d PASS [D2] idempotency key on the desk path required (delta and idempotency key are required)
+PA05 PASS [A9] desk +1 (no token) shares the counter -> 3
+PA05b PASS [A9] cross-path key reuse: desk key replayed on QR with another count -> conflict
+PA06 PASS [A10/Q05] seating a partial party keeps the count (3, not status_default 6) and the link
+PA06b PASS [A10/Q06] confirm 3 more while seated -> arrived (full)
+PA07 PASS [A2/D3] fully arrived -> link revoked, reason arrived
+PA07b PASS [A2/Q03] guest page null after full arrival
+PA08 PASS [A5/Q04] lookup when full + seated -> seated
+PA08b PASS [A5] confirm 1 more when full -> over_party, count stays 6
+PA09 PASS [D1] arrived_count equals the sum of reservation_arrivals deltas
+PA09a PASS [D1] log rows chain: each before_count = previous after_count
+PA09b PASS [D1] host cannot UPDATE arrived_count directly (arrived_count is changed only by check-in or record_arrival)
+PA09c PASS [D5] host cannot UPDATE party_size directly (party size is changed only by change_party_size)
+PA09d PASS [N-6] host setting app.arrival_rpc=on cannot bypass the guard on party_size
+PA09e PASS [N-6] party_size after bypass attempt still 4, and no unlogged change
+PA09f PASS [D1] reservation_arrivals is append-only even for the owner (reservation_arrivals is append-only)
+PA10 PASS [A11/D8] completed 4/6: status completed, no_show_count 2
+PA10b PASS [D8/B25] partial no-show not counted in guest noshows_12m
+PA11 PASS [A12] completing with 0 arrivals refused (no arrivals recorded: mark the booking as no_show)
+PA11b PASS [A12] no_show with 0 arrivals: no_show_count = 6
+PA11c PASS [D8] status no_show refused once guests have arrived (must be completed) (guests have arrived: complete the booking instead (the rest count as no-show covers))
+PA13 PASS [D15] seated with nothing counted -> whole party, method status_default (ADR D15 as built)
+PA13b PASS [D15 risk] ...which revokes the link: late guests of a partial party then need the desk
+PA12 PASS [D8] daily_covers: completed_covers = actual (4), no_show_covers = 2 partial + 6 full
+PA12b PASS [D8] booked_covers still counts party_size
+PB01 PASS [B] host 4->5, two days out, by phone: changed, no approval
+PB01a PASS [D5] change logged with actor, old/new, no approver
+PB01b PASS [B6/T02] ends_at re-derived for party 5 (90 -> 120 min); Idris: not recomputed today
+PB02 PASS [B5] increase above table seats (T1 = 6, party 7) -> approval_required over_seats
+PB03 PASS [D6] anon (guest) cannot call change_party_size (permission denied for function change_party_size)
+PB04 PASS [D5] invalid channel rejected (new row for relation "party_size_changes" violates check constraint "party_size_changes_channel_check")
+PB05 PASS [B3] size 0 rejected (new size must be between 1 and 50)
+PB06 PASS [R-03 lesson] repeat with the same size: unchanged, no extra log row
+PB07 PASS [D5] within 2h of the slot -> approval_required near_slot, size unchanged
+PB07b PASS [D5] host cannot generate an approval code (manager role required)
+PB07c PASS [D5] wrong code -> approval_invalid invalid_or_expired
+PB08 PASS [D5] manager M1 cannot use their own code -> approval_invalid self_approval
+PB08a PASS [0007d] code bound to the size: M1's code for 3 used for 2 -> approval_invalid wrong_change
+PB08b PASS [D5] host applies with M1's code -> changed
+PB08b2 PASS [D5] size now 3, approver recorded = M1, actor = host
+PB08c PASS [D5] the code is single-use
+PB08d PASS [D5] a code is bound to its booking (r04 code on r05 rejected)
+PB08e PASS [N-7/0007d] wrong codes lock the booking: 1-4 more guesses -> approval_locked (5 failures in 15 min)
+PB08f PASS [0007d] while locked even a fresh valid code is refused (or the grant was refused)
+PB09 PASS [B4] increase crossing covers_cap_per_30 -> approval_required over_pacing
+PB09b PASS [B4] size unchanged without the code
+PB10 PASS [B1/D5] increase after the first arrival needs approval
+PB10b PASS [B1/D3] link stays revoked after the party grows past a full arrival
+PB10c PASS [B1] guest page stays null
+PB10d PASS [B1] 7th guest at the desk -> 7
+PB11 PASS [B3] decrease below arrived_count rejected (new size must be between 7 and 50)
+PB12 PASS [B8] cancelled booking: size change rejected (party size cannot change in status cancelled)
+PB12b PASS [B7] pending web request: size change rejected (not_found)
+PB13 PASS [B8] host correcting after completion -> approval_required after_completion
+PB13b PASS [B8 settled] manager corrects size after completion, invoice not finalized -> changed or approval_required
+PB13e PASS [B8] host applies M1's code after completion -> changed 4->5
+PB13f PASS [B8/D8] no_show_count recomputed after the correction (5 - 4 arrived = 1)
+PB13c PASS [B8] after the invoice is finalized: blocked (credit note only) (invoice_finalized: correct with a credit note)
+PB13d PASS [B8] finalized invoice unchanged
+PC01 PASS [C1/D5] decrease 6->4 while a deposit is held -> approval_required deposit_decrease
+PC02 PASS [C1/D7] approved: refund_review of -200 (stored 100/cover, not the new 150)
+PC02b PASS [C1/D7] collected deposit row untouched (money moves only via payments)
+PC04 PASS [C3/D7] increase back 4->6: topup_due +200
+PC04b PASS [C3/v10 H1] top-up after a refund review nets out: open deposit actions sum to 0
+PC05 PASS [C5] completion (status_default = 6 arrived) moves no deposit to forfeited
+PD01 PASS [D1/Q12] partial party: 2 late guests after the business-day cutoff -> arrived, not wrong_day
+PD02a PASS [D3] undo without a reason rejected (reason required to undo an arrival)
+PD02 PASS [D3] undo 2 -> 0
+PD02z PASS [D3/Q08] status back to confirmed after undo to 0
+PD02b PASS [D3/D1] undo is a compensating row (method undo, reason host_error); 2 rows, sum 0
+PD02c PASS [D3] link never revoked, still active
+PD03 PASS [D3] undo below 0 rejected (over_party)
+PD04 PASS [D4/D3] undo 6 -> 4 after full arrival: link stays revoked (guest page null)
+PD04b PASS [D4] host re-scan of the arrival-revoked QR shows partial 4/6 (door still works for the host)
+PE01 PASS [E1] new append-only tables have a BEFORE TRUNCATE guard
+PE01b PASS [E1] authenticated has no INSERT/UPDATE/DELETE/TRUNCATE on the new tables
+PE01c PASS [E1/R-04] service_role has no TRUNCATE on the new tables
+PE01d PASS [E1/D5] party_size_changes is append-only even for the owner (party_size_changes is append-only)
+PE01e PASS [E1] TRUNCATE reservation_arrivals blocked for the owner (reservation_arrivals cannot be truncated)
+PE01f PASS [E1] host cannot read manager_approvals (code hashes) or checkin_attempts
+PE02 PASS [E2] party_size_changes keeps reason codes only: note forced NULL by CHECK
+PE02b PASS [E2/D9] health-note free text is cleared by the 30-day purge
+PE03 PASS [E3] host B cannot record arrivals on a Kilo booking (not_found)
+PE03b PASS [E3] host B cannot resize a Kilo booking (not_found)
+PE03c PASS [E3] host B scanning at Kilo -> no access (no access to restaurant)
+PE03d PASS [E3] host B scanning a Kilo link at Cielo -> not_found
+PE03e PASS [E3] host B sees no Kilo arrivals or size changes
+PE05a PASS [D9] health note needs in-person consent (consent must be given in person by the guest concerned)
+PE05 PASS [D9] note stored with a reservation-scoped consent, no name column
+PE05b FAIL [D9 "kitchen-only"] a HOST can read companion health notes (expect 0 rows): got 1, expected 0
+PE05c PASS [D9] notes are immutable (owner UPDATE refused) (health notes are immutable)
+PE05d PASS [D9] purge function exists
+PE05e PASS [N-5] purges scheduled: cron jobs tv_purge_* exist, or pg_cron absent (migration emits the deploy-checklist notice)
+PE05f PASS [D9] audit row for the note carries no health content
+PP01 PASS [D11] partial arrivals: one open_table with covers = party_size 6, no update per arrival
+PP02 PASS [D11] approved size change sends one update_table with covers 5
+PP03 PASS [D11] approval_required (not applied) sends nothing to the POS
+PR02 PASS [D12] open-hold cap enforced in create_booking_request
+PR03 PASS [D13/R-02] web request with an existing guest's phone: guest_id NULL until confirmed
+PR03b PASS [D13/R-02] no web consent on the existing guest
+PR03c PASS [N-1] host cannot attach a web request to a guest by plain UPDATE of guest_id (use confirm_booking_request to accept a web request)
+PR04 PASS [D14/R-03] same key, different payload -> idempotency_conflict (idempotency_conflict)
+PR05 PASS [D14/R-04] a table created later gives service_role no TRUNCATE
+PR06 PASS [D14/R-05] tokens and request keys have TRUNCATE guards
+PR07 PASS [D14/R-06] purge function for rpc_rate_limits exists
+NOTICE:  database "tv_test_qc_1444" does not exist, skipping
+=== qa/0007_concurrency (two real connections)
+A7 PASS two hosts confirm the last 4 concurrently: arrived_count
+A7b PASS loser gets over_party (not a silent clamp or 500)
+A7c PASS arrival log rows = 2 (seed + one winner)
+A8 PASS two concurrent +2 on 2/6: arrived_count
+A8b PASS no errors on either connection
+A8c PASS counter equals ledger sum
+A6c PASS same key raced: one ledger row
+A6d PASS same key raced: arrived_count 3 (not 6)
+A6e PASS no raw unique-violation surfaced to the second client
+B9 PASS concurrent size changes: both logged
+B9b PASS final party_size equals the last logged new_size (no lost update)
+B9c PASS second change's old_size equals first change's new_size (no stale read)
