@@ -1,7 +1,7 @@
 -- ============================================================================
 -- UNREVIEWED DRAFT. Do not apply to staging or production. Legal review gates go-live.
 -- TableVue · Migration 0008b (draft) · Allergy data on the guest profile: consent and retention
--- Runs after 0008 (20261127210000). Idempotent.
+-- Runs after 0008 (20261129100000). Idempotent.
 --
 -- Rule (Umair, 2026-11-28; see docs/messaging/consent_wording_v1.md section 3):
 --   * Structured allergy data stays on the guest profile ONLY with a separate, explicit

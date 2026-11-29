@@ -1,7 +1,7 @@
 -- ============================================================================
 -- UNREVIEWED DRAFT. Do not apply to staging or production.
 -- TableVue · Migration 0008 (draft) · Guest messaging: consent, send guard, STOP, templates
--- Runs after 0007i (20261127200000). Idempotent.
+-- Runs after 0007n (20261128120000) on the current review branch; built and tested on 0007i (20261127200000). Idempotent.
 --
 -- Built only from:
 --   ADR-0007 D7  : deposit messages go out only after the payment provider's webhook confirms;
