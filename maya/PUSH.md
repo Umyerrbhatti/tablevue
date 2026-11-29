@@ -10,9 +10,9 @@ git switch workspace/maya-host-scan-seat
 ```
 
 Contents
-- maya/portal-v4/ — portal v4 build (index.html, tablevue-core.js 1.4.0, qrcode.js), tests, PRODUCTION-NOTES.md
+- maya/portal-v4/ — portal v4 build (index.html, tablevue-core.js 1.5.0, qrcode.js), tests, PRODUCTION-NOTES.md
 - maya/host-patches/ — patched iPad/guest/booking pages + body patches against live artifacts, test scripts
-- maya/host-scan-seat/ — iPad scan→arrive→seat build, now server-aligned (ipad-host.body.html, body sha256 876eda5d737f…), patches, test-server-flow.js (29 checks; old test-seat-flow.js retired), screenshots
+- maya/host-scan-seat/ — iPad scan→arrive→seat build, now server-aligned (ipad-host.body.html, body sha256 e79716d294da…), patches, test-server-flow.js (35 checks; old test-seat-flow.js retired), screenshots
 
 Nothing here is deployed.
 
@@ -23,4 +23,7 @@ HostAPI stubs mirror the server contracts one-to-one (same arguments, rules, res
 - Seating: `seat_reservation(id, table_ids[], key)`; one key per attempt, reused on retry (replay), cleared on change. Floor: green fits alone, amber dashed = free but too small (combinable), dimmed = blocked/occupied/conflict with reason. Capacity uses arrived_count if > 0, else party_size; seats_min only for single tables.
 - Undo seat: `undo_seat(id, reason_code)` with wrong_table / wrong_party / guest_moved / staff_error; 60 s server window (UI bar 8 s); same staff or manager/owner; refused once a course is fired.
 - Patches: server-align.body.patch (vs previous branch head), ipad-host-vs-live-1795674870.body.patch (vs live iPad base, verified to apply cleanly).
-- Not done here: wiring the real supabase client / auth.uid; device_id; walk-ins through the RPCs; portal check-in parity now differs for partial arrivals (portal still marks the whole party).
+- Walk-ins (iPad, 29 Nov): "Seat now" and waitlist seating run createWalkIn → record_arrival(whole party) → seat_reservation, with the same undo_seat. A refused seat leaves the walk-in in Arrived with seat mode open; a waitlist entry is removed only once seated.
+  **Server gap (Rami/Karim):** there is no create_walk_in RPC. The stub creates a confirmed booking with source walk_in (server test S17 models it this way); production needs either RLS insert on reservations for staff or a create_walk_in RPC.
+- Portal check-in by count (core 1.5.0, 29 Nov): code lookup no longer marks anyone arrived; the host confirms a count (default all remaining), partial "2 of 6" supported, Undo sends host_error. The Today/drawer "Arrived" opens the same count; "Add arrivals" on partially arrived bookings; booked bookings no longer show Arrived (server refuses them). TVCore.recordArrival / arrivedCount / ARRIVAL_REASONS mirror record_arrival. Parity test vs the iPad: 9/9 (outcome, arrived_count, status).
+- Not done here: wiring the real supabase client / auth.uid; device_id. Portal 'Seat' button still sets status directly (not in this scope).

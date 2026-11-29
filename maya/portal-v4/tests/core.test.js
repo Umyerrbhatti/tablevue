@@ -169,6 +169,22 @@ t('maps + tel urls', () => { assert.strictEqual(C.mapsUrl({ mapsQuery: 'Kilo Jed
   t('checkin: today preferred over other day', () => assert.ok(C.checkInByCode([mk({ date: 'D1', id: 1 }), mk({ date: 'D0', id: 2 })], TK, 'D0').booking.id === 2));
 }
 
+/* ── arrivals by count (core 1.5.0, mirrors record_arrival) ── */
+{
+  const TK = 'ABCDEFGHJKLMNPQRSTUVWXYZ23', mk = (o) => Object.assign({ token: TK, status: 'confirmed', date: 'D0', party: 6 }, o);
+  t('count: partial 2 of 6 -> partial, remaining 4', () => { const o = C.checkInByCode([mk({ status: 'arrived', arrived: 2 })], TK, 'D0'); assert.deepStrictEqual([o.result, o.arrived, o.remaining], ['partial', 2, 4]); });
+  t('count: all in -> already_arrived', () => assert.strictEqual(C.checkInByCode([mk({ status: 'arrived', arrived: 6 })], TK, 'D0').result, 'already_arrived'));
+  t('count: legacy arrived without count = whole party', () => assert.strictEqual(C.arrivedCount({ status: 'arrived', party: 4 }), 4));
+  t('record: 2 of 6 on confirmed -> arrived status, partial', () => assert.deepStrictEqual((({ ok, result, arrived, status }) => [ok, result, arrived, status])(C.recordArrival(mk({ arrived: 0 }), 2)), [true, 'partial', 2, 'arrived']));
+  t('record: rest arrives -> arrived', () => assert.strictEqual(C.recordArrival(mk({ status: 'arrived', arrived: 2 }), 4).result, 'arrived'));
+  t('record: over party refused', () => assert.strictEqual(C.recordArrival(mk({ arrived: 5, status: 'arrived' }), 2).result, 'over_party'));
+  t('record: undo needs reason', () => assert.strictEqual(C.recordArrival(mk({ arrived: 2, status: 'arrived' }), -2).result, 'reason_required'));
+  t('record: undo reason must be a server code (host_undo refused)', () => assert.strictEqual(C.recordArrival(mk({ arrived: 2, status: 'arrived' }), -2, 'host_undo').result, 'invalid_reason'));
+  t('record: undo to 0 -> confirmed', () => assert.strictEqual(C.recordArrival(mk({ arrived: 2, status: 'arrived' }), -2, 'host_error').status, 'confirmed'));
+  t('record: booked refused', () => assert.strictEqual(C.recordArrival(mk({ status: 'booked' }), 1).result, 'not_checkin_status'));
+  t('record: reason codes match server', () => assert.deepStrictEqual(C.ARRIVAL_REASONS, ['host_error', 'guest_left', 'duplicate_scan', 'other']));
+}
+
 /* ── canonical statuses (Architect, final) + legacy read-only mapping ── */
 t('statuses: canonical set exactly', () => assert.deepStrictEqual(C.STATUSES, ['pending', 'booked', 'confirmed', 'arrived', 'seated', 'completed', 'no_show', 'cancelled']));
 t('statuses: course stages are not statuses', () => C.STAGES.forEach(x => assert.ok(C.STATUSES.indexOf(x) < 0)));

@@ -943,16 +943,42 @@ function actionButtons(r,after){
   if(r.status==='booked')b('Confirm','primary',function(){confirmBooking(r,after)},'confirm');
   if(C.confirmationAllowed(r))b('Guest confirmation','secondary',function(){openConfirmation(r)},'guestconf');
   if(r.status==='booked'||r.status==='confirmed'){
-    b('Arrived',r.status==='booked'?'secondary':'primary',function(){r.status='arrived';r.lateEta=null;rlog(r,'Marked arrived');toast(r.name+' marked arrived');render();if(after)after()},'arrived');
+    if(r.status==='confirmed')b('Arrived','primary',function(){arrivalModal(r,after)},'arrived');
     b('Running late','secondary',function(){lateModal(r,after)},'late');
     b('Transfer','secondary',function(){transferModal(r,after)},'transfer');
     b('Cancel','danger',function(){cancelModal(r,'cancelled',after)},'cancel');
     if(lateOf(r))b('No-show','danger',function(){cancelModal(r,'no_show',after)},'no_show');
   }else if(r.status==='arrived'){
+    if(C.arrivedCount(r)<r.party)b('Add arrivals','secondary',function(){arrivalModal(r,after)},'add_arrivals');
     b('Seat','primary',function(){r.status='seated';r.seatedAt=S.now;rlog(r,'Seated at '+r.tables.join('+'));toast(r.name+' seated at '+r.tables.join('+'));render();if(after)after()},'seat');
     b('Cancel','danger',function(){cancelModal(r,'cancelled',after)},'cancel');
   }
   return a;
+}
+/* Arrivals by count (server record_arrival; same rules as the iPad). Whole remaining party is the default. */
+function applyArrival(r,delta,reason,how){
+  var o=C.recordArrival(r,delta,reason);if(!o.ok)return o;
+  r.arrived=o.arrived;if(o.status!==r.status)r.status=o.status;if(delta>0)r.lateEta=null;
+  rlog(r,(delta>0?how+' +'+delta:'Arrival undone '+delta+' ('+reason+')')+' · '+o.arrived+'/'+r.party);return o;
+}
+function arrivedText(r){var n=C.arrivedCount(r);return n>=r.party?r.party+' guests':n+' of '+r.party+' guests'}
+function countStepper(max,onChange,idp){
+  var n=max,val=h('b',{id:idp+'-n',style:'min-width:28px;text-align:center;display:inline-block'},String(n));
+  function set(x){n=Math.max(1,Math.min(max,x));val.textContent=String(n);onChange(n)}
+  return {n:function(){return n},el:h('span',{class:'ci-step',style:'display:inline-flex;align-items:center;gap:6px'},
+    h('button',{type:'button',class:'tb-btn secondary btn-sm',style:'min-width:44px;min-height:44px','aria-label':'Fewer arriving now',onclick:function(){set(n-1)}},'−'),val,
+    h('button',{type:'button',class:'tb-btn secondary btn-sm',style:'min-width:44px;min-height:44px','aria-label':'More arriving now',onclick:function(){set(n+1)}},'+'),
+    h('span',{style:'font-size:12px;color:var(--muted)'},'of '+max))};
+}
+function arrivalModal(r,after){
+  var rem=r.party-C.arrivedCount(r);if(rem<=0){toast(r.name+': everyone has arrived');return}
+  var go=h('button',{type:'button',class:'tb-btn primary',id:'arr-go'},'');
+  function lbl(n){go.textContent=n===rem?(rem<r.party?'Mark remaining '+n+' arrived':'Mark all '+n+' arrived'):'Mark '+n+' of '+rem+' arrived'}
+  var st=countStepper(rem,lbl,'arr');lbl(rem);
+  go.onclick=function(){var o=applyArrival(r,st.n(),null,'Marked arrived');if(!o.ok){toast('Not recorded: '+o.result);return}closeModal();toast(r.name+' · '+arrivedText(r)+' arrived');render();if(after)after()};
+  openModal('Arrived · '+r.name,[h('div',{class:'form-row'},h('label',{class:'form-label'},'Arriving now'),st.el),
+    C.arrivedCount(r)?h('div',{style:'font-size:12px;color:var(--muted)'},C.arrivedCount(r)+' of '+r.party+' already here.'):null],
+    [h('button',{type:'button',class:'tb-btn secondary',onclick:closeModal},'Cancel'),go]);
 }
 function lateModal(r,after){
   var sel=h('select',{class:'form-input','aria-label':'Expected arrival'},[5,10,15,20,30,45,60].map(function(m){return h('option',{value:m,selected:m===15},'In '+m+' min ('+fmt(S.now+m)+')')}));
@@ -1263,7 +1289,9 @@ function renderDashboard(){
   ];
 }
 /* Host-stand check-in by typed code (scan-equivalent). Outcomes come from TVCore.checkInByCode, same as the iPad. */
-var CI_MSG={arrive:function(r){return 'Arrived: '+r.name+' · '+r.party+' guests'+(r.tables.length?' · '+r.tables.join('+'):'')},
+var CI_MSG={arrive:function(r){return r.name+' · '+r.party+' guests'+(r.tables.length?' · '+r.tables.join('+'):'')+'. How many are arriving now?'},
+  partial:function(r){return r.name+' · '+C.arrivedCount(r)+' of '+r.party+' already here. How many more are arriving now?'},
+  arrived:function(r){return 'Arrived: '+r.name+' · '+arrivedText(r)+(r.tables.length?' · '+r.tables.join('+'):'')},
   already_arrived:function(r){return r.name+' has already arrived.'},already_seated:function(r){return r.name+' is already seated.'},
   completed:function(r){return r.name+' has already completed this visit.'},
   refused:function(r){return 'This booking is '+(r.status==='no_show'?'a no-show':'cancelled')+'. Entry is not allowed.'},
@@ -1279,12 +1307,25 @@ function doCheckIn(text){
   var o=C.checkInByCode(S.res,text,TODAY,S.now),r=o.booking;
   S.audit.push(Object.assign(C.checkinAudit(o,now,'host'),{restaurant:S.rid}));
   S.ciLimit=C.checkinRecord(S.ciLimit,!CI_FAIL[o.result],now);
-  if(o.result==='arrive'){r.status='arrived';r.lateEta=null;rlog(r,'Checked in by code');toast(r.name+' has arrived')}
   S.ci={ok:o.ok,text:CI_MSG[o.result](r),result:o.result,id:r?r.id:null};
+  if(o.result==='arrive'||o.result==='partial')S.ci.count=o.remaining;   // lookup only; nothing recorded until the host confirms a count
   var g2=C.checkinGate(S.ciLimit,now);
   if(g2.locked){S.ci.text+=' Too many codes that did not match: locked for '+g2.retryInSec+' s.';S.ci.locked=true;scheduleUnlock()}
-  render();focusCi();
+  render();if(S.ci.count)focusConfirm();else focusCi();
 }
+function ciConfirm(n){
+  var r=S.ci&&S.res.filter(function(x){return x.id===S.ci.id})[0];if(!r)return;
+  var o=applyArrival(r,n,null,'Checked in by code');
+  if(!o.ok){S.ci={ok:false,text:'Not recorded: '+(o.result==='over_party'?'more guests than the booking.':o.result),result:o.result,id:r.id};render();focusCi();return}
+  toast(r.name+' · '+arrivedText(r)+' arrived');
+  S.ci={ok:true,text:CI_MSG.arrived(r),result:'arrived',id:r.id,undo:n};render();focusCi();
+}
+function ciUndo(){
+  var r=S.ci&&S.res.filter(function(x){return x.id===S.ci.id})[0];if(!r||!S.ci.undo)return;
+  var o=applyArrival(r,-S.ci.undo,'host_error');
+  S.ci={ok:o.ok,text:o.ok?'Arrival undone for '+r.name+' · '+C.arrivedCount(r)+' of '+r.party+' here.':'Undo not recorded: '+o.result,result:'undone',id:r.id};render();focusCi();
+}
+function focusConfirm(){var n=document.getElementById('ci-confirm');if(n)n.focus()}
 function focusCi(){var n=document.getElementById('ci-code');if(n&&!n.disabled)n.focus()}
 function scheduleUnlock(){
   clearTimeout(S.ciTimer);var ms=Math.max(0,(S.ciLimit.lockedUntil||0)-ciNow())+50;
@@ -1294,7 +1335,15 @@ function checkInBar(){
   var locked=C.checkinGate(S.ciLimit,ciNow()).locked;
   var inp=h('input',{id:'ci-code',class:'ci-in',type:'text',maxlength:'80',disabled:locked,autocomplete:'off',autocapitalize:'characters',spellcheck:'false',placeholder:'Guest code or link','aria-label':'Guest code',
     'aria-describedby':'ci-msg',onkeydown:function(e){if(e.key==='Enter'){e.preventDefault();doCheckIn(this.value)}}});
-  var msg=h('div',{id:'ci-msg',class:'ci-msg'+(S.ci?(S.ci.ok?' ok':' bad'):''),role:'status','aria-live':'polite'},S.ci?S.ci.text:'Type the code from the guest\'s confirmation page to mark them arrived.');
+  var msg=h('div',{id:'ci-msg',class:'ci-msg'+(S.ci?(S.ci.ok?' ok':' bad'):''),role:'status','aria-live':'polite'},S.ci?S.ci.text:'Type the code from the guest\'s confirmation page, then confirm how many have arrived.');
+  if(S.ci&&S.ci.count){
+    var go=h('button',{type:'button',class:'tb-btn primary btn-sm',id:'ci-confirm',style:'min-height:44px'},'');
+    var cr=S.res.filter(function(x){return x.id===S.ci.id})[0],rem=S.ci.count,some=cr&&C.arrivedCount(cr)>0;
+    var lbl=function(n){go.textContent=n===rem?'Mark '+(some?'remaining ':'all ')+n+' arrived':'Mark '+n+' of '+rem+' arrived'};
+    var st=countStepper(rem,lbl,'ci');lbl(rem);go.onclick=function(){ciConfirm(st.n())};
+    msg.appendChild(h('div',{class:'ci-row',style:'width:100%;margin-top:6px'},st.el,go));
+  }
+  if(S.ci&&S.ci.undo)msg.appendChild(h('button',{type:'button',class:'tb-btn secondary btn-sm',id:'ci-undo',style:'margin-left:8px',onclick:ciUndo},'Undo'));
   if(S.ci&&S.ci.id)msg.appendChild(h('button',{type:'button',class:'tb-btn secondary btn-sm',style:'margin-left:8px',onclick:function(){openRes(S.ci.id)}},'Open booking'));
   return h('div',{class:'ci-bar'},h('div',{class:'ci-row'},h('span',{class:'ci-lbl'},'Check in'),inp,
     h('button',{type:'button',class:'tb-btn primary',id:'ci-go',disabled:locked,onclick:function(){doCheckIn(inp.value)}},'Look up')),msg);

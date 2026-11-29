@@ -4,7 +4,7 @@ const { chromium } = require('playwright'); const fs = require('fs'); const path
 const FILE = path.resolve(process.argv[2] || 'v2.html');
 (async () => {
   const src = fs.readFileSync(FILE, 'utf8'); const k = src.lastIndexOf('})();\n</script>');
-  const html = src.slice(0, k) + 'window.__T={S:S,tbl:tbl,seatClass:seatClass,HostAPI:HostAPI,TODAY:TODAY,render:render,setStage:setStage,newKey:newKey};\n' + src.slice(k);
+  const html = src.slice(0, k) + 'window.seatWalkin=seatWalkin;window.autoAssign=autoAssign;window.defDur=defDur;window.__T={S:S,tbl:tbl,seatClass:seatClass,HostAPI:HostAPI,TODAY:TODAY,render:render,setStage:setStage,newKey:newKey};\n' + src.slice(k);
   const b = await chromium.launch(); const res = []; const ok = (n, c, d) => { res.push(c); console.log((c ? 'PASS ' : 'FAIL ') + n + (d && !c ? ' — ' + d : '')); };
   const ctx = await b.newContext({ viewport: { width: 1180, height: 820 } }); const p = await ctx.newPage(); const errs = [];
   p.on('pageerror', e => errs.push(e.message)); p.on('dialog', d => { errs.push('dialog'); d.dismiss(); });
@@ -123,6 +123,29 @@ const FILE = path.resolve(process.argv[2] || 'v2.html');
   const late = await p.evaluate(id => __T.HostAPI.undoSeat(__T.S.res.find(x => x.id === id), 'wrong_table').then(() => 'ok', e => e.message), win);
   ok('4 undo_seat refused after 60 s', /60 s/.test(late), late);
   ok('3/6 undo bar gone after 8 s', !(await p.locator('#undo.on').count()));
+  // ── 5. walk-ins through the same functions
+  await p.evaluate(() => { const S = __T.S; S.user = { id: 'u-host-1', role: 'host' }; document.getElementById('undo').classList.remove('on'); });
+  const spy = await p.evaluate(() => { const H = __T.HostAPI, calls = []; ['createWalkIn', 'recordArrival', 'seatReservation', 'checkInByToken'].forEach(k => { const f = H[k]; H[k] = function () { calls.push(k); return f.apply(H, arguments); }; }); window.__calls = calls; return true; });
+  await p.click('#rail .rl[aria-label="Today"]').catch(() => {}); await p.waitForTimeout(60);
+  await p.click('.qscan button:has-text("+ Walk-in")'); await p.waitForTimeout(60);
+  await p.fill('#overlay input[placeholder="Optional"]', 'Walk Test'); await p.click('#overlay button:has-text("Seat now")'); await p.waitForTimeout(150);
+  const wk = await p.evaluate(() => { const r = __T.S.res.filter(x => x.name === 'Walk Test').pop(); return r && { st: r.status, n: r.arrived, party: r.party, tables: r.tables.slice(), src: r.source, by: r.seatedBy, calls: window.__calls.slice() }; });
+  ok('5 walk-in "Seat now" = createWalkIn → record_arrival(party) → seat_reservation', !!wk && spy && wk.calls.join() === 'createWalkIn,recordArrival,seatReservation' && wk.st === 'seated' && wk.n === wk.party && wk.tables.length > 0 && wk.by === 'u-host-1' && wk.src === 'Walk-in', JSON.stringify(wk));
+  ok('5 walk-in gets the same undo bar', /Walk Test seated at/.test(await p.textContent('#undo')));
+  await p.click('#undo button'); await p.click('#overlay [data-reason="wrong_table"]'); await p.waitForTimeout(100);
+  const wu = await p.evaluate(() => { const r = __T.S.res.filter(x => x.name === 'Walk Test').pop(); return r.status + ':' + r.arrived; });
+  ok('5 walk-in undo_seat → arrived, party still counted', wu === 'arrived:' + wk.party, wu);
+  const wf = await p.evaluate(async () => { const { S, TODAY } = __T; const occ = S.res.find(x => x.status === 'seated' && x.date === TODAY && x.tables.length);
+    window.__calls.length = 0; const r = await window.seatWalkin({ name: 'Walk Clash', phone: '', party: 2, notes: '' }, [occ.tables[0]]);
+    const w = S.res.filter(x => x.name === 'Walk Clash').pop(); return { ret: r, st: w.status, n: w.arrived, seatFor: S.seatFor === w.id, calls: window.__calls.join() }; });
+  ok('5 walk-in on an occupied table is refused by seat_reservation; stays Arrived in seat mode', wf.ret === null && wf.st === 'arrived' && wf.n === 2 && wf.seatFor && /seatReservation/.test(wf.calls), JSON.stringify(wf));
+  const wl = await p.evaluate(async () => { const { S, tbl } = __T; S.seatFor = null; S.wait.push({ id: 'w-test', name: 'Wait Test', phone: '', party: 2, quote: 20, added: S.now, notes: '' });
+    const ids = window.autoAssign(2, __T.TODAY, S.now, window.defDur(2));
+    window.__calls.length = 0; await window.seatWalkin(S.wait[S.wait.length - 1], ids, function () { S.wait = S.wait.filter(x => x.id !== 'w-test'); });
+    const r = S.res.filter(x => x.name === 'Wait Test').pop(); return { st: r && r.status, left: S.wait.some(x => x.id === 'w-test'), calls: window.__calls.join() }; });
+  ok('5 waitlist seat uses the same path; leaves the waitlist only once seated', wl.st === 'seated' && !wl.left && wl.calls === 'createWalkIn,recordArrival,seatReservation', JSON.stringify(wl));
+  const legacyWalk = /R\(TODAY,S\.now,w\.name,w\.phone,w\.party,ids,'seated'/.test(src);
+  ok('5 no direct status write for walk-ins left in the build', !legacyWalk);
   // drawer stepper uses canonical statuses
   await p.click('#rail .rl[aria-label="Floor"]').catch(() => {});
   ok('0 JS errors', !errs.length, errs[0]);

@@ -12980,6 +12980,14 @@ var HostAPI={
     applyStatus(r,'seated');rlog(r,'Seated at '+ids.join('+')+' (seat_reservation)');
     return Promise.resolve({result:'seated',tables:ids.slice()});
   },
+  // Walk-in = a staff-created booking for now (source 'walk_in', status confirmed), then the SAME
+  // record_arrival + seat_reservation as any booking (server test S17 "arrived walk-in").
+  // Production: insert into reservations (or a create_walk_in RPC) — needs a server path; see PUSH.md.
+  createWalkIn:function(w){
+    if(!w||!(w.party>=1&&w.party<=20))return Promise.reject(new Error('party size 1–20 required'));
+    var r=R(TODAY,S.now,w.name,w.phone,w.party,[],'confirmed',{source:'Walk-in',notes:w.notes,arrived:0});
+    rlog(r,'Walk-in created');return Promise.resolve(r);
+  },
   // rpc('undo_seat',{p_reservation_id,p_reason_code}) → {result:'undone',status:'arrived'}
   undoSeat:function(r,reason){
     if(UNDO_REASONS.map(function(x){return x[0]}).indexOf(reason)<0)return Promise.reject(new Error('invalid_reason_code'));
@@ -13370,13 +13378,23 @@ function walkinForm(pre){
      closeModal();seatWalkin({name:nm(),phone:v.phone.trim(),party:v.party,notes:v.notes},ids);
    }},'Seat now')]);
 }
-function seatWalkin(w,ids){
-  var r=R(TODAY,S.now,w.name,w.phone,w.party,ids,'seated',{source:'Walk-in',notes:w.notes,seatedAt:S.now});
-  rlog(r,'Walk-in seated at '+ids.join('+'));log('Walk-in seated: '+r.name+' ('+r.party+') at '+ids.join('+'));
-  if(w.name!=='Walk-in')ensureGuest(r.name,r.phone,'');
-  toast(r.name+' seated at '+ids.join('+'));
-  if(S.date!==TODAY)S.date=TODAY;
-  render();
+/* Walk-in: create → record_arrival(whole party) → seat_reservation(ids). Same rules and undo as a booking. */
+function seatWalkin(w,ids,done){
+  var r;
+  return HostAPI.createWalkIn(w).then(function(x){r=x;return HostAPI.recordArrival(r,r.party,newKey())})
+    .then(function(){return HostAPI.seatReservation(r,ids,newKey())})
+    .then(function(){
+      log('Walk-in seated: '+r.name+' ('+r.party+') at '+ids.join('+'));
+      if(w.name!=='Walk-in')ensureGuest(r.name,r.phone,'');
+      if(S.date!==TODAY)S.date=TODAY;
+      S.qtab='seated';render();
+      showUndo(r.name+' seated at '+ids.join('+'),function(){undoSeatFlow(r)});
+      if(done)done(r);return r;
+    },function(e){
+      // arrived but not seated (table taken meanwhile): leave the walk-in in Arrived and open seat mode
+      if(r&&r.status==='arrived'){S.qtab='arrived';startSeating(r);S.seatWhy=e.message;render(true)}
+      toast('Walk-in not seated: '+e.message);return null;
+    });
 }
 function addWait(w){
   S.wait.push({id:uid('w'),name:w.name,phone:w.phone||'',party:w.party,quote:w.quote||20,added:S.now,notified:false,notes:w.notes||''});
@@ -13384,7 +13402,7 @@ function addWait(w){
 }
 function seatWait(w){
   pickTables({title:'Seat '+w.name,party:w.party,date:TODAY,start:S.now,dur:defDur(w.party),
-    onPick:function(ids){S.wait=S.wait.filter(function(x){return x.id!==w.id});seatWalkin(w,ids)}});
+    onPick:function(ids){seatWalkin(w,ids,function(){S.wait=S.wait.filter(function(x){return x.id!==w.id});render()})}});
 }
 
 /* ───────── messaging ───────── */
