@@ -626,6 +626,158 @@ select qa.ok('PR06', '[D14/R-05] tokens and request keys have TRUNCATE guards',
 select qa.ok('PR07', '[D14/R-06] purge function for rpc_rate_limits exists',
   qa.val($$select (count(*) > 0)::text from pg_proc where proname = 'purge_rate_limits'$$), 'true');
 
+-- ---------- WK · walk-in creation and INSERT guard (Umair: insert guard approved) ----------
+-- Host may INSERT only pending/booked/confirmed with arrived_count 0; arrivals/seating only via record_arrival/seat_reservation.
+reset role;
+insert into tables (id,restaurant_id,label,seats_max) values ('40000000-0000-0000-0000-0000000000e9','20000000-0000-0000-0000-00000000000a','TW1',4) on conflict do nothing;
+set role authenticated; select qa.as('a3') \g /dev/null
+select qa.ok('WK1', 'host can create a confirmed walk-in at own restaurant',
+  qa.val($$with i as (insert into reservations (restaurant_id,party_size,starts_at,status,source)
+          values ('20000000-0000-0000-0000-00000000000a',3,now(),'confirmed','walk_in') returning id)
+          insert into qa.kv select 'wk', id::text from i returning 'ok'$$), 'ok');
+select qa.ok('WK2', 'record_arrival(+3) on the walk-in',
+  qa.val($$select (public.record_arrival((select v::uuid from qa.kv where k='wk'), 3, 'wk-arrive-0001') is not null)::text$$), 'true');
+select qa.ok('WK3', 'seat_reservation seats the walk-in',
+  qa.val($$select public.seat_reservation((select v::uuid from qa.kv where k='wk'), array['40000000-0000-0000-0000-0000000000e9']::uuid[], 'wk-seat-0001') ->> 'result'$$), 'seated');
+select qa.err('WK4', 'host cannot create a walk-in at another restaurant',
+  $$insert into reservations (restaurant_id,party_size,starts_at,status,source) values ('20000000-0000-0000-0000-00000000000b',2,now(),'confirmed','walk_in')$$, 'row-level security');
+select qa.err('WK5', 'host cannot INSERT a reservation already seated',
+  $$insert into reservations (restaurant_id,party_size,starts_at,status,source) values ('20000000-0000-0000-0000-00000000000a',2,now(),'seated','walk_in')$$, 'starts as pending, booked or confirmed');
+select qa.err('WK6', 'host cannot INSERT arrived with arrived_count 2',
+  $$insert into reservations (restaurant_id,party_size,starts_at,status,source,arrived_count) values ('20000000-0000-0000-0000-00000000000a',2,now(),'arrived','walk_in',2)$$, 'starts as pending, booked or confirmed');
+select qa.err('WK6b', 'host cannot INSERT confirmed with arrived_count 1',
+  $$insert into reservations (restaurant_id,party_size,starts_at,status,source,arrived_count) values ('20000000-0000-0000-0000-00000000000a',2,now(),'confirmed','walk_in',1)$$, 'not on insert');
+select qa.err('WK6c', 'host cannot INSERT completed',
+  $$insert into reservations (restaurant_id,party_size,starts_at,status,source) values ('20000000-0000-0000-0000-00000000000a',2,now(),'completed','walk_in')$$, 'starts as pending, booked or confirmed');
+select qa.err('WK6d', 'host cannot INSERT no_show',
+  $$insert into reservations (restaurant_id,party_size,starts_at,status,source) values ('20000000-0000-0000-0000-00000000000a',2,now(),'no_show','walk_in')$$, 'starts as pending, booked or confirmed');
+select qa.ok('WK6e', 'host can still INSERT booked (guard is not over-broad)',
+  qa.val($$with i as (insert into reservations (restaurant_id,party_size,starts_at,status,source)
+          values ('20000000-0000-0000-0000-00000000000a',2,now()+interval '2 hours','booked','walk_in') returning 1) select 'ok' from i$$), 'ok');
+reset role;
+select qa.ok('WK7', 'walk-in end state: seated 3/3, 1 arrival log row, 1 open session',
+  qa.val($$select r.status || ' ' || r.arrived_count || '/' || r.party_size
+          || ' log=' || (select count(*) from reservation_arrivals a where a.reservation_id=r.id)
+          || ' session=' || (select count(*) from table_sessions s where s.reservation_id=r.id and s.cleared_at is null)
+          from reservations r where r.id=(select v::uuid from qa.kv where k='wk')$$), 'seated 3/3 log=1 session=1');
+select qa.ok('WK7b', 'no seated/arrived reservation without session/log rows (orphans)',
+  qa.val($$select count(*)::text from reservations r where r.source='walk_in' and (
+          (r.status='seated' and not exists (select 1 from table_sessions s where s.reservation_id=r.id))
+       or (r.arrived_count>0 and not exists (select 1 from reservation_arrivals a where a.reservation_id=r.id)))$$), '0');
+reset role;
+select qa.err('WK8', 'anon cannot create a walk-in',
+  $$set role anon; insert into reservations (restaurant_id,party_size,starts_at,status,source) values ('20000000-0000-0000-0000-00000000000a',2,now(),'confirmed','walk_in')$$, 'permission denied');
+reset role;
+
+-- probes beyond the guard spec
+set role authenticated; select qa.as('a3') \g /dev/null
+select set_config('request.jwt.claim.role','service_role',false) \g /dev/null
+select qa.err('WK9', 'a JWT role claim of service_role does not exempt a host',
+  $$insert into reservations (restaurant_id,party_size,starts_at,status,source) values ('20000000-0000-0000-0000-00000000000a',2,now(),'seated','walk_in')$$, 'starts as pending, booked or confirmed');
+select set_config('request.jwt.claim.role','authenticated',false) \g /dev/null
+select qa.err('WK10', 'upsert cannot seat via ON CONFLICT DO UPDATE',
+  $$insert into reservations (id,restaurant_id,party_size,starts_at,status,source) select r.id,r.restaurant_id,r.party_size,r.starts_at,'confirmed','walk_in' from reservations r where r.source='walk_in' and r.status='booked' limit 1 on conflict (id) do update set status='seated'$$, '.');
+select qa.err('WK11', 'host cannot INSERT cancelled', 
+  $$insert into reservations (restaurant_id,party_size,starts_at,status,source) values ('20000000-0000-0000-0000-00000000000a',2,now(),'cancelled','walk_in')$$, 'starts as pending, booked or confirmed');
+reset role;
+delete from qa.kv where k='wk';
+
+-- ---------- TI3x · PDPL #4 tenant isolation (RELEASE GATE; Umair 29 Nov) ----------
+-- Org A = Kilo (a1 owner, a3 host). Org B = Bravo (b1 owner, b3 host). Every probe from A must see 0 of B, and vice versa.
+reset role;
+insert into auth.users (id) values ('00000000-0000-0000-0000-0000000000b1'),('00000000-0000-0000-0000-0000000000b3') on conflict do nothing;
+insert into organizations (id,name,slug) values ('10000000-0000-0000-0000-0000000000b0','Bravo Group','bravo');
+insert into restaurants (id,org_id,name,slug,settings) values ('20000000-0000-0000-0000-0000000000b0','10000000-0000-0000-0000-0000000000b0','Bravo Riyadh','bravo-ruh','{}');
+insert into staff_profiles (id,org_id,user_id,display_name,org_role) values
+ ('30000000-0000-0000-0000-0000000000b1','10000000-0000-0000-0000-0000000000b0','00000000-0000-0000-0000-0000000000b1','B Owner','owner'),
+ ('30000000-0000-0000-0000-0000000000b3','10000000-0000-0000-0000-0000000000b0','00000000-0000-0000-0000-0000000000b3','B Host','member');
+insert into staff_restaurant_access values ('30000000-0000-0000-0000-0000000000b3','20000000-0000-0000-0000-0000000000b0','10000000-0000-0000-0000-0000000000b0','host');
+insert into guests (id,org_id,full_name,phone_e164,email,created_at_restaurant_id) values
+ ('50000000-0000-0000-0000-0000000000b9','10000000-0000-0000-0000-0000000000b0','Bravo Guest','+966500000999','bguest@example.test','20000000-0000-0000-0000-0000000000b0');
+insert into guest_restaurant_links (guest_id,restaurant_id,org_id) values ('50000000-0000-0000-0000-0000000000b9','20000000-0000-0000-0000-0000000000b0','10000000-0000-0000-0000-0000000000b0') on conflict do nothing;
+insert into consents (org_id,guest_id,purpose,granted,source) values ('10000000-0000-0000-0000-0000000000b0','50000000-0000-0000-0000-0000000000b9','health_data_allergy_profile',true,'in_person');
+insert into guest_allergens (id,org_id,guest_id,allergen_code,severity,source)
+  select '60000000-0000-0000-0000-0000000000b9','10000000-0000-0000-0000-0000000000b0','50000000-0000-0000-0000-0000000000b9', code, 'allergy','guest' from allergen_catalog order by code limit 1;
+insert into reservations (id,restaurant_id,guest_id,party_size,starts_at,status,source) values
+ ('70000000-0000-0000-0000-0000000000b9','20000000-0000-0000-0000-0000000000b0','50000000-0000-0000-0000-0000000000b9',2,now()+interval '3 hours','confirmed','phone');
+-- An org-A reservation whose online request carries org B's guest phone (A must see no_match, never B's identity)
+insert into reservations (id,restaurant_id,party_size,starts_at,status,source) values
+ ('70000000-0000-0000-0000-0000000000a9','20000000-0000-0000-0000-00000000000a',2,now()+interval '3 hours','pending','website');
+insert into booking_requests (reservation_id,restaurant_id,full_name,phone_e164) values
+ ('70000000-0000-0000-0000-0000000000a9','20000000-0000-0000-0000-00000000000a','Bravo Guest','+966500000999');
+select qa.ok('TI30-fix', 'fixture: org B guest, allergen, consent and reservation exist',
+  qa.val($$select (select count(*) from guests where org_id='10000000-0000-0000-0000-0000000000b0')||'/'||(select count(*) from guest_allergens where guest_id='50000000-0000-0000-0000-0000000000b9')||'/'||(select count(*) from reservations where id='70000000-0000-0000-0000-0000000000b9')$$), '1/1/1');
+
+-- probes run as host A (a3) and owner A (a1); the same set again from B toward A
+create or replace function qa.cross(p_who text) returns setof text language plpgsql as $$
+declare v_b_guest constant uuid := '50000000-0000-0000-0000-0000000000b9';
+begin
+  perform qa.as(p_who);
+  return next qa.ok('TI30a-'||p_who, 'lookup by B guest id returns 0',
+    qa.val($q$select count(*)::text from guests where id='50000000-0000-0000-0000-0000000000b9'$q$), '0');
+  return next qa.ok('TI30b-'||p_who, 'search by B phone / email / name returns 0',
+    qa.val($q$select count(*)::text from guests where phone_e164='+966500000999' or email='bguest@example.test' or full_name ilike '%Bravo%'$q$), '0');
+  return next qa.ok('TI30c-'||p_who, 'B allergens, consents, links, reservations, visit stats all 0',
+    qa.val($q$select ((select count(*) from guest_allergens where guest_id='50000000-0000-0000-0000-0000000000b9')
+            + (select count(*) from consents where guest_id='50000000-0000-0000-0000-0000000000b9')
+            + (select count(*) from guest_restaurant_links where guest_id='50000000-0000-0000-0000-0000000000b9')
+            + (select count(*) from reservations where restaurant_id='20000000-0000-0000-0000-0000000000b0')
+            + (select count(*) from guest_visit_stats where guest_id='50000000-0000-0000-0000-0000000000b9'))::text$q$), '0');
+  return next qa.err('TI31a-'||p_who, 'booking_request_match on a B reservation is not_found',
+    $q$select public.booking_request_match('70000000-0000-0000-0000-0000000000b9')$q$, 'not_found');
+  return next qa.err('TI33a-'||p_who, 'guest_block_status of a B guest is not_found',
+    $q$select public.guest_block_status('50000000-0000-0000-0000-0000000000b9')$q$, 'not_found');
+  return next qa.ok('TI33b-'||p_who, 'guest_flags_for_restaurant(B) returns 0 rows',
+    qa.val($q$select count(*)::text from public.guest_flags_for_restaurant('20000000-0000-0000-0000-0000000000b0')$q$), '0');
+  return next qa.err('TI34-'||p_who, 'reconfirm_guest_allergy on a B allergen is refused',
+    $q$select public.reconfirm_guest_allergy('60000000-0000-0000-0000-0000000000b9')$q$, '.');
+  return next qa.err('TI35-'||p_who, 'erase_guest on a B guest is refused',
+    $q$select public.erase_guest('50000000-0000-0000-0000-0000000000b9','qa tenant probe')$q$, '.');
+  return next qa.err('TI36-'||p_who, 'upsert_guest at a B restaurant is refused',
+    $q$select public.upsert_guest('20000000-0000-0000-0000-0000000000b0','X','+966500000111')$q$, 'no access|42501|permission');
+  return next qa.err('TI37-'||p_who, 'enqueue_notes_slip for a B reservation is refused',
+    $q$select public.enqueue_notes_slip('70000000-0000-0000-0000-0000000000b9','p1',null)$q$, '.');
+  reset role;
+end $$;
+grant execute on function qa.cross(text) to authenticated;
+select qa.cross('a3');
+select qa.cross('a1');
+
+-- match and upsert from A with B's identifiers
+set role authenticated; select qa.as('a3') \g /dev/null
+select qa.ok('TI31b', 'A match on a request carrying B phone = no_match, no B id or name',
+  qa.val($$select (j->>'match')||'/'||coalesce(j->>'guest_id','null')||'/'||coalesce(j->>'guest_name','null')
+          from (select public.booking_request_match('70000000-0000-0000-0000-0000000000a9') j) x$$), 'no_match/null/null');
+select qa.ok('TI32a', 'upsert_guest(A, B phone) creates a NEW org-A guest, never returns B id',
+  qa.val($$select (public.upsert_guest('20000000-0000-0000-0000-00000000000a','Someone Else','+966500000999') <> '50000000-0000-0000-0000-0000000000b9')::text$$), 'true');
+select qa.ok('TI32b', 'upsert_guest(A, B email only) never returns B id',
+  qa.val($$select (public.upsert_guest('20000000-0000-0000-0000-00000000000a','Email Only',null,'bguest@example.test') <> '50000000-0000-0000-0000-0000000000b9')::text$$), 'true');
+reset role;
+select qa.ok('TI32c', 'B guest untouched after A upserts (name, links, org)',
+  qa.val($$select full_name||'/'||(select count(*) from guest_restaurant_links where guest_id=g.id)||'/'||(org_id='10000000-0000-0000-0000-0000000000b0')
+          from guests g where id='50000000-0000-0000-0000-0000000000b9'$$), 'Bravo Guest/1/true');
+select qa.ok('TI32d', 'the two orgs hold separate guest rows for the same phone',
+  qa.val($$select count(distinct org_id)::text from guests where phone_e164='+966500000999'$$), '2');
+
+-- reverse direction: B staff toward A
+create or replace function qa.rev(p_who text) returns setof text language plpgsql as $$
+begin
+  perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000' || p_who, false); execute 'set role authenticated';
+  return next qa.ok('TI38a-'||p_who, 'B staff see 0 org-A guests, allergens, reservations',
+    qa.val($q$select ((select count(*) from guests where org_id='10000000-0000-0000-0000-000000000001')
+            + (select count(*) from guest_allergens where org_id='10000000-0000-0000-0000-000000000001')
+            + (select count(*) from reservations where restaurant_id='20000000-0000-0000-0000-00000000000a'))::text$q$), '0');
+  return next qa.err('TI38b-'||p_who, 'booking_request_match on an A reservation is not_found',
+    $q$select public.booking_request_match('70000000-0000-0000-0000-0000000000a9')$q$, 'not_found');
+  return next qa.err('TI38c-'||p_who, 'upsert_guest at an A restaurant is refused',
+    $q$select public.upsert_guest('20000000-0000-0000-0000-00000000000a','X','+966500000222')$q$, 'no access|42501|permission');
+  reset role;
+end $$;
+grant execute on function qa.rev(text) to authenticated;
+select qa.rev('b3');
+select qa.rev('b1');
+reset role;
+
 -- ---------- cleanup ----------
 reset role;
 drop schema qa cascade;
