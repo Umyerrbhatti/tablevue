@@ -12905,6 +12905,7 @@ function advance(r){var n=nextStep(r);if(!n)return;if(n.stage)setStage(r,n.stage
    SAME rules and return the SAME result shapes, so wiring the server in is a swap of method bodies.
    The UI never writes reservation status itself. */
 var UNDO_SEAT_MS=60000;                       // server: 60 s from the latest 'seated' event (UI bar shows 8 s)
+var ARRIVAL_UNDO_REASONS=['host_error','guest_left','duplicate_scan','other'];   // server CHECK on arrival_events.reason (0007b)
 var UNDO_REASONS=[['wrong_table','Wrong table'],['wrong_party','Wrong party'],['guest_moved','Guest moved'],['staff_error','Staff error']];
 S.user=S.user||{id:'u-host-1',name:'Host',role:'host'};   // signed-in staff (auth.uid + role at this restaurant)
 S.idem=S.idem||{};S.seatKeys=S.seatKeys||{};
@@ -12952,6 +12953,7 @@ var HostAPI={
     if(prev!=null){if(prev!==delta)return Promise.reject(new Error('idempotency_conflict'));return Promise.resolve(checkinPayload(r,checkinState(r)))}
     if(['confirmed','arrived','seated'].indexOf(r.status)<0)return Promise.reject(new Error('not_checkin_status'));
     if(delta<0&&!reason)return Promise.reject(new Error('reason required to undo an arrival'));
+    if(reason!=null&&ARRIVAL_UNDO_REASONS.indexOf(reason)<0)return Promise.reject(new Error('invalid_reason (23514): '+reason));
     if(r.arrived+delta<0||r.arrived+delta>r.party)return Promise.reject(new Error('over_party'));
     S.idem[r.id+'|'+key]=delta;applyArrivedCount(r,delta,delta<0?'undo':'desk',reason);
     return Promise.resolve(checkinPayload(r,checkinState(r)));
@@ -13057,7 +13059,7 @@ function afterArrival(r,n){
   S.qtab='arrived';startSeating(r);
   var key=newKey();
   showUndo(n+' of '+r.party+' arrived · '+r.name,function(){
-    HostAPI.recordArrival(r,-n,key,'host_undo').then(function(){if(r.status!=='arrived'&&S.seatFor===r.id)stopSeating();if(r.status==='confirmed')S.qtab='upcoming';toast('Arrival undone for '+r.name);render()},function(e){toast(e.message)});
+    HostAPI.recordArrival(r,-n,key,'host_error').then(function(){if(r.status!=='arrived'&&S.seatFor===r.id)stopSeating();if(r.status==='confirmed')S.qtab='upcoming';toast('Arrival undone for '+r.name);render()},function(e){toast(e.message)});
   });
 }
 /* Step 4–6: seat mode (single or combined tables) */

@@ -13,7 +13,7 @@ const FILE = path.resolve(process.argv[2] || 'v2.html');
   await p.goto('file://' + FILE); await p.waitForTimeout(300);
   const R = id => p.evaluate(id => { const r = __T.S.res.find(x => x.id === id); return { st: r.status, arrived: r.arrived, party: r.party, tables: r.tables.slice(), stage: r.stage }; }, id);
   // ── 1. canonical statuses
-  const legacy = ["'left'", "'noshow'", "'no-show'", "\"left\"", "\"noshow\""].filter(s => src.includes(s));
+  const legacy = ["'host_undo'", "'left'", "'noshow'", "'no-show'", "\"left\"", "\"noshow\""].filter(s => src.includes(s));
   const doneKey = /['"]done['"]/.test(src.replace(/j\.status==='done'/g, ''));   // print-job status is not a booking status
   ok('1 no legacy status literals (left/noshow/no-show/done) in the build', !legacy.length && !doneKey, legacy.join(',') + (doneKey ? ' done' : ''));
   const sts = await p.evaluate(() => [...new Set(__T.S.res.map(r => r.status))].sort());
@@ -58,10 +58,11 @@ const FILE = path.resolve(process.argv[2] || 'v2.html');
   s = await R(g.id); ok('2 undo arrival = record_arrival −n, stays arrived at 3', s.arrived === 3 && s.st === 'arrived', JSON.stringify(s));
   const ra = await p.evaluate(async id => { const { S, HostAPI, newKey } = __T; const r = S.res.find(x => x.id === id);
     const noReason = await HostAPI.recordArrival(r, -1, newKey()).then(() => 'ok', e => e.message);
-    const below = await HostAPI.recordArrival(r, -99, newKey(), 'x').then(() => 'ok', e => e.message);
+    const below = await HostAPI.recordArrival(r, -99, newKey(), 'other').then(() => 'ok', e => e.message);
     const k = newKey(); await HostAPI.recordArrival(r, 1, k); const c = await HostAPI.recordArrival(r, 2, k).then(() => 'ok', e => e.message);
-    await HostAPI.recordArrival(r, -1, newKey(), 'test'); return { noReason, below, c, n: r.arrived }; }, g.id);
-  ok('2 record_arrival: reason required for undo, bounds, idempotency_conflict', /reason/.test(ra.noReason) && ra.below === 'over_party' && ra.c === 'idempotency_conflict' && ra.n === 3, JSON.stringify(ra));
+    const badReason = await HostAPI.recordArrival(r, -1, newKey(), 'host_undo').then(() => 'ok', e => e.message);
+    await HostAPI.recordArrival(r, -1, newKey(), 'guest_left'); return { noReason, below, c, badReason, n: r.arrived }; }, g.id);
+  ok('2 record_arrival: reason required, only server reason codes (host_undo refused), bounds, idempotency_conflict', /reason/.test(ra.noReason) && /invalid_reason/.test(ra.badReason) && ra.below === 'over_party' && ra.c === 'idempotency_conflict' && ra.n === 3, JSON.stringify(ra));
   // ── 3. seat: combined tables, idempotency
   await p.click('.qtab:has-text("Arrived")'); await p.locator('#queue .qi', { hasText: g.name }).locator('button.p:has-text("Seat")').click(); await p.waitForTimeout(100);
   // bump to full party so that a combine is needed for a small pair
