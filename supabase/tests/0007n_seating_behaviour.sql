@@ -136,3 +136,28 @@ reset role;
 select pg_temp.chk('SR16 nothing counted = whole party (D15, status_default)',
   (select r.arrived_count || '/' || (select method from reservation_arrivals a where a.reservation_id=r.id order by created_at desc limit 1)
      from reservations r where r.id='60000000-0000-0000-0000-000000000003'), '^2/status_default$');
+-- 0007o: client inserts create only bookable states; the walk-in path still works.
+select pg_temp.as_('a3') \g /dev/null
+create or replace function pg_temp.ins(p_status text, p_arrived int default 0) returns text language plpgsql as $$
+begin
+  insert into public.reservations (restaurant_id,party_size,starts_at,status,arrived_count)
+  values ('20000000-0000-0000-0000-00000000000a',2,now()+interval '5 minutes',p_status,p_arrived);
+  return 'inserted';
+exception when others then return sqlerrm; end $$;
+select pg_temp.chk('IG01 host cannot insert a booking already seated', pg_temp.ins('seated'), 'starts as pending, booked or confirmed');
+select pg_temp.chk('IG02 host cannot insert a booking already completed', pg_temp.ins('completed'), 'starts as pending, booked or confirmed');
+select pg_temp.chk('IG03 host cannot insert a booking already arrived', pg_temp.ins('arrived'), 'starts as pending, booked or confirmed');
+select pg_temp.chk('IG04 host cannot insert a confirmed booking with arrivals', pg_temp.ins('confirmed', 2), 'recorded by check-in');
+select pg_temp.chk('IG05 host can insert pending / booked / confirmed',
+  pg_temp.ins('pending') || ',' || pg_temp.ins('booked') || ',' || pg_temp.ins('confirmed'), '^inserted,inserted,inserted$');
+-- Walk-in: insert confirmed -> record_arrival(2) -> seat_reservation.
+insert into reservations (id,restaurant_id,party_size,starts_at,status) values
+ ('60000000-0000-0000-0000-000000000070','20000000-0000-0000-0000-00000000000a',2,now(),'confirmed');
+select pg_temp.chk('IG06a walk-in arrival recorded',
+  (public.record_arrival('60000000-0000-0000-0000-000000000070',2,'walkin-r70-0001')->>'arrived_count'), '^2$');
+select pg_temp.chk('IG06 walk-in path still works (insert confirmed, arrive, seat)', pg_temp.seat(70,'{4}','k-ig06-000001'), 'table_blocked');
+select pg_temp.chk('IG07 walk-in seated on a free table', pg_temp.seat(70,'{2}','k-ig07-000001'), '^seated$');
+reset role;
+set role service_role;
+select pg_temp.chk('IG08 service_role (imports) may insert any state', pg_temp.ins('completed', 2), '^inserted$');
+reset role;
