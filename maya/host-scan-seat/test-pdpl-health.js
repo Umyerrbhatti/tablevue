@@ -35,10 +35,10 @@ const FILE = path.resolve(process.argv[2] || path.join(__dirname, 'ipad-host-ful
   ok('3 guardian = caller or an adult seat', gopts.includes('Guardian: S1 (caller)') && gopts.includes('Guardian: S2'), gopts.join(','));
   await p.selectOption('#health .hrow[data-seat="S3"] select[aria-label="Guardian"]', '1'); await p.check('#h-remember'); await save();
   const r2 = await byName('Relay Guest');
-  ok('4 saved per seat with server labels, relayed flag, guardian', !!r2 && r2.health.map(e => e.seat_label + ':' + e.relayed).join() === 'Seat 1:false,Seat 2:true,Child 3:true' && r2.health[2].guardian_seat === 'S1', JSON.stringify(r2 && r2.health));
+  ok('4 saved per seat with server labels, relayed flag, guardian', !!r2 && r2.health.map(e => e.seat_label + ':' + e.relayed).join() === 'S1:false,S2:true,S3:true' && r2.health[2].is_minor === true && r2.health[0].is_minor === false && r2.health[2].guardian_seat === 'S1', JSON.stringify(r2 && r2.health));
   ok('4 consent wording version (placeholder) + language + source on each entry', !!r2 && r2.health.every(e => /PENDING_COUNSEL/.test(e.consent.wording_version) && e.consent.lang === 'en') && r2.health.map(e => e.consent.source).join() === 'self,booker_relay,guardian');
   const rem = await p.evaluate(() => (__T.S.guests['relay guest'] || {}).allergyProfileConsent);
-  ok('5 remember ticked → separate profile consent for S1, versioned', !!rem && rem.seat === 'S1' && rem.purpose === 'health_data_allergy_profile' && /PENDING_COUNSEL/.test(rem.wording_version));
+  ok('5 remember ticked → separate profile consent for S1, versioned', !!rem && rem.seat === 'S1' && rem.purpose === 'health_data_allergy_profile' && /PENDING_COUNSEL/.test(rem.wording_version) && rem.source === 'phone' && rem.recorded_by === 'u-host-1' && rem.read_aloud === true);
   ok('4 booking log names seats only, never the allergy text', !!r2 && !/Sesame|Coeliac|Milk/.test(r2.log) && /S2 \(relayed\)/.test(r2.log), r2 && r2.log);
   // 3 host views: badge, confirm at table
   await p.evaluate(() => { const o = document.getElementById('overlay'); o.classList.remove('on'); o.replaceChildren(); });
@@ -58,7 +58,7 @@ const FILE = path.resolve(process.argv[2] || path.join(__dirname, 'ipad-host-ful
   // 4 kitchen only
   await p.click('#drawer #kt-open'); await p.waitForTimeout(60);
   const kt = await p.textContent('#kitchenSlip');
-  ok('7 kitchen ticket lists seats + notes, flags unconfirmed, no guest name', /Sesame/.test(kt) && /Coeliac/.test(kt) && /S3 \(child\)/.test(kt) && /NOT YET CONFIRMED/.test(kt) && !kt.includes('Relay Guest'), kt);
+  ok('7 kitchen ticket lists seats + notes, flags unconfirmed, no guest name', /Sesame/.test(kt) && /Coeliac/.test(kt) && /S3 \(child\)/.test(kt) && /RELAYED – UNCONFIRMED/.test(kt) && !kt.includes('Relay Guest'), kt);
   await p.click('#kt-send'); await p.waitForTimeout(60);
   const job = await p.evaluate(() => (__T.S.printJobs || []).slice(-1)[0]);
   ok('7 kitchen print job is notes_slip with payload {} (server reads notes)', !!job && job.kind === 'notes_slip' && JSON.stringify(job.payload) === '{}');

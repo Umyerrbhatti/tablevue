@@ -67,7 +67,7 @@
 +   separate from the booking terms. Consent wording is pending counsel: the version key is a placeholder. */
 +var CONSENT_WORDING={relay:'consent.health.relay.PENDING_COUNSEL_v0',self:'consent.health.self.PENDING_COUNSEL_v0',remember:'consent.health.remember.PENDING_COUNSEL_v0'};
 +var HEALTH_MAX=140;   // server: reservation_health_notes.note <= 140
-+function seatLabelServer(n,child){return (child?'Child ':'Seat ')+n}   // server CHECK: ^(Guest|Seat|Child) [0-9]{1,2}$
++function seatLabelServer(n){return 'S'+n}   // Tariq 29 Nov: stored label S1/S2…; minor status only in is_minor (Idris CHECK ^(booker|S[1-9][0-9]?)$)
 +function healthPanel(getParty){
 +  var rows=[],remember=h('input',{type:'checkbox',id:'h-remember'}),agree=h('input',{type:'checkbox',id:'h-agree'});
 +  var list=h('div'),agreeBox=h('label',{class:'tick',hidden:''},agree,h('span',null,'You confirm these guests agreed to share this with the restaurant.'));
@@ -121,12 +121,12 @@
 +      var lang=document.documentElement.lang||'en',at=new Date().toISOString();
 +      var out=rows.filter(function(r){return r.text.value.trim()}).map(function(r){
 +        var child=r.child.checked,relay=r.seat!==1;
-+        return {seat:'S'+r.seat,seat_label:seatLabelServer(r.seat,child),child:child,guardian_seat:child?'S'+r.guard.value:null,
++        return {seat:'S'+r.seat,seat_label:seatLabelServer(r.seat),is_minor:child,child:child,guardian_seat:child?'S'+r.guard.value:null,
 +          note:r.text.value.trim().slice(0,HEALTH_MAX),relayed:relay,
 +          consent:{purpose:'health_data_allergy',source:child?'guardian':(relay?'booker_relay':'self'),wording_version:relay||child?CONSENT_WORDING.relay:CONSENT_WORDING.self,lang:lang,at:at}};
 +      });
 +      var rem=remember.checked&&out.some(function(x){return x.seat==='S1'});
-+      return {entries:out,remember:rem?{purpose:'health_data_allergy_profile',seat:'S1',wording_version:CONSENT_WORDING.remember,lang:lang,at:at}:null};
++      return {entries:out,remember:rem?{purpose:'health_data_allergy_profile',seat:'S1',source:'web',wording_version:CONSENT_WORDING.remember,lang:lang,at:at}:null};
 +    }
 +  };
  }

@@ -1,0 +1,41 @@
+// Portal: PDPL panel ported (Tariq ruling 4, 29 Nov). Free-text allergy prompt removed; per-seat entries, relay notice,
+// child + guardian, remember (S1, read aloud, source phone), relayed badge + Confirmed at table, consent version + lang.
+const { chromium } = require('playwright'); const fs = require('fs'); const path = require('path');
+const FILE = path.join(__dirname, process.env.PAGE || 'portal-v4.html');
+(async () => {
+  const b = await chromium.launch(); const res = []; const ok = (n, c, d) => { res.push(c); console.log((c ? 'PASS ' : 'FAIL ') + n + (d && !c ? ' — ' + d : '')); };
+  const p = await b.newPage({ viewport: { width: 1366, height: 900 } }); const errs = [];
+  p.on('pageerror', e => errs.push(e.message)); p.on('dialog', d => { errs.push('dialog'); d.dismiss(); });
+  await p.route(/fonts\.(googleapis|gstatic)/, r => r.abort());
+  let html = fs.readFileSync(FILE, 'utf8'); const k = html.lastIndexOf('})();'); html = html.slice(0, k) + 'window.__T={S:S,openRes:openRes,render:render};\n' + html.slice(k);
+  await p.route('file://' + FILE, r => r.fulfill({ contentType: 'text/html', body: html }));
+  await p.route(/tablevue-core\.js|qrcode\.js/, r => r.fulfill({ contentType: 'text/javascript', body: fs.readFileSync(path.join(path.dirname(FILE), r.request().url().split('/').pop())) }));
+  await p.goto('file://' + FILE); await p.waitForTimeout(300);
+  const open = async (name, party) => { await p.evaluate(() => window.openNewRes()); await p.waitForTimeout(60); await p.fill('#overlay input[placeholder="Full name"]', name); await p.fill('#overlay input[aria-label="Party size"]', String(party)); };
+  const find = n => p.evaluate(n => { const r = window.__T.S.ALL.filter(x => x.name === n).pop(); return r ? { id: r.id, health: r.health || [], log: r.log.map(l => l.txt || l.t).join('|') } : null; }, n);
+  await open('Portal Plain', 2);
+  ok('1 free-text allergy prompt removed from Guest request', !/allergies,/i.test(await p.getAttribute('#overlay textarea[placeholder^="What the guest"]', 'placeholder')) && await p.locator('#health').count() === 1);
+  await p.click('#btn-create'); await p.waitForTimeout(80);
+  ok('1 booking saves with no allergy', !!(await find('Portal Plain')) && (await find('Portal Plain')).health.length === 0);
+  await p.evaluate(() => { const o = document.getElementById('overlay'); o && o.classList.remove('on'); });
+  await open('Portal Relay', 3);
+  await p.click('#h-add'); await p.fill('#health .hrow[data-seat="S1"] input[aria-label="Allergy or dietary need"]', 'Sesame');
+  ok('2 remember shown for S1, unticked, read-aloud wording', await p.isVisible('#h-remember') && !(await p.isChecked('#h-remember')) && /Read aloud/.test(await p.textContent('#health')));
+  await p.click('#h-add'); await p.locator('#health .hrow[data-seat="S2"] input[aria-label="Child"]').check(); await p.fill('#health .hrow[data-seat="S2"] input[aria-label="Allergy or dietary need"]', 'Peanut');
+  await p.click('#btn-create'); await p.waitForTimeout(60);
+  ok('2 relayed entry blocked until the caller agreed', !(await find('Portal Relay')) && /You confirm these guests agreed to share this with the restaurant/.test(await p.textContent('#health')));
+  await p.check('#h-agree'); await p.check('#h-remember'); await p.click('#btn-create'); await p.waitForTimeout(100);
+  const r = await find('Portal Relay');
+  ok('3 saved with S-labels, is_minor flag, guardian, consent version + lang + source', !!r && r.health.map(e => e.seat_label + ':' + e.is_minor + ':' + e.consent.source).join() === 'S1:false:self,S2:true:guardian' && r.health[1].guardian_seat === 'S1' && r.health.every(e => /PENDING_COUNSEL/.test(e.consent.wording_version) && e.consent.lang === 'en'), JSON.stringify(r && r.health));
+  const rem = await p.evaluate(() => (window.__T.S.guests['portal relay'] || {}).allergyProfileConsent);
+  ok('3 remember → profile consent, source phone, recorded_by staff, read aloud', !!rem && rem.source === 'phone' && rem.recorded_by && rem.read_aloud && rem.seat === 'S1');
+  ok('3 log names seats only', !!r && !/Sesame|Peanut/.test(r.log), r && r.log);
+  await p.evaluate(() => { const o = document.getElementById('overlay'); o && o.classList.remove('on'); });
+  await p.evaluate(id => window.__T.openRes(id), r.id); await p.waitForTimeout(80);
+  ok('4 reservation panel: relayed badge on S2 only, no Confirmed before arrival', await p.locator('.hentry[data-seat="S2"] .relayed').count() === 1 && await p.locator('.hentry[data-seat="S1"] .relayed').count() === 0 && await p.locator('[data-confirm]').count() === 0);
+  await p.evaluate(id => { const x = window.__T.S.ALL.find(y => y.id === id); x.status = 'arrived'; x.arrived = x.party; window.__T.openRes(id); }, r.id); await p.waitForTimeout(80);
+  await p.click('[data-confirm="S2"]'); await p.waitForTimeout(60);
+  ok('4 Confirmed at table clears the badge and records who/when', await p.locator('.hentry[data-seat="S2"] .relayed').count() === 0 && await p.evaluate(id => !!window.__T.S.ALL.find(y => y.id === id).health[1].confirmed.by, r.id));
+  ok('0 no JS errors', !errs.length, errs[0]);
+  await b.close(); console.log('FAILS: ' + res.filter(x => !x).length + ' / ' + res.length);
+})();

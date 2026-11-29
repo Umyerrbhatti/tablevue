@@ -25,8 +25,8 @@
    Object.keys(AL).forEach(function(k){if(S.guests[k])S.guests[k].allergens=AL[k].slice()});
 +  (function(){var r=S.res.filter(function(x){return x.date===TODAY&&x.status==='confirmed'&&x.party>=3})[0];if(!r)return;
 +    var c=function(src){return {purpose:'health_data_allergy',source:src,wording_version:src==='self'?CONSENT_WORDING.self:CONSENT_WORDING.relay,lang:'en',at:'2026-11-28T12:00:00Z'}};
-+    r.health=[{seat:'S1',seat_label:'Seat 1',child:false,guardian_seat:null,note:'Sesame allergy',relayed:false,consent:c('self'),confirmed:null},
-+      {seat:'S3',seat_label:'Child 3',child:true,guardian_seat:'S1',note:'Peanut allergy (severe)',relayed:true,consent:c('guardian'),confirmed:null}];})();
++    r.health=[{seat:'S1',seat_label:'S1',is_minor:false,child:false,guardian_seat:null,note:'Sesame allergy',relayed:false,consent:c('self'),confirmed:null},
++      {seat:'S3',seat_label:'S3',is_minor:true,child:true,guardian_seat:'S1',note:'Peanut allergy (severe)',relayed:true,consent:c('guardian'),confirmed:null}];})();
    R(addDays(TODAY,-10),m(19,30),'Sara Johnson','+966 56 550 6605',2,['T5'],'completed',{seatedAt:m(19,35),leftAt:m(21,0),check:190});
    R(addDays(TODAY,-20),m(19,30),'Sara Johnson','+966 56 550 6605',2,['T5'],'completed',{seatedAt:m(19,35),leftAt:m(21,0),check:210});
    R(addDays(TODAY,-30),m(19,30),'Sara Johnson','+966 56 550 6605',2,['T5'],'completed',{seatedAt:m(19,35),leftAt:m(21,0),check:175});
@@ -142,14 +142,14 @@
 +   - A child seat needs a guardian (S1 or an adult seat). "Remember for future visits": S1 only, unticked, separate consent.
 +   - Output: host screens and the KITCHEN ticket only. Never on check slips/receipts, never in WhatsApp/email.
 +   - Consent wording is pending counsel: placeholder version keys. */
-+function seatLabelServer(n,child){return (child?'Child ':'Seat ')+n}
++function seatLabelServer(n){return 'S'+n}   // Tariq 29 Nov: stored label S1/S2…; minor status only in is_minor (needs Idris's CHECK ^(booker|S[1-9][0-9]?)$)
 +function healthOf(r){return (r&&r.health)||[]}
 +function healthToConfirm(r){return healthOf(r).filter(function(e){return e.relayed&&!e.confirmed})}
 +function healthPanel(getParty,init){
 +  var rows=[],remember=h('input',{type:'checkbox',id:'h-remember'}),agree=h('input',{type:'checkbox',id:'h-agree'});
 +  var list=h('div',{style:'display:grid;gap:8px'});
 +  var agreeBox=h('label',{style:'display:none;gap:8px;align-items:flex-start;font-size:12px;margin-top:8px'},agree,h('span',null,'Read to the caller: “You confirm these guests agreed to share this with the restaurant.” Caller agreed.'));
-+  var remBox=h('label',{style:'display:none;gap:8px;align-items:flex-start;font-size:12px;margin-top:6px'},remember,h('span',null,'Caller asked us to remember their own (S1) allergy details for future visits. Optional, separate from the booking.'));
++  var remBox=h('label',{style:'display:none;gap:8px;align-items:flex-start;font-size:12px;margin-top:6px'},remember,h('span',null,'Read aloud to the caller (the guest themselves): “Would you like us to remember your allergy details for future visits?” Tick only if they said yes. Optional, separate from the booking.'));
 +  var add=h('button',{type:'button',class:'btn sm',id:'h-add',onclick:function(){addRow()}},'+ Add allergy for a seat');
 +  function used(){return rows.map(function(r){return r.seat})}
 +  function addRow(pre){
@@ -197,12 +197,12 @@
 +      var entries=rows.filter(function(r){return r.text.value.trim()}).map(function(r){
 +        var child=r.child.checked,relay=r.seat!==1,note=r.text.value.trim().slice(0,HEALTH_MAX),pre=r.pre;
 +        var same=pre&&pre.seat==='S'+r.seat&&pre.note===note&&!!pre.child===child;
-+        return {seat:'S'+r.seat,seat_label:seatLabelServer(r.seat,child),child:child,guardian_seat:child?'S'+r.guard.value:null,note:note,relayed:relay,
++        return {seat:'S'+r.seat,seat_label:seatLabelServer(r.seat),is_minor:child,child:child,guardian_seat:child?'S'+r.guard.value:null,note:note,relayed:relay,
 +          consent:same?pre.consent:{purpose:'health_data_allergy',source:child?'guardian':(relay?'booker_relay':'self'),wording_version:relay||child?CONSENT_WORDING.relay:CONSENT_WORDING.self,lang:lang,at:at},
 +          confirmed:same?pre.confirmed:null};
 +      });
 +      var rem=remember.checked&&entries.some(function(e){return e.seat==='S1'});
-+      return {entries:entries,remember:rem?{purpose:'health_data_allergy_profile',seat:'S1',wording_version:CONSENT_WORDING.remember,lang:lang,at:at}:null};
++      return {entries:entries,remember:rem?{purpose:'health_data_allergy_profile',seat:'S1',source:'phone',recorded_by:S.user.id,read_aloud:true,wording_version:CONSENT_WORDING.remember,lang:lang,at:at}:null};
 +    }};
 +}
 +/* Host view of the per-seat entries; relayed ones carry a badge until confirmed at the table. */
@@ -232,7 +232,7 @@
 +  var slip=h('div',{id:'kitchenSlip',class:'slip'},
 +    h('div',{class:'slip-h'},'KITCHEN · ALLERGIES'),
 +    h('div',{class:'slip-s'},dlabel(r.date)+' · '+fmt(r.start)+' · Table '+(r.tables.join(' + ')||'—')+' · '+r.party+' covers'),
-+    healthOf(r).map(function(e){return h('div',{class:'slip-r'},h('span',null,e.seat+(e.child?' (child)':'')),h('span',null,e.note+(e.relayed&&!e.confirmed?' · NOT YET CONFIRMED':'')))}));
++    healthOf(r).map(function(e){return h('div',{class:'slip-r'},h('span',null,e.seat+(e.child?' (child)':'')),h('span',null,e.note+(e.relayed&&!e.confirmed?' · RELAYED – UNCONFIRMED':'')))}));
 +  openModal('Kitchen ticket',[slip,h('div',{style:'font-size:12px;color:var(--muted)'},'Prints on the kitchen printer only. Guest name is not printed.')],
 +    [h('button',{class:'btn',onclick:closeModal},'Close'),
 +     h('button',{class:'btn p',id:'kt-send',onclick:function(){HostAPI.enqueueNotesSlip(r).then(function(j){closeModal();toast('Sent to kitchen printer');rlog(r,'Kitchen ticket printed ('+j.notes+' notes)')},function(e){toast(e.message)})}},'Send to kitchen printer')]);

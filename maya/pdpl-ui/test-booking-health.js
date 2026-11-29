@@ -46,8 +46,8 @@ const FILE = path.resolve(process.argv[2] || path.join(__dirname, 'booking-page.
   await p.click('button:has-text("Request this table")'); await p.waitForTimeout(100);
   const pl = p.posts[0] && p.posts[0].health;
   ok('4 payload: per-seat entries with server labels, relayed flag, guardian', !!pl && pl.entries.length === 3 &&
-    pl.entries[0].seat_label === 'Seat 1' && !pl.entries[0].relayed && pl.entries[1].seat_label === 'Seat 2' && pl.entries[1].relayed &&
-    pl.entries[2].seat_label === 'Child 3' && pl.entries[2].child && pl.entries[2].guardian_seat === 'S2', JSON.stringify(pl));
+    pl.entries[0].seat_label === 'S1' && pl.entries[0].is_minor === false && !pl.entries[0].relayed && pl.entries[1].seat_label === 'S2' && pl.entries[1].relayed &&
+    pl.entries[2].seat_label === 'S3' && pl.entries[2].is_minor === true && pl.entries[2].guardian_seat === 'S2', JSON.stringify(pl));
   ok('4 each consent records wording version (placeholder) + language + source', !!pl && pl.entries.every(e => /PENDING_COUNSEL/.test(e.consent.wording_version) && e.consent.lang === 'en' && e.consent.at) &&
     pl.entries[0].consent.source === 'self' && pl.entries[1].consent.source === 'booker_relay' && pl.entries[2].consent.source === 'guardian');
   ok('5 remember not sent when left unticked', !!pl && pl.remember === null);
@@ -56,7 +56,7 @@ const FILE = path.resolve(process.argv[2] || path.join(__dirname, 'booking-page.
   p = await page(); await basics(p); await p.click('#h-add'); await p.fill('#health .hrow[data-seat="S1"] textarea', 'Peanut'); await p.check('#h-remember');
   await p.click('button:has-text("Request this table")'); await p.waitForTimeout(100);
   const r2 = p.posts[0].health.remember;
-  ok('5 ticked remember → separate profile consent for S1 only, versioned', !!r2 && r2.purpose === 'health_data_allergy_profile' && r2.seat === 'S1' && /PENDING_COUNSEL/.test(r2.wording_version) && r2.lang === 'en');
+  ok('5 ticked remember → separate profile consent for S1 only, versioned', !!r2 && r2.purpose === 'health_data_allergy_profile' && r2.seat === 'S1' && /PENDING_COUNSEL/.test(r2.wording_version) && r2.lang === 'en' && r2.source === 'web');
   ok('5 remember is separate from accepting the booking (booking sends without it)', p.posts.length === 1);
   await p.close();
   // party shrink drops rows beyond the party; 320px no overflow
