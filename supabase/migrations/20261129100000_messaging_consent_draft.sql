@@ -60,6 +60,10 @@ create table if not exists public.deposit_provider_confirmations (
 );
 create or replace trigger deposit_provider_confirmations_append_only before update or delete
   on public.deposit_provider_confirmations for each row execute function app.forbid_change();
+-- Append-only tables also carry a TRUNCATE guard (catalogue check H27, 0007a suite).
+drop trigger if exists deposit_provider_confirmations_no_truncate on public.deposit_provider_confirmations;
+create trigger deposit_provider_confirmations_no_truncate before truncate on public.deposit_provider_confirmations
+  for each statement execute function app.forbid_truncate();
 alter table public.deposit_provider_confirmations enable row level security;
 revoke all on public.deposit_provider_confirmations from anon, authenticated;
 

@@ -59,12 +59,7 @@ Rule (Umair, 2026-11-28, relayed by the coordinator; intended to follow Saudi PD
 - Can the booker consent for companions for the visit only (3a)? 3b excludes companions on purpose. Legal should confirm that this is right.
 - 3a says "only staff who need it". D9 says kitchen-only, and QA item PE05b shows hosts can currently read companion notes. That access rule needs a decision.
 
-**In code (draft migration 0008b, `20261129110000_allergy_profile_retention_draft.sql`):**
-- New consent purpose `health_data_allergy_profile`. A profile allergy row can't be saved without it.
-- Withdrawing that consent deletes the guest's profile allergy data at once.
-- `app.purge_allergy_profiles()` deletes rows after 24 months without a visit and rows that have no consent, and clears free-text notes after 30 days. It isn't scheduled yet (Q16).
-- Erasure already removes everything. Companion notes keep their 30-day purge from 0007b.
-- Open: Q13 to Q16 in OPEN_QUESTIONS.md.
+**In code:** migration 0007l on the review branch (`20261128100000_health_data_retention.sql`) implements these rules: the `health_data_allergy_profile` consent, deletion on withdrawal, 24-month retention, the 30-day rule for booking notes, and profile notes kept until deletion (P5, LEGAL-BLOCKED). My draft 0008b was retired because it duplicated this. Open: Q13–Q16 in OPEN_QUESTIONS.md.
 
 ---
 
