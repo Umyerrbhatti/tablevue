@@ -1,0 +1,434 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Migrations 0003 and 0004</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>body{font:14px system-ui;margin:0;background:#fff;color:#111}main{padding:16px;max-width:1000px;margin:auto}pre{background:#f6f6f6;padding:12px;overflow-x:auto;font:12px/1.4 ui-monospace,monospace;border-radius:6px}h2{font-size:16px}</style>
+</head><body><main><p>Pending review: migrations 0003 and 0004 for TableVue. Apply after 0002. Test results: PG16 local, 0003 behaviour 25 checks, 0004 8 checks.</p><h2>migrations/0003_fine_dining_p1.sql</h2><pre>-- ================================================================
+-- 0003 · Fine-dining P1: service periods, dynamic deposits, allergens (EU-14 + Saudi local + dietary),
+-- audit, session events, payments/comps/splits, ZATCA fields, consents, daily covers.
+-- Idempotent: safe to run more than once. Additive except one column default on restaurants.
+-- ================================================================
+BEGIN;
+
+-- ---------- Saudi tax identity (ZATCA) on the restaurant ----------
+ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS cr_number  TEXT;
+ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS vat_number TEXT;
+ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS vat_rate   NUMERIC(5,4) NOT NULL DEFAULT 0.15;
+ALTER TABLE restaurants DROP CONSTRAINT IF EXISTS restaurants_vat_number_format;
+ALTER TABLE restaurants ADD CONSTRAINT restaurants_vat_number_format
+  CHECK (vat_number IS NULL OR vat_number ~ &#x27;^3[0-9]{13}[0-9]$&#x27;);  -- KSA VAT: 15 digits, starts with 3
+
+-- ---------- Service periods (Morning / Lunch / Dinner ...) ----------
+CREATE TABLE IF NOT EXISTS service_periods (
+  id                       UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  restaurant_id            UUID NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+  name                     TEXT NOT NULL,
+  weekdays                 SMALLINT[] NOT NULL DEFAULT &#x27;{0,1,2,3,4,5,6}&#x27;,  -- 0 = Sunday
+  first_seating            TIME NOT NULL,
+  last_seating             TIME NOT NULL,
+  slot_minutes             SMALLINT NOT NULL DEFAULT 15 CHECK (slot_minutes IN (15,30,60)),
+  covers_cap_per_30        SMALLINT NOT NULL DEFAULT 30 CHECK (covers_cap_per_30 &gt; 0),
+  default_duration_mins    SMALLINT NOT NULL DEFAULT 90 CHECK (default_duration_mins &gt; 0),
+  sort_order               SMALLINT NOT NULL DEFAULT 0,
+  active                   BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at               TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  CHECK (first_seating &lt; last_seating),
+  UNIQUE (restaurant_id, name)
+);
+
+-- A weekday cannot have two overlapping active service periods.
+CREATE OR REPLACE FUNCTION service_periods_no_overlap() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.active AND EXISTS (
+    SELECT 1 FROM service_periods o
+    WHERE o.restaurant_id = NEW.restaurant_id AND o.id &lt;&gt; NEW.id AND o.active
+      AND o.weekdays &amp;&amp; NEW.weekdays
+      AND NEW.first_seating &lt; o.last_seating AND o.first_seating &lt; NEW.last_seating
+  ) THEN
+    RAISE EXCEPTION &#x27;service period &quot;%&quot; overlaps another active service on the same weekday&#x27;, NEW.name
+      USING ERRCODE = &#x27;check_violation&#x27;;
+  END IF;
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS trg_service_periods_no_overlap ON service_periods;
+CREATE TRIGGER trg_service_periods_no_overlap BEFORE INSERT OR UPDATE ON service_periods
+  FOR EACH ROW EXECUTE FUNCTION service_periods_no_overlap();
+
+ALTER TABLE reservations ADD COLUMN IF NOT EXISTS service_period_id UUID REFERENCES service_periods(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS idx_res_service ON reservations(restaurant_id, reservation_date, service_period_id);
+
+-- ---------- Deposit policy: dynamic per restaurant, optionally per service ----------
+-- model: none | per_cover | per_table | fixed_per_booking (use for private events)
+CREATE TABLE IF NOT EXISTS deposit_policies (
+  id                    UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  restaurant_id         UUID NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+  service_period_id     UUID REFERENCES service_periods(id) ON DELETE CASCADE,   -- NULL = restaurant default
+  model                 TEXT NOT NULL DEFAULT &#x27;none&#x27;
+                          CHECK (model IN (&#x27;none&#x27;,&#x27;per_cover&#x27;,&#x27;per_table&#x27;,&#x27;fixed_per_booking&#x27;)),
+  amount                NUMERIC(10,2) NOT NULL DEFAULT 0 CHECK (amount &gt;= 0),
+  currency              CHAR(3) NOT NULL DEFAULT &#x27;SAR&#x27;,
+  min_party             SMALLINT NOT NULL DEFAULT 1 CHECK (min_party &gt;= 1),   -- deposit applies from this party size
+  refund_before_hours   SMALLINT NOT NULL DEFAULT 48 CHECK (refund_before_hours &gt;= 0),
+  forfeit_on_no_show    BOOLEAN NOT NULL DEFAULT TRUE,
+  no_show_fee           NUMERIC(10,2) NOT NULL DEFAULT 0 CHECK (no_show_fee &gt;= 0),
+  updated_at            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE NULLS NOT DISTINCT (restaurant_id, service_period_id)
+);
+
+-- Quote the deposit for a booking. Service-level policy wins over the restaurant default.
+CREATE OR REPLACE FUNCTION deposit_quote(p_restaurant UUID, p_service UUID, p_party INT, p_tables INT)
+RETURNS NUMERIC LANGUAGE plpgsql STABLE AS $$
+DECLARE pol deposit_policies%ROWTYPE;
+BEGIN
+  SELECT * INTO pol FROM deposit_policies
+   WHERE restaurant_id = p_restaurant AND service_period_id = p_service;
+  IF NOT FOUND THEN
+    SELECT * INTO pol FROM deposit_policies
+     WHERE restaurant_id = p_restaurant AND service_period_id IS NULL;
+  END IF;
+  IF NOT FOUND OR pol.model = &#x27;none&#x27; OR p_party &lt; pol.min_party THEN RETURN 0; END IF;
+  RETURN CASE pol.model
+    WHEN &#x27;per_cover&#x27;         THEN pol.amount * p_party
+    WHEN &#x27;per_table&#x27;         THEN pol.amount * GREATEST(p_tables, 1)
+    WHEN &#x27;fixed_per_booking&#x27; THEN pol.amount
+  END;
+END $$;
+
+CREATE TABLE IF NOT EXISTS deposits (
+  id                UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  restaurant_id     UUID NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+  reservation_id    UUID NOT NULL REFERENCES reservations(id) ON DELETE RESTRICT,
+  model             TEXT NOT NULL CHECK (model IN (&#x27;none&#x27;,&#x27;per_cover&#x27;,&#x27;per_table&#x27;,&#x27;fixed_per_booking&#x27;)),
+  basis_quantity    SMALLINT NOT NULL CHECK (basis_quantity &gt;= 0),          -- covers or tables used
+  unit_amount       NUMERIC(10,2) NOT NULL CHECK (unit_amount &gt;= 0),
+  amount            NUMERIC(10,2) NOT NULL CHECK (amount &gt;= 0),
+  currency          CHAR(3) NOT NULL DEFAULT &#x27;SAR&#x27;,
+  status            TEXT NOT NULL DEFAULT &#x27;required&#x27;
+                      CHECK (status IN (&#x27;required&#x27;,&#x27;collected&#x27;,&#x27;refunded&#x27;,&#x27;forfeited&#x27;,&#x27;applied&#x27;,&#x27;waived&#x27;)),
+  method            TEXT CHECK (method IN (&#x27;cash&#x27;,&#x27;mada&#x27;,&#x27;visa_mastercard&#x27;,&#x27;apple_pay&#x27;,&#x27;bank_transfer&#x27;,&#x27;link&#x27;)),
+  external_ref      TEXT,
+  waived_reason     TEXT,
+  created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  CHECK (status &lt;&gt; &#x27;waived&#x27; OR waived_reason IS NOT NULL)
+);
+CREATE INDEX IF NOT EXISTS idx_deposits_res ON deposits(reservation_id);
+CREATE INDEX IF NOT EXISTS idx_deposits_status ON deposits(restaurant_id, status);
+
+-- ---------- Allergen catalogue: EU-14 + Saudi/Gulf local + dietary (English and Arabic) ----------
+CREATE TABLE IF NOT EXISTS allergen_catalog (
+  code          TEXT PRIMARY KEY,
+  group_code    TEXT NOT NULL CHECK (group_code IN (&#x27;eu14&#x27;,&#x27;local&#x27;,&#x27;dietary&#x27;)),
+  name_en       TEXT NOT NULL,
+  name_ar       TEXT NOT NULL,
+  sort_order    SMALLINT NOT NULL DEFAULT 0,
+  is_active     BOOLEAN NOT NULL DEFAULT TRUE
+);
+INSERT INTO allergen_catalog (code, group_code, name_en, name_ar, sort_order) VALUES
+  (&#x27;gluten&#x27;,&#x27;eu14&#x27;,&#x27;Cereals with gluten (wheat, barley, rye, oats)&#x27;,&#x27;الحبوب المحتوية على الغلوتين&#x27;,1),
+  (&#x27;crustaceans&#x27;,&#x27;eu14&#x27;,&#x27;Crustaceans (shrimp, crab, lobster)&#x27;,&#x27;القشريات (الروبيان، السرطان، الكركند)&#x27;,2),
+  (&#x27;eggs&#x27;,&#x27;eu14&#x27;,&#x27;Eggs&#x27;,&#x27;البيض&#x27;,3),
+  (&#x27;fish&#x27;,&#x27;eu14&#x27;,&#x27;Fish&#x27;,&#x27;الأسماك&#x27;,4),
+  (&#x27;peanuts&#x27;,&#x27;eu14&#x27;,&#x27;Peanuts&#x27;,&#x27;الفول السوداني&#x27;,5),
+  (&#x27;soy&#x27;,&#x27;eu14&#x27;,&#x27;Soybeans&#x27;,&#x27;فول الصويا&#x27;,6),
+  (&#x27;milk&#x27;,&#x27;eu14&#x27;,&#x27;Milk and lactose&#x27;,&#x27;الحليب واللاكتوز&#x27;,7),
+  (&#x27;tree_nuts&#x27;,&#x27;eu14&#x27;,&#x27;Tree nuts (almond, walnut, cashew, hazelnut)&#x27;,&#x27;المكسرات (اللوز، الجوز، الكاجو، البندق)&#x27;,8),
+  (&#x27;celery&#x27;,&#x27;eu14&#x27;,&#x27;Celery&#x27;,&#x27;الكرفس&#x27;,9),
+  (&#x27;mustard&#x27;,&#x27;eu14&#x27;,&#x27;Mustard&#x27;,&#x27;الخردل&#x27;,10),
+  (&#x27;sesame&#x27;,&#x27;eu14&#x27;,&#x27;Sesame&#x27;,&#x27;السمسم&#x27;,11),
+  (&#x27;sulphites&#x27;,&#x27;eu14&#x27;,&#x27;Sulphur dioxide and sulphites&#x27;,&#x27;ثاني أكسيد الكبريت والكبريتيات&#x27;,12),
+  (&#x27;lupin&#x27;,&#x27;eu14&#x27;,&#x27;Lupin&#x27;,&#x27;الترمس&#x27;,13),
+  (&#x27;molluscs&#x27;,&#x27;eu14&#x27;,&#x27;Molluscs (mussels, oysters, squid)&#x27;,&#x27;الرخويات (بلح البحر، المحار، الحبار)&#x27;,14),
+  (&#x27;dates&#x27;,&#x27;local&#x27;,&#x27;Dates and date syrup&#x27;,&#x27;التمر ودبس التمر&#x27;,20),
+  (&#x27;cardamom&#x27;,&#x27;local&#x27;,&#x27;Cardamom&#x27;,&#x27;الهيل&#x27;,21),
+  (&#x27;saffron&#x27;,&#x27;local&#x27;,&#x27;Saffron&#x27;,&#x27;الزعفران&#x27;,22),
+  (&#x27;ghee&#x27;,&#x27;local&#x27;,&#x27;Ghee (clarified butter)&#x27;,&#x27;السمن البلدي&#x27;,23),
+  (&#x27;rose_water&#x27;,&#x27;local&#x27;,&#x27;Rose water&#x27;,&#x27;ماء الورد&#x27;,24),
+  (&#x27;tahini&#x27;,&#x27;local&#x27;,&#x27;Tahini (sesame paste)&#x27;,&#x27;الطحينة&#x27;,25),
+  (&#x27;pine_nuts&#x27;,&#x27;local&#x27;,&#x27;Pine nuts&#x27;,&#x27;الصنوبر&#x27;,26),
+  (&#x27;honey&#x27;,&#x27;local&#x27;,&#x27;Honey&#x27;,&#x27;العسل&#x27;,27),
+  (&#x27;halal_only&#x27;,&#x27;dietary&#x27;,&#x27;Halal only&#x27;,&#x27;حلال فقط&#x27;,40),
+  (&#x27;no_pork_gelatin&#x27;,&#x27;dietary&#x27;,&#x27;No pork or gelatin&#x27;,&#x27;بدون لحم خنزير أو جيلاتين&#x27;,41),
+  (&#x27;no_alcohol_food&#x27;,&#x27;dietary&#x27;,&#x27;No alcohol in food&#x27;,&#x27;بدون كحول في الطعام&#x27;,42),
+  (&#x27;vegetarian&#x27;,&#x27;dietary&#x27;,&#x27;Vegetarian&#x27;,&#x27;نباتي&#x27;,43),
+  (&#x27;vegan&#x27;,&#x27;dietary&#x27;,&#x27;Vegan&#x27;,&#x27;نباتي صرف (فيغان)&#x27;,44)
+ON CONFLICT (code) DO UPDATE SET group_code = EXCLUDED.group_code, name_en = EXCLUDED.name_en,
+  name_ar = EXCLUDED.name_ar, sort_order = EXCLUDED.sort_order;
+
+CREATE TABLE IF NOT EXISTS guest_allergens (
+  id              UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  guest_id        UUID NOT NULL REFERENCES guests(id) ON DELETE CASCADE,
+  allergen_code   TEXT NOT NULL REFERENCES allergen_catalog(code),
+  severity        TEXT NOT NULL DEFAULT &#x27;allergy&#x27;
+                    CHECK (severity IN (&#x27;preference&#x27;,&#x27;intolerance&#x27;,&#x27;allergy&#x27;,&#x27;anaphylaxis&#x27;)),
+  epipen_carried  BOOLEAN NOT NULL DEFAULT FALSE,
+  source          TEXT NOT NULL DEFAULT &#x27;guest&#x27; CHECK (source IN (&#x27;guest&#x27;,&#x27;staff&#x27;,&#x27;pos&#x27;)),
+  verified_by     UUID REFERENCES staff_profiles(id) ON DELETE SET NULL,
+  verified_at     TIMESTAMPTZ,
+  notes           TEXT,
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (guest_id, allergen_code),
+  CHECK (severity = &#x27;anaphylaxis&#x27; OR NOT epipen_carried)
+);
+CREATE INDEX IF NOT EXISTS idx_guest_allergens_guest ON guest_allergens(guest_id);
+
+-- ---------- Append-only tables: audit and table/course session events ----------
+CREATE OR REPLACE FUNCTION forbid_change() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN RAISE EXCEPTION &#x27;% is append-only&#x27;, TG_TABLE_NAME USING ERRCODE = &#x27;insufficient_privilege&#x27;; END $$;
+
+CREATE TABLE IF NOT EXISTS audit_log (
+  id              BIGSERIAL PRIMARY KEY,
+  restaurant_id   UUID REFERENCES restaurants(id) ON DELETE SET NULL,
+  actor_id        UUID REFERENCES staff_profiles(id) ON DELETE SET NULL,
+  action          TEXT NOT NULL,                  -- e.g. reservation.status, deposit.status, comp.create
+  entity          TEXT NOT NULL,
+  entity_id       UUID,
+  before_state    JSONB,
+  after_state     JSONB,
+  reason          TEXT,
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_audit_entity ON audit_log(entity, entity_id);
+CREATE INDEX IF NOT EXISTS idx_audit_restaurant_time ON audit_log(restaurant_id, created_at);
+DROP TRIGGER IF EXISTS trg_audit_append_only ON audit_log;
+CREATE TRIGGER trg_audit_append_only BEFORE UPDATE OR DELETE ON audit_log
+  FOR EACH ROW EXECUTE FUNCTION forbid_change();
+
+CREATE TABLE IF NOT EXISTS table_session_events (
+  id              BIGSERIAL PRIMARY KEY,
+  restaurant_id   UUID NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+  reservation_id  UUID REFERENCES reservations(id) ON DELETE SET NULL,
+  table_id        UUID REFERENCES tables(id) ON DELETE SET NULL,
+  event           TEXT NOT NULL CHECK (event IN (&#x27;seated&#x27;,&#x27;course_fired&#x27;,&#x27;course_served&#x27;,&#x27;check_dropped&#x27;,&#x27;paid&#x27;,&#x27;cleared&#x27;,&#x27;moved&#x27;)),
+  course_no       SMALLINT CHECK (course_no IS NULL OR course_no &gt; 0),
+  actor_id        UUID REFERENCES staff_profiles(id) ON DELETE SET NULL,
+  occurred_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  meta            JSONB NOT NULL DEFAULT &#x27;{}&#x27;
+);
+CREATE INDEX IF NOT EXISTS idx_tse_res ON table_session_events(reservation_id, occurred_at);
+CREATE INDEX IF NOT EXISTS idx_tse_restaurant_time ON table_session_events(restaurant_id, occurred_at);
+DROP TRIGGER IF EXISTS trg_tse_append_only ON table_session_events;
+CREATE TRIGGER trg_tse_append_only BEFORE UPDATE OR DELETE ON table_session_events
+  FOR EACH ROW EXECUTE FUNCTION forbid_change();
+
+-- ---------- Payments, splits and comps ----------
+CREATE TABLE IF NOT EXISTS payments (
+  id              UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  restaurant_id   UUID NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+  check_id        UUID NOT NULL REFERENCES pos_checks(id) ON DELETE RESTRICT,
+  amount          NUMERIC(12,2) NOT NULL CHECK (amount &gt; 0),
+  method          TEXT NOT NULL CHECK (method IN (&#x27;cash&#x27;,&#x27;mada&#x27;,&#x27;visa_mastercard&#x27;,&#x27;apple_pay&#x27;,&#x27;bank_transfer&#x27;,&#x27;deposit_applied&#x27;,&#x27;other&#x27;)),
+  external_ref    TEXT,
+  received_by     UUID REFERENCES staff_profiles(id) ON DELETE SET NULL,
+  paid_at         TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS check_splits (
+  id              UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  check_id        UUID NOT NULL REFERENCES pos_checks(id) ON DELETE CASCADE,
+  split_no        SMALLINT NOT NULL CHECK (split_no &gt; 0),
+  payer_label     TEXT,
+  guest_id        UUID REFERENCES guests(id) ON DELETE SET NULL,
+  amount          NUMERIC(12,2) NOT NULL CHECK (amount &gt;= 0),
+  UNIQUE (check_id, split_no)
+);
+
+CREATE TABLE IF NOT EXISTS comps (
+  id              UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  restaurant_id   UUID NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+  check_id        UUID NOT NULL REFERENCES pos_checks(id) ON DELETE RESTRICT,
+  amount          NUMERIC(12,2) NOT NULL CHECK (amount &gt; 0),
+  reason          TEXT NOT NULL CHECK (length(trim(reason)) &gt;= 4),
+  approved_by     UUID NOT NULL REFERENCES staff_profiles(id) ON DELETE RESTRICT,   -- no comp without an approver
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- ---------- ZATCA e-invoicing: sequential invoice counter and hash chain ----------
+CREATE TABLE IF NOT EXISTS invoices (
+  id                UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  restaurant_id     UUID NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+  check_id          UUID REFERENCES pos_checks(id) ON DELETE RESTRICT,
+  invoice_type      TEXT NOT NULL DEFAULT &#x27;simplified&#x27; CHECK (invoice_type IN (&#x27;simplified&#x27;,&#x27;standard&#x27;)),
+  icv               BIGINT NOT NULL CHECK (icv &gt; 0),                 -- invoice counter value, gap-free per restaurant
+  invoice_uuid      UUID NOT NULL DEFAULT uuid_generate_v4(),
+  previous_hash     TEXT NOT NULL,
+  invoice_hash      TEXT,
+  qr_payload        TEXT,
+  subtotal          NUMERIC(12,2) NOT NULL,
+  vat_amount        NUMERIC(12,2) NOT NULL,
+  total             NUMERIC(12,2) NOT NULL,
+  zatca_status      TEXT NOT NULL DEFAULT &#x27;not_submitted&#x27;
+                      CHECK (zatca_status IN (&#x27;not_submitted&#x27;,&#x27;reported&#x27;,&#x27;cleared&#x27;,&#x27;rejected&#x27;)),
+  issued_at         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (restaurant_id, icv)
+);
+
+-- ---------- Consent and data-subject requests (PDPL) ----------
+CREATE TABLE IF NOT EXISTS consents (
+  id              UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  guest_id        UUID NOT NULL REFERENCES guests(id) ON DELETE CASCADE,
+  purpose         TEXT NOT NULL CHECK (purpose IN (&#x27;service&#x27;,&#x27;marketing_sms&#x27;,&#x27;marketing_email&#x27;,&#x27;health_data_allergy&#x27;,&#x27;feedback_request&#x27;)),
+  granted         BOOLEAN NOT NULL,
+  source          TEXT NOT NULL CHECK (source IN (&#x27;guest_app&#x27;,&#x27;web&#x27;,&#x27;phone&#x27;,&#x27;in_person&#x27;,&#x27;pos&#x27;)),
+  evidence        TEXT,
+  recorded_by    UUID REFERENCES staff_profiles(id) ON DELETE SET NULL,
+  recorded_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_consents_guest ON consents(guest_id, purpose, recorded_at);
+
+CREATE TABLE IF NOT EXISTS data_requests (
+  id              UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  org_id          UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  guest_id        UUID REFERENCES guests(id) ON DELETE SET NULL,
+  kind            TEXT NOT NULL CHECK (kind IN (&#x27;access&#x27;,&#x27;correction&#x27;,&#x27;deletion&#x27;,&#x27;objection&#x27;)),
+  status          TEXT NOT NULL DEFAULT &#x27;received&#x27; CHECK (status IN (&#x27;received&#x27;,&#x27;in_progress&#x27;,&#x27;completed&#x27;,&#x27;rejected&#x27;)),
+  received_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  due_at          TIMESTAMPTZ NOT NULL DEFAULT NOW() + INTERVAL &#x27;30 days&#x27;,   -- confirm the statutory period with counsel
+  completed_at    TIMESTAMPTZ,
+  notes           TEXT
+);
+
+-- ---------- Daily covers (reporting aggregate, refreshed by job) ----------
+CREATE TABLE IF NOT EXISTS daily_covers (
+  restaurant_id       UUID NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+  service_period_id   UUID NOT NULL REFERENCES service_periods(id) ON DELETE CASCADE,
+  business_date       DATE NOT NULL,
+  reservations        INT NOT NULL DEFAULT 0,
+  booked_covers       INT NOT NULL DEFAULT 0,
+  seated_covers       INT NOT NULL DEFAULT 0,
+  completed_covers    INT NOT NULL DEFAULT 0,
+  no_shows            INT NOT NULL DEFAULT 0,
+  cancellations       INT NOT NULL DEFAULT 0,
+  refreshed_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (restaurant_id, service_period_id, business_date)
+);
+
+CREATE OR REPLACE FUNCTION refresh_daily_covers(p_restaurant UUID, p_date DATE) RETURNS void LANGUAGE sql AS $$
+  INSERT INTO daily_covers AS d (restaurant_id, service_period_id, business_date, reservations, booked_covers,
+                                 seated_covers, completed_covers, no_shows, cancellations, refreshed_at)
+  SELECT r.restaurant_id, r.service_period_id, r.reservation_date,
+         COUNT(*) FILTER (WHERE r.status NOT IN (&#x27;cancelled&#x27;,&#x27;no_show&#x27;)),
+         COALESCE(SUM(r.party_size) FILTER (WHERE r.status NOT IN (&#x27;cancelled&#x27;,&#x27;no_show&#x27;)), 0),
+         COALESCE(SUM(r.party_size) FILTER (WHERE r.status = &#x27;seated&#x27;), 0),
+         COALESCE(SUM(r.party_size) FILTER (WHERE r.status = &#x27;completed&#x27;), 0),
+         COUNT(*) FILTER (WHERE r.status = &#x27;no_show&#x27;),
+         COUNT(*) FILTER (WHERE r.status = &#x27;cancelled&#x27;),
+         NOW()
+    FROM reservations r
+   WHERE r.restaurant_id = p_restaurant AND r.reservation_date = p_date AND r.service_period_id IS NOT NULL
+   GROUP BY r.restaurant_id, r.service_period_id, r.reservation_date
+  ON CONFLICT (restaurant_id, service_period_id, business_date) DO UPDATE SET
+    reservations = EXCLUDED.reservations, booked_covers = EXCLUDED.booked_covers,
+    seated_covers = EXCLUDED.seated_covers, completed_covers = EXCLUDED.completed_covers,
+    no_shows = EXCLUDED.no_shows, cancellations = EXCLUDED.cancellations, refreshed_at = EXCLUDED.refreshed_at;
+$$;
+
+-- ---------- Row-level security on new restaurant-scoped tables ----------
+-- Policies follow the 0002 helper pattern; they are enabled here and must be attached to the
+-- restaurant-access helper before go-live (see the gap analysis, item 14).
+ALTER TABLE service_periods        ENABLE ROW LEVEL SECURITY;
+ALTER TABLE deposit_policies       ENABLE ROW LEVEL SECURITY;
+ALTER TABLE deposits               ENABLE ROW LEVEL SECURITY;
+ALTER TABLE guest_allergens        ENABLE ROW LEVEL SECURITY;
+ALTER TABLE audit_log              ENABLE ROW LEVEL SECURITY;
+ALTER TABLE table_session_events   ENABLE ROW LEVEL SECURITY;
+ALTER TABLE payments               ENABLE ROW LEVEL SECURITY;
+ALTER TABLE comps                  ENABLE ROW LEVEL SECURITY;
+ALTER TABLE consents               ENABLE ROW LEVEL SECURITY;
+ALTER TABLE daily_covers           ENABLE ROW LEVEL SECURITY;
+ALTER TABLE invoices               ENABLE ROW LEVEL SECURITY;
+
+COMMIT;
+</pre><h2>migrations/0004_terms_and_guest_flags.sql</h2><pre>-- 0004 · Deposit terms per restaurant (versioned, accepted by guest) and compute-on-read guest flags.
+-- Additive and idempotent. Runs after 0003. PostgreSQL 15 compatible.
+BEGIN;
+
+-- The base schema rejected any reservation more than one day in the past, which makes visit history
+-- impossible to store. Past bookings are normal data (history, reports, guest patterns).
+ALTER TABLE reservations DROP CONSTRAINT IF EXISTS res_date_future;
+
+-- Terms and conditions set by each restaurant. Saving new text increments terms_version.
+ALTER TABLE deposit_policies ADD COLUMN IF NOT EXISTS terms_text    TEXT;
+ALTER TABLE deposit_policies ADD COLUMN IF NOT EXISTS terms_version INT NOT NULL DEFAULT 0 CHECK (terms_version &gt;= 0);
+
+-- Each deposit records the terms version the guest accepted.
+ALTER TABLE deposits ADD COLUMN IF NOT EXISTS terms_version     INT;
+ALTER TABLE deposits ADD COLUMN IF NOT EXISTS terms_accepted    BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE deposits ADD COLUMN IF NOT EXISTS terms_accepted_at TIMESTAMPTZ;
+ALTER TABLE deposits DROP CONSTRAINT IF EXISTS deposits_terms_required;
+-- A deposit above zero needs accepted terms. NOT VALID keeps rows created before this migration.
+ALTER TABLE deposits ADD CONSTRAINT deposits_terms_required CHECK (amount = 0 OR terms_accepted) NOT VALID;
+
+-- Visit pattern per guest and restaurant, rolling 12 months. Computed on read, never stored as tags.
+-- security_invoker = true: the view runs with the caller&#x27;s row-level security, so one property
+-- cannot see another property&#x27;s guests.
+CREATE OR REPLACE VIEW guest_visit_stats WITH (security_invoker = true) AS
+SELECT r.restaurant_id,
+       r.guest_id,
+       COUNT(*) FILTER (WHERE r.status = &#x27;completed&#x27;)                         AS visits_12m,
+       COUNT(*) FILTER (WHERE r.status = &#x27;cancelled&#x27;)                         AS cancels_12m,
+       COUNT(*) FILTER (WHERE r.status = &#x27;no_show&#x27;)                           AS noshows_12m,
+       COUNT(*) FILTER (WHERE r.status IN (&#x27;completed&#x27;,&#x27;cancelled&#x27;,&#x27;no_show&#x27;)) AS closed_12m,
+       CASE WHEN COUNT(*) FILTER (WHERE r.status IN (&#x27;completed&#x27;,&#x27;cancelled&#x27;,&#x27;no_show&#x27;)) = 0 THEN NULL
+            ELSE ROUND(COUNT(*) FILTER (WHERE r.status = &#x27;cancelled&#x27;)::numeric
+                 / COUNT(*) FILTER (WHERE r.status IN (&#x27;completed&#x27;,&#x27;cancelled&#x27;,&#x27;no_show&#x27;)), 4)
+       END                                                                    AS cancel_rate
+  FROM reservations r
+ WHERE r.guest_id IS NOT NULL
+   AND r.reservation_date &gt;= (CURRENT_DATE - INTERVAL &#x27;12 months&#x27;)::date
+   AND r.reservation_date &lt;= CURRENT_DATE
+ GROUP BY r.restaurant_id, r.guest_id;
+
+-- Flags from thresholds stored in restaurants.settings -&gt; &#x27;guest_flags&#x27;. Defaults match the host app.
+CREATE OR REPLACE FUNCTION guest_flags(p_restaurant UUID, p_guest UUID)
+RETURNS TABLE (frequent_guest BOOLEAN, frequent_canceller BOOLEAN, no_show_risk BOOLEAN)
+LANGUAGE sql STABLE SECURITY INVOKER AS $$
+  WITH cfg AS (
+    SELECT COALESCE((settings-&gt;&#x27;guest_flags&#x27;-&gt;&gt;&#x27;frequent_visits&#x27;)::int, 5)        AS frequent_visits,
+           COALESCE((settings-&gt;&#x27;guest_flags&#x27;-&gt;&gt;&#x27;cancel_count&#x27;)::int, 2)           AS cancel_count,
+           COALESCE((settings-&gt;&#x27;guest_flags&#x27;-&gt;&gt;&#x27;cancel_rate_pct&#x27;)::numeric, 30)   AS cancel_rate_pct,
+           COALESCE((settings-&gt;&#x27;guest_flags&#x27;-&gt;&gt;&#x27;min_bookings&#x27;)::int, 3)           AS min_bookings,
+           COALESCE((settings-&gt;&#x27;guest_flags&#x27;-&gt;&gt;&#x27;no_show_count&#x27;)::int, 2)          AS no_show_count
+      FROM restaurants WHERE id = p_restaurant
+  ), s AS (
+    SELECT * FROM guest_visit_stats WHERE restaurant_id = p_restaurant AND guest_id = p_guest
+  )
+  SELECT COALESCE(s.visits_12m, 0) &gt;= cfg.frequent_visits,
+         COALESCE(s.cancels_12m, 0) &gt;= cfg.cancel_count
+           OR (COALESCE(s.closed_12m, 0) &gt;= cfg.min_bookings
+               AND COALESCE(s.cancel_rate, 0) * 100 &gt;= cfg.cancel_rate_pct),
+         COALESCE(s.noshows_12m, 0) &gt;= cfg.no_show_count
+    FROM cfg LEFT JOIN s ON TRUE;
+$$;
+
+-- ---------- Print jobs for the outbound-only print agent ----------
+-- The cloud queues jobs; the agent on the restaurant network claims and completes them.
+CREATE TABLE IF NOT EXISTS print_jobs (
+  id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  site_id         TEXT NOT NULL,
+  restaurant_id   UUID REFERENCES restaurants(id) ON DELETE CASCADE,
+  printer_id      TEXT NOT NULL,
+  kind            TEXT NOT NULL CHECK (kind IN (&#x27;check&#x27;,&#x27;test&#x27;)),
+  payload         JSONB NOT NULL DEFAULT &#x27;{}&#x27;,
+  status          TEXT NOT NULL DEFAULT &#x27;pending&#x27; CHECK (status IN (&#x27;pending&#x27;,&#x27;claimed&#x27;,&#x27;done&#x27;,&#x27;failed&#x27;)),
+  attempts        INT NOT NULL DEFAULT 0,
+  error           TEXT,
+  claimed_by      TEXT,
+  claimed_at      TIMESTAMPTZ,
+  finished_at     TIMESTAMPTZ,
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_print_jobs_queue ON print_jobs(site_id, status, created_at);
+
+CREATE TABLE IF NOT EXISTS agent_heartbeats (
+  agent_id   TEXT PRIMARY KEY,
+  site_id    TEXT NOT NULL,
+  seen_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  printers   JSONB NOT NULL DEFAULT &#x27;{}&#x27;
+);
+
+-- Deny by default. The agent&#x27;s own database role and its policies are set up with the cloud project.
+ALTER TABLE print_jobs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE agent_heartbeats ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON print_jobs, agent_heartbeats FROM anon;
+
+COMMIT;
+</pre></main></body></html>

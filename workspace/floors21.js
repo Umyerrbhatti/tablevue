@@ -1,0 +1,14 @@
+const {chromium}=require('playwright');
+(async()=>{const b=await chromium.launch();const p=await b.newPage({viewport:{width:1280,height:900}});const errs=[];p.on('pageerror',e=>errs.push(e.message));
+await p.goto('file://'+process.cwd()+'/tablevue-ipad-v21.html');await p.click('.rl[title="Services"]');
+const out=[];const step=async(n,f)=>{try{await f();out.push('ok   '+n)}catch(e){out.push('FAIL '+n+' :: '+e.message.split('\n')[0])}};
+await step('create a first floor',async()=>{await p.fill('input[aria-label="New floor name"]','First floor');await p.click('button:text-is("Add floor")');const opts=await p.locator('select[aria-label="Floor to edit"] option').allInnerTexts();if(!opts.includes('First floor'))throw new Error(opts.join('|'))});
+await step('first floor starts empty in the floor view',async()=>{await p.click('.rl[title="Floor"]');const n=await p.locator('svg.fsvg g.tbl').count();if(n!==0)throw new Error('tables='+n)});
+await step('add a round 4-seat table to the first floor',async()=>{await p.click('.rl[title="Services"]');await p.click('button:text-is("4 seats") >> nth=1');await p.waitForTimeout(100);const t=await p.textContent('#content');if(!t.includes('T29'))throw new Error('no T29')});
+await step('drag the table on the canvas',async()=>{const g=p.locator('svg g[data-id="T29"]').first();const bb=await g.boundingBox();await p.mouse.move(bb.x+bb.width/2,bb.y+bb.height/2);await p.mouse.down();await p.mouse.move(bb.x+bb.width/2+60,bb.y+bb.height/2+30,{steps:5});await p.mouse.up();const tr=await p.locator('svg g[data-id="T29"]').first().getAttribute('transform');if(tr.startsWith('translate(380,220)'))throw new Error('did not move: '+tr)});
+await step('undo restores the position',async()=>{await p.click('button:text-is("Undo")');const tr=await p.locator('svg g[data-id="T29"]').first().getAttribute('transform');if(!tr.startsWith('translate(380,220)'))throw new Error('undo failed: '+tr)});
+await step('switch to ground floor: first-floor table not shown',async()=>{await p.selectOption('select[aria-label="Floor to edit"]',{index:0});const g=await p.locator('svg g[data-id="T29"]').count();if(g)throw new Error('leaked')});
+await step('join rule: add and list a pair on ground floor',async()=>{await p.click('button:text-is("Allow joining")');const t=await p.textContent('#content');if(!t.includes('Tables that can be joined'))throw new Error('no join section')});
+await step('floor view has a floor selector',async()=>{await p.click('.rl[title="Floor"]');const opts=await p.locator('select[aria-label="Floor"] option').count();if(opts<2)throw new Error('no floors in selector')});
+await p.close();await b.close();
+console.log(out.join('\n'));console.log(errs.length?'JS errors: '+errs.join(' | '):'no JS errors');})();

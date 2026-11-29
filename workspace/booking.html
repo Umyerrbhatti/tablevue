@@ -1,0 +1,133 @@
+<title>Book a table</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--bg:#0d0d0d;--card:#161616;--bdr:#2a2a2a;--txt:#f0ebe0;--mut:#9a948b;--gold:#c9973f;--bad:#e05252;--ok:#3db87a;--field:#1d1d1d}
+@media (prefers-color-scheme: light){:root:not([data-theme="dark"]){--bg:#fbf8f2;--card:#fff;--bdr:#e4ddd0;--txt:#1b1a18;--mut:#6b655c;--gold:#8a6420;--bad:#b02a2a;--ok:#1d7a4e;--field:#fff}}
+:root[data-theme="light"]{--bg:#fbf8f2;--card:#fff;--bdr:#e4ddd0;--txt:#1b1a18;--mut:#6b655c;--gold:#8a6420;--bad:#b02a2a;--ok:#1d7a4e;--field:#fff}
+:root{color-scheme:light dark}
+body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.5 Inter,system-ui,sans-serif;padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) 32px max(16px,env(safe-area-inset-left))}
+main{max-width:520px;margin:0 auto}
+h1{font:700 22px 'Space Grotesk',system-ui,sans-serif;margin:0}
+.card{background:var(--card);border:1px solid var(--bdr);border-radius:14px;padding:16px;margin-top:14px}
+.lbl{font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:.05em;margin:12px 0 4px}
+input,select,textarea{width:100%;box-sizing:border-box;background:var(--field);color:var(--txt);border:1px solid var(--bdr);border-radius:10px;padding:11px 12px;font:inherit}
+input.err,select.err{border-color:var(--bad)}
+.err-t{color:var(--bad);font-size:12px;margin-top:4px;min-height:0}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.btn{display:block;width:100%;text-align:center;padding:13px;border-radius:12px;background:var(--gold);color:#000;font-weight:700;border:0;font:inherit;margin-top:16px;cursor:pointer;text-decoration:none;box-sizing:border-box}
+.btn.out{background:transparent;color:var(--gold);border:1px solid var(--bdr)}
+.muted{color:var(--mut);font-size:13px}
+.stepper{display:flex;align-items:center;gap:12px}
+.stepper button{width:44px;height:44px;border-radius:10px;border:1px solid var(--bdr);background:var(--field);color:var(--txt);font-size:20px}
+.slots{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px}
+.slot{padding:10px;border-radius:10px;border:1px solid var(--bdr);background:var(--field);color:var(--txt);font:inherit;font-size:13px}
+.slot.on{border-color:var(--gold);color:var(--gold)}
+.hdr{display:flex;gap:12px;align-items:center}
+.logo{width:56px;height:56px;border-radius:12px;object-fit:cover;background:var(--field);border:1px solid var(--bdr);flex-shrink:0}
+.notice{border:1px solid var(--bdr);border-radius:12px;padding:14px;margin-top:14px}
+@media (max-width:380px){.two{grid-template-columns:1fr}}
+</style>
+<main id="app"><p class="muted">Loading…</p></main>
+<script>
+// The server injects window.TV_BOOKING with the restaurant's current settings.
+var DEMO={
+  restaurant:{name:'Kilo Jeddah',logo:'',address:'King Abdullah Road, Jeddah',mapsQuery:'Kilo Jeddah, Jeddah',phone:'+966 12 000 0000',email:'bookings@kilojeddah.example'},
+  online:{open:true,maxParty:8,largeMsg:'For parties larger than 8, please call or email us so we can plan your table.',contact:'both'},
+  services:[{name:'Morning',start:420,end:660,step:30},{name:'Lunch',start:720,end:930,step:15},{name:'Dinner',start:1080,end:1410,step:15}]
+};
+var C=window.TV_BOOKING||(location.search.indexOf('demo=1')>=0?DEMO:null);
+
+function h(tag,attrs){
+  var e=document.createElement(tag);attrs=attrs||{};
+  Object.keys(attrs).forEach(function(k){if(k==='class')e.className=attrs[k];else if(k.slice(0,2)==='on')e.addEventListener(k.slice(2),attrs[k]);else e.setAttribute(k,attrs[k])});
+  for(var i=2;i<arguments.length;i++){var c=arguments[i];if(c==null||c===false)continue;(Array.isArray(c)?c:[c]).forEach(function(x){if(x!=null&&x!==false)e.appendChild(typeof x==='string'?document.createTextNode(x):x)})}
+  return e;
+}
+function fmt(m){var hh=Math.floor(m/60)%24,mm=m%60;return ((hh%12)||12)+':'+(mm<10?'0':'')+mm+(hh>=12?' PM':' AM')}
+function iso(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
+function phoneDigits(s){return String(s||'').replace(/\D/g,'')}
+function contactBlock(){
+  var r=C.restaurant,ch=C.online.contact||'both',items=[];
+  if((ch==='phone'||ch==='both')&&r.phone)items.push(h('a',{class:'btn',href:'tel:'+r.phone.replace(/\s/g,'')},'Call '+r.phone));
+  if((ch==='email'||ch==='both')&&r.email)items.push(h('a',{class:'btn out',href:'mailto:'+r.email},'Email '+r.email));
+  return items;
+}
+function header(){
+  var r=C.restaurant;
+  return h('div',{class:'hdr'},r.logo?h('img',{class:'logo',src:r.logo,alt:''}):h('div',{class:'logo',style:'display:flex;align-items:center;justify-content:center;font-weight:800;color:var(--gold)'},r.name.charAt(0)),
+    h('div',null,h('h1',null,r.name),r.address?h('div',{class:'muted'},r.address):null));
+}
+function closedView(){
+  var app=document.getElementById('app');app.replaceChildren(header(),
+    h('div',{class:'notice'},h('b',null,'Online booking is closed right now.'),h('div',{class:'muted',style:'margin-top:6px'},'Please contact the restaurant directly to book your table.')),
+    h('div',null,contactBlock()));
+}
+function largeView(party){
+  var app=document.getElementById('app');
+  app.replaceChildren(header(),
+    h('div',{class:'notice'},h('b',null,'Your party of '+party+' needs a personal booking.'),h('div',{class:'muted',style:'margin-top:6px'},C.online.largeMsg.replace('{max}',C.online.maxParty))),
+    h('div',null,contactBlock()),
+    h('button',{class:'btn out',onclick:render},'Change party size'));
+}
+function doneView(name,date,time,party){
+  var app=document.getElementById('app');
+  app.replaceChildren(header(),
+    h('div',{class:'card'},h('div',{class:'lbl'},'Request received'),
+      h('h2',{style:'margin:4px 0 8px;font-size:18px'},'Thank you, '+name+'.'),
+      h('div',null,date+' · '+time+' · '+party+' guests'),
+      h('div',{class:'muted',style:'margin-top:10px'},'The restaurant will confirm your table. Once confirmed, you will receive your confirmation and entry code by WhatsApp or email.')));
+}
+function render(){
+  if(!C){var a=document.getElementById('app');a.replaceChildren(h('div',{class:'notice'},h('b',null,'This booking link is not valid.'),h('div',{class:'muted'},'Please check the link or contact the restaurant.')));return}
+  if(!C.online.open){closedView();return}
+  var app=document.getElementById('app');
+  var today=iso(new Date());
+  var date=h('input',{type:'date',min:today,value:today,'aria-label':'Date'});
+  var party=2,partyLbl=h('b',{style:'min-width:32px;text-align:center;font-size:18px'},'2');
+  var time=null,slotBox=h('div',{class:'slots'});
+  var name=h('input',{placeholder:'Your name','aria-label':'Your name',autocomplete:'name'});
+  var phone=h('input',{placeholder:'+966 5x xxx xxxx','aria-label':'Phone',inputmode:'tel',autocomplete:'tel'});
+  var email=h('input',{placeholder:'Email (optional)','aria-label':'Email',inputmode:'email',autocomplete:'email'});
+  var req=h('textarea',{rows:2,placeholder:'Allergies, occasion, seating preference (optional)','aria-label':'Requests'});
+  var err=h('div',{class:'err-t',role:'alert'});
+  function slots(){
+    slotBox.replaceChildren();time=null;
+    var list=[];
+    C.services.forEach(function(s){for(var m=s.start;m<s.end;m+=s.step)list.push({m:m,s:s.name})});
+    var now=new Date(),nowMin=now.getHours()*60+now.getMinutes();
+    list.forEach(function(x){
+      if(date.value===today&&x.m<nowMin+15)return;
+      slotBox.appendChild(h('button',{class:'slot',type:'button','aria-pressed':'false',onclick:function(){
+        time=x.m;[].forEach.call(slotBox.children,function(b){b.classList.remove('on');b.setAttribute('aria-pressed','false')});
+        this.classList.add('on');this.setAttribute('aria-pressed','true');err.textContent='';
+      }},fmt(x.m)));
+    });
+    if(!slotBox.children.length)slotBox.appendChild(h('div',{class:'muted'},'No times left today. Choose another date.'));
+  }
+  date.addEventListener('change',slots);
+  slots();
+  var minus=h('button',{type:'button','aria-label':'Fewer guests',onclick:function(){party=Math.max(1,party-1);partyLbl.textContent=party}},'−');
+  var plus=h('button',{type:'button','aria-label':'More guests',onclick:function(){party=Math.min(20,party+1);partyLbl.textContent=party;if(party>C.online.maxParty){largeView(party)}}},'+');
+  var submit=h('button',{class:'btn',type:'button',onclick:function(){
+    var bad=[];
+    [name,phone,email].forEach(function(i){i.classList.remove('err')});
+    if(!name.value.trim()){name.classList.add('err');bad.push('Please enter your name.')}
+    if(phoneDigits(phone.value).length<7){phone.classList.add('err');bad.push('Please enter a valid phone number.')}
+    if(email.value.trim()&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.value.trim())){email.classList.add('err');bad.push('Please enter a valid email, or leave it empty.')}
+    if(!date.value||date.value<today){bad.push('Please choose a date from today onward.')}
+    if(time==null)bad.push('Please choose a time.');
+    if(bad.length){err.textContent=bad.join(' ');return}
+    doneView(name.value.trim(),date.value,fmt(time),party);
+  }},'Request this table');
+  app.replaceChildren(header(),
+    h('div',{class:'card'},
+      h('div',{class:'lbl'},'Date'),date,
+      h('div',{class:'lbl'},'Guests'),h('div',{class:'stepper'},minus,partyLbl,plus),
+      h('div',{class:'lbl'},'Time'),slotBox,
+      h('div',{class:'lbl'},'Your details'),h('div',{class:'two'},name,phone),email,
+      h('div',{class:'lbl'},'Requests'),req,
+      err,submit),
+    h('div',{class:'muted',style:'text-align:center;margin-top:14px'},'Booking is confirmed by the restaurant. Your entry code comes by WhatsApp or email.'));
+}
+render();
+</script>

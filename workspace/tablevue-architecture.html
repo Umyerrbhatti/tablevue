@@ -1,0 +1,970 @@
+<title>TableVue Architecture</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+
+<style>
+:root {
+  --bg: #0A0A0F;
+  --surf: #111118;
+  --card: #16161E;
+  --bdr: #22222E;
+  --bdr2: #2C2C3A;
+  --gold: #C9973F;
+  --gold-lt: #E8B55A;
+  --txt: #F0EBE0;
+  --muted: #7A7590;
+  --dim: #4A4860;
+  --ok: #3DB87A;
+  --warn: #E8773F;
+  --info: #4A9EDB;
+  --purple: #9B72DB;
+  --pink: #E05280;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --bg: #F5F5F8;
+    --surf: #FFFFFF;
+    --card: #FAFAFA;
+    --bdr: #E2E2EA;
+    --bdr2: #CCCCD8;
+    --txt: #111118;
+    --muted: #6B6B80;
+    --dim: #A0A0B0;
+    color-scheme: light;
+  }
+}
+:root[data-theme="dark"] { color-scheme: dark; }
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  background: var(--bg);
+  color: var(--txt);
+  font-family: 'Inter', system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 1.6;
+  padding: 0 max(16px, env(safe-area-inset-left,0px));
+  padding-right: max(16px, env(safe-area-inset-right,0px));
+  padding-block: 32px;
+  min-height: 100vh;
+}
+
+/* Page header */
+.page-hd {
+  max-width: 1100px;
+  margin: 0 auto 36px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.page-title {
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: clamp(1.5rem, 4vw, 2.2rem);
+  font-weight: 700;
+  color: var(--txt);
+  letter-spacing: -0.5px;
+  line-height: 1.1;
+}
+.page-title span { color: var(--gold); }
+.page-sub { font-size: 13px; color: var(--muted); margin-top: 6px; }
+.version-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  background: var(--card);
+  border: 1px solid var(--bdr);
+  border-radius: 20px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  color: var(--gold);
+  flex-shrink: 0;
+  margin-top: 4px;
+}
+.v-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
+
+/* Section */
+.section {
+  max-width: 1100px;
+  margin: 0 auto 32px;
+}
+.section-title {
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 14px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.section-title::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--bdr);
+}
+
+/* App layer cards */
+.app-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+  margin-bottom: 20px;
+}
+.app-card {
+  background: var(--card);
+  border: 1px solid var(--bdr);
+  border-radius: 12px;
+  padding: 18px 20px;
+  position: relative;
+  overflow: hidden;
+}
+.app-card::before {
+  content: '';
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 3px;
+  background: var(--accent);
+}
+.app-icon { font-size: 22px; margin-bottom: 8px; }
+.app-name {
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--txt);
+  margin-bottom: 3px;
+}
+.app-desc { font-size: 12px; color: var(--muted); margin-bottom: 10px; }
+.app-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.tag {
+  display: inline-block;
+  padding: 2px 7px;
+  background: var(--bg);
+  border: 1px solid var(--bdr2);
+  border-radius: 4px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  color: var(--dim);
+}
+.tag.hi { color: var(--accent); border-color: var(--accent); background: transparent; opacity: 0.8; }
+
+/* API layer */
+.api-layer {
+  background: var(--card);
+  border: 1px solid var(--bdr2);
+  border-radius: 12px;
+  padding: 16px 20px;
+  margin-bottom: 20px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.api-label {
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--gold);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.api-items { display: flex; flex-wrap: wrap; gap: 8px; flex: 1; }
+.api-pill {
+  padding: 4px 10px;
+  background: var(--bg);
+  border: 1px solid var(--bdr2);
+  border-radius: 6px;
+  font-size: 11px;
+  color: var(--txt);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.api-pill .dot {
+  width: 5px; height: 5px;
+  border-radius: 50%;
+  background: var(--gold);
+}
+
+/* DB Schema grid */
+.db-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 12px;
+}
+.db-table {
+  background: var(--card);
+  border: 1px solid var(--bdr);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.db-thead {
+  background: var(--surf);
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 1px solid var(--bdr);
+}
+.db-tname {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--txt);
+  flex: 1;
+}
+.db-tier {
+  font-size: 9px;
+  padding: 1px 6px;
+  border-radius: 20px;
+  background: var(--bg);
+  border: 1px solid var(--bdr2);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.db-fields {
+  padding: 8px 0;
+}
+.db-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 12px;
+  font-size: 11px;
+}
+.db-field-name {
+  font-family: 'JetBrains Mono', monospace;
+  color: var(--muted);
+  min-width: 0;
+  flex: 1;
+  truncate: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.db-field-name.pk { color: var(--gold); }
+.db-field-name.fk { color: var(--info); }
+.db-field-type {
+  font-size: 9px;
+  color: var(--dim);
+  flex-shrink: 0;
+  font-family: 'JetBrains Mono', monospace;
+}
+.db-field-pk {
+  font-size: 8px;
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: rgba(201,151,63,0.15);
+  color: var(--gold);
+  flex-shrink: 0;
+}
+.db-field-fk {
+  font-size: 8px;
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: rgba(74,158,219,0.15);
+  color: var(--info);
+  flex-shrink: 0;
+}
+.db-more {
+  padding: 4px 12px 8px;
+  font-size: 10px;
+  color: var(--dim);
+}
+
+/* POS section */
+.pos-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 14px;
+}
+.pos-card {
+  background: var(--card);
+  border: 1px solid var(--bdr);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.pos-head {
+  padding: 12px 14px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-bottom: 1px solid var(--bdr);
+}
+.pos-logo {
+  width: 32px; height: 32px;
+  border-radius: 7px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  flex-shrink: 0;
+  background: var(--bg);
+  border: 1px solid var(--bdr2);
+}
+.pos-name {
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--txt);
+}
+.pos-region {
+  font-size: 10px;
+  color: var(--muted);
+  margin-top: 1px;
+}
+.pos-body { padding: 10px 14px; }
+.pos-row-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--bdr);
+  font-size: 11px;
+}
+.pos-row-item:last-child { border-bottom: none; }
+.pos-row-label { color: var(--muted); }
+.pos-row-val {
+  font-family: 'JetBrains Mono', monospace;
+  color: var(--txt);
+  font-size: 10px;
+  text-align: right;
+  max-width: 60%;
+  word-break: break-all;
+}
+.pos-row-val.ok { color: var(--ok); }
+.pos-row-val.warn { color: var(--warn); }
+.pos-endpoints {
+  margin-top: 8px;
+  padding: 8px 10px;
+  background: var(--bg);
+  border-radius: 6px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 9px;
+  color: var(--dim);
+  line-height: 1.8;
+}
+.pos-endpoints span { color: var(--ok); }
+
+/* Architecture flow */
+.flow-wrap {
+  background: var(--card);
+  border: 1px solid var(--bdr);
+  border-radius: 12px;
+  padding: 24px;
+  overflow-x: auto;
+}
+.flow {
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+  min-width: 600px;
+}
+.flow-node {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  position: relative;
+}
+.flow-node:not(:last-child)::after {
+  content: '→';
+  position: absolute;
+  right: -14px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--dim);
+  font-size: 18px;
+  z-index: 1;
+}
+.flow-box {
+  background: var(--bg);
+  border: 1px solid var(--bdr2);
+  border-radius: 8px;
+  padding: 10px 12px;
+  text-align: center;
+  width: 100%;
+}
+.flow-box-title {
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--txt);
+  margin-bottom: 4px;
+}
+.flow-box-sub { font-size: 10px; color: var(--muted); }
+.flow-label {
+  font-size: 9px;
+  color: var(--dim);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+/* RLS box */
+.rls-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.rls-box {
+  background: var(--card);
+  border: 1px solid var(--bdr);
+  border-radius: 10px;
+  padding: 14px 16px;
+}
+.rls-title {
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--gold);
+  margin-bottom: 8px;
+}
+.rls-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.rls-item::before {
+  content: '✓';
+  color: var(--ok);
+  flex-shrink: 0;
+  font-weight: 700;
+}
+
+/* Connector arrows */
+.connector-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  margin: 8px 0;
+  color: var(--dim);
+  font-size: 20px;
+}
+.down-arrow {
+  width: 2px;
+  height: 20px;
+  background: var(--bdr2);
+  margin: 0 auto;
+}
+
+/* Tenant hierarchy */
+.tenant-tree {
+  background: var(--card);
+  border: 1px solid var(--bdr);
+  border-radius: 12px;
+  padding: 20px 24px;
+}
+.tier-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+.tier-label {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  color: var(--muted);
+  width: 56px;
+  flex-shrink: 0;
+  text-align: right;
+}
+.tier-node {
+  padding: 6px 14px;
+  border-radius: 20px;
+  font-size: 12px;
+  font-weight: 600;
+  font-family: 'Space Grotesk', sans-serif;
+  border: 1px solid var(--bdr2);
+  background: var(--bg);
+  color: var(--txt);
+  white-space: nowrap;
+}
+.tier-sep {
+  color: var(--dim);
+  font-size: 11px;
+}
+.tier-arrow {
+  font-size: 11px;
+  color: var(--bdr2);
+  flex-shrink: 0;
+}
+
+/* Footer */
+.page-footer {
+  max-width: 1100px;
+  margin: 32px auto 0;
+  padding-top: 20px;
+  border-top: 1px solid var(--bdr);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  color: var(--dim);
+}
+.footer-badges { display: flex; gap: 8px; flex-wrap: wrap; }
+.f-badge {
+  padding: 3px 10px;
+  border: 1px solid var(--bdr2);
+  border-radius: 20px;
+  color: var(--muted);
+  font-size: 10px;
+}
+.f-badge.go { border-color: rgba(61,184,122,0.4); color: var(--ok); }
+
+@media (max-width: 700px) {
+  .app-row { grid-template-columns: 1fr; }
+  .rls-row { grid-template-columns: 1fr; }
+  .db-grid { grid-template-columns: 1fr; }
+  .pos-row { grid-template-columns: 1fr; }
+  .flow { flex-direction: column; min-width: unset; }
+  .flow-node:not(:last-child)::after { content: '↓'; right: unset; left: 50%; top: unset; bottom: -18px; transform: translateX(-50%); }
+  .flow-node { margin-bottom: 20px; }
+}
+</style>
+
+<!-- PAGE HEADER -->
+<header class="page-hd">
+  <div>
+    <h1 class="page-title">TableVue <span>Architecture</span></h1>
+    <p class="page-sub">SaaS multi-tenant data model · POS integration layer · 3-app stack</p>
+  </div>
+  <div class="version-pill"><span class="v-dot"></span> v1.0 · Supabase-ready</div>
+</header>
+
+<!-- SECTION: 3-APP STACK -->
+<section class="section">
+  <h2 class="section-title">Application Layer — 3 Client Apps</h2>
+  <div class="app-row">
+    <div class="app-card" style="--accent:#C9973F">
+      <div class="app-icon">📱</div>
+      <div class="app-name">Guest Mobile App</div>
+      <div class="app-desc">iOS · Android · PWA — public-facing reservation flow</div>
+      <div class="app-tags">
+        <span class="tag">React Native</span>
+        <span class="tag">360° pano</span>
+        <span class="tag">Floor plan</span>
+        <span class="tag">Booking flow</span>
+        <span class="tag hi">Guest auth</span>
+      </div>
+    </div>
+    <div class="app-card" style="--accent:#4A9EDB">
+      <div class="app-icon">🖥️</div>
+      <div class="app-name">Management Portal</div>
+      <div class="app-desc">Web — restaurant managers, ops team, admins</div>
+      <div class="app-tags">
+        <span class="tag">Next.js</span>
+        <span class="tag">Dashboard</span>
+        <span class="tag">Reservations</span>
+        <span class="tag">Guest CRM</span>
+        <span class="tag hi">Staff auth</span>
+      </div>
+    </div>
+    <div class="app-card" style="--accent:#3DB87A">
+      <div class="app-icon">📋</div>
+      <div class="app-name">iPad Host Stand</div>
+      <div class="app-desc">iPad landscape — host floor operations, real-time</div>
+      <div class="app-tags">
+        <span class="tag">React / PWA</span>
+        <span class="tag">Floor SVG</span>
+        <span class="tag">Waitlist</span>
+        <span class="tag">Walk-ins</span>
+        <span class="tag hi">WebSocket</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- SECTION: API + REALTIME -->
+<section class="section">
+  <h2 class="section-title">Backend · API + Real-time Layer</h2>
+  <div class="api-layer">
+    <div class="api-label">Supabase</div>
+    <div class="api-items">
+      <div class="api-pill"><span class="dot"></span>PostgREST — Auto REST API</div>
+      <div class="api-pill"><span class="dot"></span>Realtime — WebSocket sync</div>
+      <div class="api-pill"><span class="dot"></span>Auth — JWT + RLS</div>
+      <div class="api-pill"><span class="dot"></span>Storage — covers + menus</div>
+      <div class="api-pill"><span class="dot"></span>Edge Functions — POS adapters</div>
+      <div class="api-pill"><span class="dot"></span>pg_cron — analytics jobs</div>
+    </div>
+  </div>
+</section>
+
+<!-- SECTION: MULTI-TENANT HIERARCHY -->
+<section class="section">
+  <h2 class="section-title">Multi-Tenant Hierarchy</h2>
+  <div class="tenant-tree">
+    <div class="tier-row">
+      <span class="tier-label">Tier 1</span>
+      <div class="tier-node" style="background:rgba(201,151,63,0.1);border-color:rgba(201,151,63,0.4);color:var(--gold)">🏢 Organization</div>
+      <span class="tier-sep">e.g. Kilo Hospitality Group</span>
+    </div>
+    <div class="tier-row" style="padding-left:72px">
+      <span class="tier-arrow">└─</span>
+      <div class="tier-node">🍽️ Restaurant A</div>
+      <div class="tier-node">🍽️ Restaurant B</div>
+      <div class="tier-node">🍽️ Restaurant C</div>
+      <div class="tier-node">🍽️ Restaurant D</div>
+      <span class="tier-sep" style="font-size:11px">up to unlimited</span>
+    </div>
+    <div class="tier-row" style="padding-left:120px;margin-top:4px">
+      <span class="tier-arrow">└─</span>
+      <div class="tier-node" style="font-size:11px;padding:4px 10px">👤 Guests (org-scoped)</div>
+      <div class="tier-node" style="font-size:11px;padding:4px 10px">📅 Reservations</div>
+      <div class="tier-node" style="font-size:11px;padding:4px 10px">🗺️ Floor Plans</div>
+      <div class="tier-node" style="font-size:11px;padding:4px 10px">🧾 POS Checks</div>
+    </div>
+  </div>
+</section>
+
+<!-- SECTION: DB SCHEMA -->
+<section class="section">
+  <h2 class="section-title">Database Schema — 9 Tiers · 20 Tables</h2>
+  <div class="db-grid">
+
+    <!-- T1 organizations -->
+    <div class="db-table">
+      <div class="db-thead">
+        <span class="db-tname">organizations</span>
+        <span class="db-tier">T1 · Tenancy</span>
+      </div>
+      <div class="db-fields">
+        <div class="db-field"><span class="db-field-name pk">id</span><span class="db-field-pk">PK</span><span class="db-field-type">uuid</span></div>
+        <div class="db-field"><span class="db-field-name">name</span><span class="db-field-type">text</span></div>
+        <div class="db-field"><span class="db-field-name">slug</span><span class="db-field-type">text</span></div>
+        <div class="db-field"><span class="db-field-name">plan</span><span class="db-field-type">enum</span></div>
+        <div class="db-field"><span class="db-field-name">settings</span><span class="db-field-type">jsonb</span></div>
+      </div>
+    </div>
+
+    <!-- T1 staff_profiles -->
+    <div class="db-table">
+      <div class="db-thead">
+        <span class="db-tname">staff_profiles</span>
+        <span class="db-tier">T1 · Auth</span>
+      </div>
+      <div class="db-fields">
+        <div class="db-field"><span class="db-field-name pk">id</span><span class="db-field-pk">PK</span><span class="db-field-type">uuid</span></div>
+        <div class="db-field"><span class="db-field-name fk">user_id</span><span class="db-field-fk">FK</span><span class="db-field-type">auth.users</span></div>
+        <div class="db-field"><span class="db-field-name fk">org_id</span><span class="db-field-fk">FK</span><span class="db-field-type">orgs</span></div>
+        <div class="db-field"><span class="db-field-name">role</span><span class="db-field-type">enum</span></div>
+        <div class="db-field"><span class="db-field-name">permissions</span><span class="db-field-type">jsonb</span></div>
+      </div>
+    </div>
+
+    <!-- T2 restaurants -->
+    <div class="db-table">
+      <div class="db-thead">
+        <span class="db-tname">restaurants</span>
+        <span class="db-tier">T2 · Properties</span>
+      </div>
+      <div class="db-fields">
+        <div class="db-field"><span class="db-field-name pk">id</span><span class="db-field-pk">PK</span><span class="db-field-type">uuid</span></div>
+        <div class="db-field"><span class="db-field-name fk">org_id</span><span class="db-field-fk">FK</span><span class="db-field-type">orgs</span></div>
+        <div class="db-field"><span class="db-field-name">name, slug</span><span class="db-field-type">text</span></div>
+        <div class="db-field"><span class="db-field-name">timezone</span><span class="db-field-type">text</span></div>
+        <div class="db-field"><span class="db-field-name">settings</span><span class="db-field-type">jsonb</span></div>
+      </div>
+    </div>
+
+    <!-- T3 tables -->
+    <div class="db-table">
+      <div class="db-thead">
+        <span class="db-tname">tables</span>
+        <span class="db-tier">T3 · Floor Plan</span>
+      </div>
+      <div class="db-fields">
+        <div class="db-field"><span class="db-field-name pk">id</span><span class="db-field-pk">PK</span><span class="db-field-type">uuid</span></div>
+        <div class="db-field"><span class="db-field-name fk">restaurant_id</span><span class="db-field-fk">FK</span></div>
+        <div class="db-field"><span class="db-field-name fk">section_id</span><span class="db-field-fk">FK</span></div>
+        <div class="db-field"><span class="db-field-name">seats_min, seats_max</span><span class="db-field-type">int</span></div>
+        <div class="db-field"><span class="db-field-name">status</span><span class="db-field-type">enum</span></div>
+        <div class="db-field"><span class="db-field-name">pos_table_id</span><span class="db-field-type">text</span></div>
+      </div>
+    </div>
+
+    <!-- T4 guests -->
+    <div class="db-table">
+      <div class="db-thead">
+        <span class="db-tname">guests</span>
+        <span class="db-tier">T4 · CRM</span>
+      </div>
+      <div class="db-fields">
+        <div class="db-field"><span class="db-field-name pk">id</span><span class="db-field-pk">PK</span><span class="db-field-type">uuid</span></div>
+        <div class="db-field"><span class="db-field-name fk">org_id</span><span class="db-field-fk">FK</span><span class="db-field-type">orgs</span></div>
+        <div class="db-field"><span class="db-field-name">name, phone, email</span></div>
+        <div class="db-field"><span class="db-field-name">tags[]</span><span class="db-field-type">text[]</span></div>
+        <div class="db-field"><span class="db-field-name">total_visits</span><span class="db-field-type">int</span></div>
+        <div class="db-field"><span class="db-field-name">lifetime_spend</span><span class="db-field-type">numeric</span></div>
+      </div>
+    </div>
+
+    <!-- T5 reservations -->
+    <div class="db-table">
+      <div class="db-thead">
+        <span class="db-tname">reservations</span>
+        <span class="db-tier">T5 · Core</span>
+      </div>
+      <div class="db-fields">
+        <div class="db-field"><span class="db-field-name pk">id</span><span class="db-field-pk">PK</span></div>
+        <div class="db-field"><span class="db-field-name fk">restaurant_id, guest_id</span><span class="db-field-fk">FK</span></div>
+        <div class="db-field"><span class="db-field-name fk">table_id</span><span class="db-field-fk">FK</span></div>
+        <div class="db-field"><span class="db-field-name">date, time, party_size</span></div>
+        <div class="db-field"><span class="db-field-name">status</span><span class="db-field-type">enum</span></div>
+        <div class="db-field"><span class="db-field-name">source</span><span class="db-field-type">enum</span></div>
+      </div>
+    </div>
+
+    <!-- T6 waitlist -->
+    <div class="db-table">
+      <div class="db-thead">
+        <span class="db-tname">waitlist_entries</span>
+        <span class="db-tier">T6 · Waitlist</span>
+      </div>
+      <div class="db-fields">
+        <div class="db-field"><span class="db-field-name pk">id</span><span class="db-field-pk">PK</span></div>
+        <div class="db-field"><span class="db-field-name fk">restaurant_id, guest_id</span><span class="db-field-fk">FK</span></div>
+        <div class="db-field"><span class="db-field-name">party_size</span><span class="db-field-type">int</span></div>
+        <div class="db-field"><span class="db-field-name">status</span><span class="db-field-type">enum</span></div>
+        <div class="db-field"><span class="db-field-name">est_wait_mins</span><span class="db-field-type">int</span></div>
+      </div>
+    </div>
+
+    <!-- T7 pos_integrations -->
+    <div class="db-table">
+      <div class="db-thead">
+        <span class="db-tname">pos_integrations</span>
+        <span class="db-tier">T7 · POS</span>
+      </div>
+      <div class="db-fields">
+        <div class="db-field"><span class="db-field-name pk">id</span><span class="db-field-pk">PK</span></div>
+        <div class="db-field"><span class="db-field-name fk">restaurant_id</span><span class="db-field-fk">FK</span></div>
+        <div class="db-field"><span class="db-field-name">provider</span><span class="db-field-type">enum</span></div>
+        <div class="db-field"><span class="db-field-name">config</span><span class="db-field-type">jsonb</span></div>
+        <div class="db-field"><span class="db-field-name">sync_direction</span><span class="db-field-type">enum</span></div>
+        <div class="db-field"><span class="db-field-name">status</span><span class="db-field-type">enum</span></div>
+      </div>
+    </div>
+
+    <!-- T8 analytics_events -->
+    <div class="db-table">
+      <div class="db-thead">
+        <span class="db-tname">analytics_events</span>
+        <span class="db-tier">T8 · Analytics</span>
+      </div>
+      <div class="db-fields">
+        <div class="db-field"><span class="db-field-name pk">id</span><span class="db-field-pk">PK</span></div>
+        <div class="db-field"><span class="db-field-name fk">restaurant_id</span><span class="db-field-fk">FK</span></div>
+        <div class="db-field"><span class="db-field-name">event_type</span><span class="db-field-type">text</span></div>
+        <div class="db-field"><span class="db-field-name">payload</span><span class="db-field-type">jsonb</span></div>
+        <div class="db-field"><span class="db-field-name" style="color:var(--warn)">PARTITIONED</span><span class="db-field-type">monthly</span></div>
+      </div>
+    </div>
+
+    <!-- T9 webhooks -->
+    <div class="db-table">
+      <div class="db-thead">
+        <span class="db-tname">webhook_endpoints</span>
+        <span class="db-tier">T9 · Webhooks</span>
+      </div>
+      <div class="db-fields">
+        <div class="db-field"><span class="db-field-name pk">id</span><span class="db-field-pk">PK</span></div>
+        <div class="db-field"><span class="db-field-name fk">restaurant_id</span><span class="db-field-fk">FK</span></div>
+        <div class="db-field"><span class="db-field-name">url</span><span class="db-field-type">text</span></div>
+        <div class="db-field"><span class="db-field-name">events[]</span><span class="db-field-type">text[]</span></div>
+        <div class="db-field"><span class="db-field-name">secret</span><span class="db-field-type">text</span></div>
+      </div>
+    </div>
+
+  </div>
+</section>
+
+<!-- SECTION: RLS POLICIES -->
+<section class="section">
+  <h2 class="section-title">Row Level Security — Multi-Tenant Isolation</h2>
+  <div class="rls-row">
+    <div class="rls-box">
+      <div class="rls-title">What RLS enforces</div>
+      <div class="rls-item">Staff see only their own org's restaurants</div>
+      <div class="rls-item">Reservations visible only for accessible restaurants</div>
+      <div class="rls-item">Guest CRM scoped to org — shared across all properties</div>
+      <div class="rls-item">POS integrations — managers & above only</div>
+      <div class="rls-item">Analytics events scoped to restaurant</div>
+    </div>
+    <div class="rls-box">
+      <div class="rls-title">How it works</div>
+      <div class="rls-item">Supabase JWT → <code style="font-family:monospace;font-size:10px;color:var(--gold)">auth.uid()</code> in every policy</div>
+      <div class="rls-item">Staff profiles join tables via org_id check</div>
+      <div class="rls-item">staff_restaurant_access controls per-property access</div>
+      <div class="rls-item">Role field on staff_profile: owner/admin/manager/host</div>
+      <div class="rls-item">Zero data leaks between organizations — enforced at DB layer</div>
+    </div>
+  </div>
+</section>
+
+<!-- SECTION: POS INTEGRATION -->
+<section class="section">
+  <h2 class="section-title">POS Integration Adapters — 4 Priority Systems</h2>
+  <div class="pos-row">
+
+    <!-- Revel -->
+    <div class="pos-card">
+      <div class="pos-head">
+        <div class="pos-logo">🍎</div>
+        <div>
+          <div class="pos-name">Revel Systems</div>
+          <div class="pos-region">US · iPad POS · REST API</div>
+        </div>
+      </div>
+      <div class="pos-body">
+        <div class="pos-row-item"><span class="pos-row-label">Auth</span><span class="pos-row-val">api_key + api_secret headers</span></div>
+        <div class="pos-row-item"><span class="pos-row-label">Base URL</span><span class="pos-row-val ok">&lt;domain&gt;.revelup.com/resources/</span></div>
+        <div class="pos-row-item"><span class="pos-row-label">Sync</span><span class="pos-row-val ok">Bidirectional</span></div>
+        <div class="pos-endpoints">
+          <span>GET</span> /OrderHistory/ &nbsp;&nbsp;&nbsp;→ sync checks<br>
+          <span>GET</span> /TableLayout/ &nbsp;&nbsp;&nbsp;→ sync tables<br>
+          <span>GET</span> /Product/ &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;→ menu sync<br>
+          <span>POST</span> /Order/ &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;→ push booking
+        </div>
+      </div>
+    </div>
+
+    <!-- Oracle MICROS -->
+    <div class="pos-card">
+      <div class="pos-head">
+        <div class="pos-logo">🔴</div>
+        <div>
+          <div class="pos-name">Oracle MICROS</div>
+          <div class="pos-region">Global · On-premise · SOAP/XML</div>
+        </div>
+      </div>
+      <div class="pos-body">
+        <div class="pos-row-item"><span class="pos-row-label">Auth</span><span class="pos-row-val">operator_id in SOAP envelope</span></div>
+        <div class="pos-row-item"><span class="pos-row-label">Port</span><span class="pos-row-val ok">:9444 (self-hosted)</span></div>
+        <div class="pos-row-item"><span class="pos-row-label">Protocol</span><span class="pos-row-val warn">SOAP/XML legacy</span></div>
+        <div class="pos-endpoints">
+          <span>OP</span> QueryOrderMenu &nbsp;&nbsp;&nbsp;&nbsp;→ menu<br>
+          <span>OP</span> PostTransactions &nbsp;&nbsp;→ push check<br>
+          <span>OP</span> GetTableStatus &nbsp;&nbsp;&nbsp;&nbsp;→ occupancy
+        </div>
+      </div>
+    </div>
+
+    <!-- Oracle Simphony -->
+    <div class="pos-card">
+      <div class="pos-head">
+        <div class="pos-logo">☁️</div>
+        <div>
+          <div class="pos-name">Oracle Simphony</div>
+          <div class="pos-region">Global · Cloud/On-premise · REST</div>
+        </div>
+      </div>
+      <div class="pos-body">
+        <div class="pos-row-item"><span class="pos-row-label">Auth</span><span class="pos-row-val ok">OAuth 2.0 (client_credentials)</span></div>
+        <div class="pos-row-item"><span class="pos-row-label">Base URL</span><span class="pos-row-val ok">/SimphonyPosApi/api/</span></div>
+        <div class="pos-row-item"><span class="pos-row-label">Sync</span><span class="pos-row-val ok">Bidirectional</span></div>
+        <div class="pos-endpoints">
+          <span>POST</span> /transaction/saveorder<br>
+          <span>GET</span> &nbsp;/config/tableinventory<br>
+          <span>GET</span> &nbsp;/config/menuitems<br>
+          <span>POST</span> /transaction/closecheck
+        </div>
+      </div>
+    </div>
+
+    <!-- Foodics -->
+    <div class="pos-card">
+      <div class="pos-head">
+        <div class="pos-logo">🌙</div>
+        <div>
+          <div class="pos-name">Foodics</div>
+          <div class="pos-region">KSA · MENA · REST · OAuth 2.0</div>
+        </div>
+      </div>
+      <div class="pos-body">
+        <div class="pos-row-item"><span class="pos-row-label">Auth</span><span class="pos-row-val ok">Bearer token (OAuth 2.0)</span></div>
+        <div class="pos-row-item"><span class="pos-row-label">Base URL</span><span class="pos-row-val ok">api.foodics.com/api/v5/</span></div>
+        <div class="pos-row-item"><span class="pos-row-label">Dev portal</span><span class="pos-row-val ok">developers.foodics.com</span></div>
+        <div class="pos-endpoints">
+          <span>GET</span> &nbsp;/branches/{id}/tables<br>
+          <span>GET</span> &nbsp;/orders?branch_id=&status=open<br>
+          <span>POST</span> /reservations<br>
+          <span>GET</span> &nbsp;/categories, /products
+        </div>
+      </div>
+    </div>
+
+  </div>
+</section>
+
+<!-- SECTION: DATA FLOW -->
+<section class="section">
+  <h2 class="section-title">Reservation Data Flow</h2>
+  <div class="flow-wrap">
+    <div class="flow">
+      <div class="flow-node">
+        <div class="flow-box" style="border-color:rgba(201,151,63,0.5)">
+          <div class="flow-box-title" style="color:var(--gold)">Guest Books</div>
+          <div class="flow-box-sub">Mobile app · Google · Instagram · Phone</div>
+        </div>
+        <span class="flow-label">Source</span>
+      </div>
+      <div class="flow-node">
+        <div class="flow-box" style="border-color:rgba(74,158,219,0.5)">
+          <div class="flow-box-title" style="color:var(--info)">Supabase API</div>
+          <div class="flow-box-sub">PostgREST + JWT auth + RLS</div>
+        </div>
+        <span class="flow-label">API Layer</span>
+      </div>
+      <div class="flow-node">
+        <div class="flow-box" style="border-color:rgba(61,184,122,0.5)">
+          <div class="flow-box-title" style="color:var(--ok)">Reservation Row</div>
+          <div class="flow-box-sub">status:pending → confirmed</div>
+        </div>
+        <span class="flow-label">Database</span>
+      </div>
+      <div class="flow-node">
+        <div class="flow-box" style="border-color:rgba(155,114,219,0.5)">
+          <div class="flow-box-title" style="color:var(--purple)">Realtime Push</div>
+          <div class="flow-box-sub">iPad + Portal notified instantly</div>
+        </div>
+        <span class="flow-label">Realtime</span>
+      </div>
+      <div class="flow-node">
+        <div class="flow-box" style="border-color:rgba(232,119,63,0.5)">
+          <div class="flow-box-title" style="color:var(--warn)">POS Sync</div>
+          <div class="flow-box-sub">Edge Function → Revel/Simphony/Foodics</div>
+        </div>
+        <span class="flow-label">POS Adapter</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- FOOTER -->
+<footer class="page-footer">
+  <span>TableVue · SaaS Architecture v1.0 · Supabase (PostgreSQL 15+)</span>
+  <div class="footer-badges">
+    <span class="f-badge go">20 tables</span>
+    <span class="f-badge go">9 tiers</span>
+    <span class="f-badge go">RLS enabled</span>
+    <span class="f-badge go">4 POS adapters</span>
+    <span class="f-badge">pg_trgm search</span>
+    <span class="f-badge">Partitioned analytics</span>
+    <span class="f-badge">JSONB settings</span>
+  </div>
+</footer>

@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Usage: PGURL=postgres://postgres@localhost:5432 ./run_all.sh   (isolated PG15/16 instance only)
+set -euo pipefail
+cd "$(dirname "$0")/.."
+MIG=(20261124120000_guest_crm_tags_feedback 20261125080000_fine_dining_p1 20261125085000_terms_and_guest_flags
+     20261125090000_print_agents 20261126070000_fix_erasure_append_only)
+for suite in 0002_guest_crm_behaviour 0003_0004_behaviour 0005_print_agents_behaviour 0005_1_erasure_behaviour; do
+  db="tv_test_${suite%%_*}_$$"
+  psql "$PGURL/postgres" -qc "drop database if exists $db" -c "create database $db"
+  psql "$PGURL/$db" -q -v ON_ERROR_STOP=1 -f tests/local_supabase_stub.sql
+  for run in 1 2; do for m in "${MIG[@]}"; do psql "$PGURL/$db" -q -v ON_ERROR_STOP=1 -f "migrations/$m.sql" >/dev/null; done; done
+  echo "=== $suite (chain applied twice)"
+  psql "$PGURL/$db" -q -f "tests/$suite.sql" 2>&1 | sed -E 's/^psql:[^ ]+ (NOTICE|ERROR): +/\1 /' | grep -vE '^$|^0000'
+  psql "$PGURL/postgres" -qc "drop database $db"
+done
