@@ -65,7 +65,7 @@ insert into reservations (id,restaurant_id,guest_id,party_size,starts_at,status)
  ('60000000-0000-0000-0000-000000000005','20000000-0000-0000-0000-00000000000a','50000000-0000-0000-0000-000000000001',3,'2026-11-20 17:00+00','completed');
 insert into reviews (reservation_id,rating,comment,source) values
  ('60000000-0000-0000-0000-000000000005',5,'Wonderful','host'),
- ('60000000-0000-0000-0000-000000000001',2,'Sauce had dairy','guest-sms');
+ ('60000000-0000-0000-0000-000000000001',2,'Sauce had dairy','guest-whatsapp');
 select 'T10 avg_rating=' || avg_rating || ' count=' || review_count from guests where id='50000000-0000-0000-0000-000000000001';
 select 'T11 rating<=3 auto follow_up: ' || follow_up from reviews where rating=2;
 update reviews set rating=4 where rating=2;
@@ -91,7 +91,7 @@ do $$ begin
 insert into pos_integrations (org_id,restaurant_id,provider,credentials_secret_id) values
  ('10000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-00000000000a','foodics',gen_random_uuid());
 update reservations set party_size=4 where id='60000000-0000-0000-0000-000000000004';
-select 'T17 outbox job enqueued: ' || count(*) from integration_jobs where payload->>'reservation_id'='60000000-0000-0000-0000-000000000004';
+select 'T17 outbox: no POS job for a booking not in the venue: ' || count(*) || ' (expect 0; 0006.2 pushes on seating)' from integration_jobs where payload->>'reservation_id'='60000000-0000-0000-0000-000000000004';
 
 -- ========== RLS as Host A (restaurant A only) ==========
 set role authenticated; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000a3',false);
