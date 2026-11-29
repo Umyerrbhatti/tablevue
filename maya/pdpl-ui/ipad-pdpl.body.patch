@@ -50,7 +50,7 @@
      remaining>0?h('div',null,h('div',{class:'lbl'},'Arriving now'),h('div',{class:'stepper'},minus,cnt,plus,h('span',{style:'color:var(--muted);font-size:12px'},'of '+remaining+(r.arrived?' still expected':'')))):null,
      err],
      [h('button',{class:'btn',onclick:closeModal},'Close'),remaining>0&&(r.status==='confirmed'||r.status==='arrived')?go:null]);
-@@ -13229,14 +13242,15 @@
+@@ -13229,14 +13242,16 @@
    var inEmail=h('input',{class:'in',value:v.email,placeholder:'name@email.com',inputmode:'email',oninput:function(){v.email=this.value;eEmail.textContent=''}});
    var eEmail=h('div',{class:'ferr'});
    var partyNum=h('b',null,v.party);
@@ -63,12 +63,13 @@
    var selSrc=h('select',{class:'in',onchange:function(){v.source=this.value}},SOURCES.map(function(s){return h('option',{selected:s===v.source},s)}));
    var notes=h('textarea',{class:'in',rows:2,placeholder:'Internal notes visible to staff only…',oninput:function(){v.notes=this.value}},v.notes);
 -  var request=h('textarea',{class:'in',rows:2,placeholder:'What the guest asked for: allergies, occasion, seating…',oninput:function(){v.request=this.value}},v.request);
-+  var request=h('textarea',{class:'in',rows:2,placeholder:'What the guest asked for: occasion, seating… (allergies go in the section below)',oninput:function(){v.request=this.value}},v.request);
++  var request=h('textarea',{class:'in',rows:2,placeholder:'What the guest asked for: occasion, seating… (allergies go in the section below)',oninput:function(){v.request=this.value;reqHint.textContent=ALLERGY_RE.test(v.request)?'! Allergy keyword detected: please also enter it by seat below, so it reaches the kitchen ticket.':''}},v.request);
++  var reqHint=h('div',{id:'al-hint',style:'font-size:11px;color:var(--bad);margin-top:4px'});
 +  var hp=healthPanel(function(){return v.party},{entries:ex?healthOf(ex):[]}),eHealth=h('div',{class:'ferr'});
    var avail=h('div',{class:'avail'}),sug=h('div',{style:'font-size:11px;color:var(--muted)'});
    var tagRow=h('div',{class:'row'});
    function drawTags(){tagRow.replaceChildren();TAGS.forEach(function(t){tagRow.appendChild(h('button',{class:'fchip'+(v.tags.indexOf(t)>=0?' on':''),type:'button',onclick:function(){var i=v.tags.indexOf(t);if(i>=0)v.tags.splice(i,1);else v.tags.push(t);drawTags()}},t))})}
-@@ -13287,15 +13301,20 @@
+@@ -13287,15 +13302,20 @@
      if(chk.ids){var seats=chk.ids.reduce(function(a,id){return a+tbl(id).seats},0);if(seats<v.party&&v.table!=='auto'){bad=true}}
      if(v.dep&&v.dep.status==='waived'&&depositQuote(v.start,v.party,chk.ids.length)&&!(v.dep.waivedReason||'').trim()){avail.className='avail no';avail.textContent='Enter the reason for waiving the deposit.';bad=true}
      if(depositQuote(v.start,v.party,chk.ids.length)&&depPolicyFor(v.start).terms&&!v.dep.termsAccepted){avail.className='avail no';avail.textContent='Guest must accept the deposit terms before the booking is saved.';bad=true}
@@ -92,15 +93,17 @@
      if(o.fromWait){S.wait=S.wait.filter(function(w){return w.id!==o.fromWait})}
      closeModal();
      if(r.date!==S.date){S.date=r.date}
-@@ -13316,6 +13335,7 @@
+@@ -13315,7 +13335,8 @@
+     h('div',null,h('div',{class:'lbl'},'Source'),selSrc),
      h('div',{class:'full'},depBox),
      h('div',{class:'full'},h('div',{class:'lbl'},'Tags'),tagRow,tagAdder(function(n){if(v.tags.indexOf(n)<0)v.tags.push(n);drawTags()})),
-     h('div',{class:'full'},h('div',{class:'lbl'},'Guest request (as submitted by the guest)'),request),
+-    h('div',{class:'full'},h('div',{class:'lbl'},'Guest request (as submitted by the guest)'),request),
++    h('div',{class:'full'},h('div',{class:'lbl'},'Guest request (as submitted by the guest)'),request,reqHint),
 +    h('div',{class:'full'},h('div',{class:'lbl'},'Allergies & dietary needs by seat (optional)'),hp.el,eHealth),
      h('div',{class:'full'},h('div',{class:'lbl'},'Staff notes'),notes),
      ex?null:h('label',{class:'full',style:'display:flex;gap:8px;align-items:center'},h('input',{type:'checkbox',checked:true,onchange:function(){v.sms=this.checked}}),'Send confirmation (demo, not sent)')
    );
-@@ -13415,7 +13435,8 @@
+@@ -13415,7 +13436,8 @@
    fill(cur);
    var addr=function(){return chan==='email'?email:phone};
    var to=h('div',{class:'mono'},addr()||'—');
@@ -110,7 +113,7 @@
    function paint(){
      to.textContent=addr()||('No '+(chan==='email'?'email':'WhatsApp number')+' on file');
      sendBtn.disabled=!addr();
-@@ -13429,7 +13450,7 @@
+@@ -13429,7 +13451,7 @@
      h('div',null,h('div',{class:'lbl'},'Channel'),chanSel),
      h('div',null,h('div',{class:'lbl'},'To'),to),
      h('div',null,h('div',{class:'lbl'},'Template'),h('select',{class:'in',onchange:function(){fill(this.value)}},keys.map(function(k){return h('option',{value:k,selected:k===cur},k)}))),
@@ -119,17 +122,44 @@
      h('div',{style:'font-size:11px;color:var(--muted)'},'Demo only: nothing is sent until the WhatsApp Business and email providers are connected.')],
    [h('button',{class:'btn',onclick:closeModal},'Cancel'),sendBtn]);
  }
-@@ -13528,6 +13549,7 @@
+@@ -13528,6 +13550,8 @@
          h('dt',null,'Source'),h('dd',null,r.source),
          r.seatedAt!=null&&SEATED.indexOf(r.status)>=0?[h('dt',null,'Seated'),h('dd',null,fmt(r.seatedAt)+' · '+fmtD(Math.max(0,S.now-r.seatedAt))+' ago')]:null),
        depositCard(r),
 +      healthCard(r),
++      !healthOf(r).length&&ALLERGY_RE.test(r.request+' '+r.notes)?h('div',{class:'card',id:'al-move',style:'border-color:rgba(224,82,82,.5)'},h('div',{style:'font-size:12px;color:var(--bad)'},'! The request mentions an allergy but nothing is entered by seat, so the kitchen ticket is empty. Edit the booking and add it by seat.')):null,
        g&&hasAlert(g)?allergyDrawer(g):null,
        r.request?h('div',{class:'card',style:'border-color:rgba(91,156,246,.45);background:rgba(91,156,246,.07)'},h('div',{class:'lbl',style:'color:#8db6f7'},'✎ Guest request'),h('div',{style:'font-size:13px;line-height:1.45'},r.request)):null,
        h('div',null,h('div',{class:'lbl'},'Tags'),tagRow,tagAdder(function(n){if(r.tags.indexOf(n)<0)r.tags.push(n);render()})),
-@@ -13554,9 +13576,117 @@
+@@ -13552,11 +13576,142 @@
+       r.tables=ids;rlog(r,'Table → '+ids.join('+'));log(r.name+' moved to '+ids.join('+'));toast('Moved to '+ids.join('+'));render()}});
+ }
  function isLate(r){return r.date===TODAY&&(r.status==='booked'||r.status==='confirmed')&&S.now>r.start+S.rules.graceMin}
- var ALLERGY_RE=/allerg|intoleran|celiac|coeliac|gluten|\bnuts?\b|peanut|lactose|dairy|milk|\begg|sesame|\bsoy|\bfish|shellfish|crustacean|prawn|shrimp|mustard|celery|lupin|mollus|sulphite|sulfite|anaphyla|epipen|gluten-free|dairy-free|nut-free|egg-free|soy-free|wheat-free|lactose-free/i;
+-var ALLERGY_RE=/allerg|intoleran|celiac|coeliac|gluten|\bnuts?\b|peanut|lactose|dairy|milk|\begg|sesame|\bsoy|\bfish|shellfish|crustacean|prawn|shrimp|mustard|celery|lupin|mollus|sulphite|sulfite|anaphyla|epipen|gluten-free|dairy-free|nut-free|egg-free|soy-free|wheat-free|lactose-free/i;
++/* Health-term matcher (Rami F-3, 29 Nov). Used to flag requests and to BLOCK health text in WhatsApp/email.
++   Normalises before matching: NFKC, lower case, Cyrillic/Greek look-alikes → Latin, Arabic diacritics/tatweel removed,
++   alef forms unified; a second pass on letters-only text catches spaced-out words ("a l l e r g y").
++   Defence in depth only: the server-side gate on outgoing messages is Karim's. */
++var HEALTH_TERMS_EN=['allerg','intoleran','celiac','coeliac','gluten','peanut','groundnut','tree nut','treenut','walnut','almond','cashew','pistachio','hazelnut','pecan','macadamia','brazil nut','pine nut','lactose','dairy','milk','sesame','shellfish','crustacean','prawn','shrimp','lobster','crabmeat','mustard','celery','lupin','mollus','sulphite','sulfite','anaphyla','epipen','epi-pen','adrenaline','diabet','insulin','pregnan','asthma','wheat'];
++var HEALTH_WORDS_EN=['nut','nuts','egg','eggs','soy','soya','fish','crab','crabs'];        // whole words only
++var HEALTH_TERMS_AR=['حساسيه','حساسية','تحسس','فول سوداني','سوداني','مكسرات','كاجو','فستق','بندق','حليب','الالبان','لاكتوز','جلوتين','غلوتين','سمسم','روبيان','جمبري','قشريات','السكري','انسولين','ابيبن'];
++var HEALTH_WORDS_AR=['لوز','اللوز','جوز','الجوز','قمح','القمح','بيض','البيض','سمك','السمك','لبن','اللبن','سكري','حامل','ربو','الربو'];   // whole words only (لبن in لبنان, بيض in ابيض)
++var HOMO={'а':'a','е':'e','о':'o','р':'p','с':'c','у':'y','х':'x','і':'i','ј':'j','ѕ':'s','ԁ':'d','ɡ':'g','ӏ':'l','ⅼ':'l','α':'a','ε':'e','ο':'o','ρ':'p','ν':'v','τ':'t','ι':'i','κ':'k','μ':'m','0':'o','1':'l','3':'e','@':'a'};
++function healthNorm(s){
++  var t=String(s==null?'':s);try{t=t.normalize('NFKC')}catch(e){}
++  t=t.toLowerCase().replace(/[​-‏‪-‮⁠﻿]/g,'');
++  t=t.replace(/[ً-ٰٟـ]/g,'').replace(/[أإآ]/g,'ا').replace(/ى/g,'ي');
++  return t.split('').map(function(c){return HOMO[c]||c}).join('');
++}
++function healthMatch(s){
++  var t=healthNorm(s);if(!t)return false;
++  var i;for(i=0;i<HEALTH_TERMS_EN.length;i++)if(t.indexOf(HEALTH_TERMS_EN[i])>=0)return true;
++  for(i=0;i<HEALTH_TERMS_AR.length;i++)if(t.indexOf(HEALTH_TERMS_AR[i].replace(/ة/g,'ه'))>=0||t.replace(/ة/g,'ه').indexOf(HEALTH_TERMS_AR[i].replace(/ة/g,'ه'))>=0)return true;
++  var words=t.replace(/ة/g,'ه').split(/[^a-z\u0600-\u06ff]+/);for(i=0;i<words.length;i++)if(HEALTH_WORDS_EN.indexOf(words[i])>=0||HEALTH_WORDS_AR.indexOf(words[i])>=0)return true;
++  var flat=t.replace(/[^a-z]/g,'');                                              // "a l l e r g y", "e.p.i.p.e.n"
++  return ['allerg','anaphyla','epipen','peanut','gluten','lactose','coeliac','celiac','shellfish','diabet','pregnan'].some(function(w){return flat.indexOf(w)>=0});
++}
++var ALLERGY_RE={test:healthMatch};
  var FLAG={A:{g:'!',c:'#E05252',l:'Allergy'},V:{g:'★',c:'#E8B55A',l:'VIP'},R:{g:'✎',c:'#5B9CF6',l:'Guest request'}};
 -function flagsOf(r){var f=[],g=S.guests[r.name.trim().toLowerCase()];if((g&&hasAlert(g))||r.tags.indexOf('Allergy')>=0||ALLERGY_RE.test(r.request+' '+r.notes))f.push('A');if((g&&g.tags.indexOf('VIP')>=0)||r.tags.indexOf('VIP')>=0)f.push('V');if(r.request)f.push('R');return f}
 +function flagsOf(r){var f=[],g=S.guests[r.name.trim().toLowerCase()];if(healthOf(r).length||(g&&hasAlert(g))||r.tags.indexOf('Allergy')>=0||ALLERGY_RE.test(r.request+' '+r.notes))f.push('A');if((g&&g.tags.indexOf('VIP')>=0)||r.tags.indexOf('VIP')>=0)f.push('V');if(r.request)f.push('R');return f}
@@ -246,7 +276,7 @@
  function tagChip(t){return h('span',{class:'chip'+(t==='VIP'?' vip':t==='Allergy'?' al':'')},t)}
  function tagAdder(cb){
    var inp=h('input',{class:'in',placeholder:'New tag…',maxlength:20,'aria-label':'New tag',style:'max-width:150px;padding:5px 8px;font-size:12px'});
-@@ -14816,6 +14946,7 @@
+@@ -14816,6 +14971,7 @@
          h('div',{class:'qmeta'},r.party+' guests'+(r.arrived&&r.arrived<r.party&&live(r)?' · '+r.arrived+' of '+r.party+' here':'')+' · '+(r.tables.join('+')||'no table')+' · ',stBadge(r),late?h('span',{style:'color:var(--late);margin-left:6px'},'Late '+(S.now-r.start)+'m'):null),
          r.tags.length?h('div',{class:'qmeta'},r.tags.map(tagChip)):null,
          r.request?h('div',{class:'qmeta',style:'color:#8db6f7;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden'},'✎ '+r.request):null,

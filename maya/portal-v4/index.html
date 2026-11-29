@@ -542,7 +542,30 @@ var STAGE={appetizer:{l:'Appetizer',c:'#5B9CF6'},entree:{l:'Entrée',c:'#8B7CF6'
 var SEATED=['seated'];
 var PENDING=['pending','booked','confirmed','arrived'];
 var TAGS=['VIP','Birthday','Anniversary','Business','Allergy','Regular','Window','First visit','Press'];
-var ALLERGY_RE=/allerg|intoleran|celiac|coeliac|gluten|\bnuts?\b|lactose|shellfish/i;
+/* Health-term matcher (Rami F-3, 29 Nov). Used to flag requests and to BLOCK health text in WhatsApp/email.
+   Normalises before matching: NFKC, lower case, Cyrillic/Greek look-alikes → Latin, Arabic diacritics/tatweel removed,
+   alef forms unified; a second pass on letters-only text catches spaced-out words ("a l l e r g y").
+   Defence in depth only: the server-side gate on outgoing messages is Karim's. */
+var HEALTH_TERMS_EN=['allerg','intoleran','celiac','coeliac','gluten','peanut','groundnut','tree nut','treenut','walnut','almond','cashew','pistachio','hazelnut','pecan','macadamia','brazil nut','pine nut','lactose','dairy','milk','sesame','shellfish','crustacean','prawn','shrimp','lobster','crabmeat','mustard','celery','lupin','mollus','sulphite','sulfite','anaphyla','epipen','epi-pen','adrenaline','diabet','insulin','pregnan','asthma','wheat'];
+var HEALTH_WORDS_EN=['nut','nuts','egg','eggs','soy','soya','fish','crab','crabs'];        // whole words only
+var HEALTH_TERMS_AR=['حساسيه','حساسية','تحسس','فول سوداني','سوداني','مكسرات','كاجو','فستق','بندق','حليب','الالبان','لاكتوز','جلوتين','غلوتين','سمسم','روبيان','جمبري','قشريات','السكري','انسولين','ابيبن'];
+var HEALTH_WORDS_AR=['لوز','اللوز','جوز','الجوز','قمح','القمح','بيض','البيض','سمك','السمك','لبن','اللبن','سكري','حامل','ربو','الربو'];   // whole words only (لبن in لبنان, بيض in ابيض)
+var HOMO={'а':'a','е':'e','о':'o','р':'p','с':'c','у':'y','х':'x','і':'i','ј':'j','ѕ':'s','ԁ':'d','ɡ':'g','ӏ':'l','ⅼ':'l','α':'a','ε':'e','ο':'o','ρ':'p','ν':'v','τ':'t','ι':'i','κ':'k','μ':'m','0':'o','1':'l','3':'e','@':'a'};
+function healthNorm(s){
+  var t=String(s==null?'':s);try{t=t.normalize('NFKC')}catch(e){}
+  t=t.toLowerCase().replace(/[​-‏‪-‮⁠﻿]/g,'');
+  t=t.replace(/[ً-ٰٟـ]/g,'').replace(/[أإآ]/g,'ا').replace(/ى/g,'ي');
+  return t.split('').map(function(c){return HOMO[c]||c}).join('');
+}
+function healthMatch(s){
+  var t=healthNorm(s);if(!t)return false;
+  var i;for(i=0;i<HEALTH_TERMS_EN.length;i++)if(t.indexOf(HEALTH_TERMS_EN[i])>=0)return true;
+  for(i=0;i<HEALTH_TERMS_AR.length;i++)if(t.indexOf(HEALTH_TERMS_AR[i].replace(/ة/g,'ه'))>=0||t.replace(/ة/g,'ه').indexOf(HEALTH_TERMS_AR[i].replace(/ة/g,'ه'))>=0)return true;
+  var words=t.replace(/ة/g,'ه').split(/[^a-z\u0600-\u06ff]+/);for(i=0;i<words.length;i++)if(HEALTH_WORDS_EN.indexOf(words[i])>=0||HEALTH_WORDS_AR.indexOf(words[i])>=0)return true;
+  var flat=t.replace(/[^a-z]/g,'');                                              // "a l l e r g y", "e.p.i.p.e.n"
+  return ['allerg','anaphyla','epipen','peanut','gluten','lactose','coeliac','celiac','shellfish','diabet','pregnan'].some(function(w){return flat.indexOf(w)>=0});
+}
+var ALLERGY_RE={test:healthMatch};
 var FLAG={A:{g:'!',c:'#E05252',l:'Allergy'},V:{g:'★',c:'#E8B55A',l:'VIP'},R:{g:'✎',c:'#5B9CF6',l:'Guest request'}};
 var SECT={bar:'Bar',main:'Main Dining',private:'Private'};
 
@@ -903,10 +926,11 @@ function resForm(pre){
   var selTime=timeSelect(v.start,function(){v.start=+this.value;eD.textContent='';refreshTables()});
   var inSize=h('input',{class:'form-input',type:'number',min:1,max:20,value:v.party,'aria-label':'Party size',oninput:function(){v.party=parseInt(this.value,10);eS.textContent='';refreshTables();hp.sync()}});
   var selTbl=h('select',{class:'form-input',onchange:function(){v.table=this.value;eT.textContent='';drawDep()}});
-  var reqTa=h('textarea',{class:'form-input',rows:2,maxlength:500,placeholder:'What the guest asked for: occasion, seating… (allergies go in the section below)',oninput:function(){v.request=this.value}});
+  var reqTa=h('textarea',{class:'form-input',rows:2,maxlength:500,placeholder:'What the guest asked for: occasion, seating… (allergies go in the section below)',oninput:function(){v.request=this.value;hint()}});
+  var alHint=h('div',{id:'al-hint',style:'font-size:11px;color:var(--bad);margin-top:4px'});
   var hp=healthPanel(function(){return v.party}),eH=err();
   var notesTa=h('textarea',{class:'form-input',rows:2,maxlength:500,placeholder:'Internal notes, staff only…',oninput:function(){v.notes=this.value}});
-  function hint(){}
+  function hint(){alHint.textContent=ALLERGY_RE.test(v.request)?'! Allergy keyword detected: the Allergy tag will be added. Please also enter it by seat below, so it reaches the kitchen ticket.':''}
   function refreshTables(){
     selTbl.replaceChildren();
     selTbl.appendChild(h('option',{value:'auto',selected:v.table==='auto'},'Auto-assign best fit'));
@@ -954,7 +978,7 @@ function resForm(pre){
     var hv=hp.validate();eH.textContent=hv;if(hv)bad=true;
     if(bad)return;
     var tags=v.tags.slice(),req=v.request.trim(),hval=hp.value();
-    var autoA=false;if(hval.entries.length&&tags.indexOf('Allergy')<0){tags.push('Allergy');autoA=true}
+    var autoA=false;if((hval.entries.length||ALLERGY_RE.test(req))&&tags.indexOf('Allergy')<0){tags.push('Allergy');autoA=true}
     var r=R(v.date,v.start,v.name.trim(),v.phone.trim(),v.party,ids,'booked',{tags:tags,request:req,notes:v.notes.trim(),source:'Portal',restaurant:S.rid,dep:dep});
     r.health=hval.entries;if(hval.entries.length)rlog(r,'Allergy entries: '+hval.entries.map(function(e){return e.seat+(e.relayed?' (relayed)':'')}).join(', '));
     rlog(r,'Created in portal'+(dep?' · deposit '+money(dep.amount)+' · terms v'+dep.termsVersion+' accepted':''));
@@ -975,7 +999,7 @@ function resForm(pre){
       h('div',{class:'form-row'},h('label',{class:'form-label'},'Party Size *'),inSize,eS),
       h('div',{class:'form-row'},h('label',{class:'form-label'},'Table'),selTbl,eT)),
     h('div',{class:'form-row'},depBox,eDep),
-    h('div',{class:'form-row'},h('label',{class:'form-label'},'Guest request (what the guest wrote)'),reqTa),
+    h('div',{class:'form-row'},h('label',{class:'form-label'},'Guest request (what the guest wrote)'),reqTa,alHint),
     h('div',{class:'form-row'},h('label',{class:'form-label'},'Allergies & dietary needs by seat (optional)'),hp.el,eH),
     h('div',{class:'form-row'},h('label',{class:'form-label'},'Staff notes (internal)'),notesTa),
     h('div',{class:'form-row'},h('label',{class:'form-label'},'Tags'),tagPicker(v.tags,hint))

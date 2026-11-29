@@ -75,6 +75,15 @@ const FILE = path.resolve(process.argv[2] || path.join(__dirname, 'ipad-host-ful
     const ta2 = document.querySelector('#overlay textarea'); ta2.value = 'Hi Relay, your table is confirmed for 8:00 PM.'; document.querySelector('#overlay .mft .btn.p').click();
     return { blocked, sentOk: out.length === 1 }; });
   ok('9 WhatsApp/email with allergy text is blocked; a normal message sends', sent.blocked && sent.sentOk, JSON.stringify(sent));
+  const evade = await p.evaluate(() => { const T = ['حساسية من الفول السوداني', 'He is diabetic', 'she is pregnant', 'no walnut or almond', 'allеrgy', 'a l l e r g y', 'جلوتين', 'حليب']; const out = [];
+    T.forEach(txt => { const got = []; __T.msgModal({ name: 'Relay Guest', phone: '+966 55 000 0000', party: 4, time: '8:00 PM' }, (k, t) => got.push(t));
+      document.querySelector('#overlay textarea').value = txt; document.querySelector('#overlay .mft .btn.p').click(); if (got.length) out.push(txt);
+      const o = document.getElementById('overlay'); o.classList.remove('on'); o.replaceChildren(); }); return out; });
+  ok('9 Rami F-3: Arabic, diabetic/pregnant, nut names, look-alike and spaced-out words are all blocked', evade.length === 0, 'sent: ' + evade.join(' | '));
+  const fp = await p.evaluate(() => ['طاولة بجانب النافذة، مفرش أبيض', 'ضيف من لبنان', 'Scrabble night, window seat'].filter(t => __T.ALLERGY_RE.test(t)));
+  ok('9 no false block on ordinary Arabic/English text (أبيض, لبنان, Scrabble)', fp.length === 0, fp.join(' | '));
+  const mv = await p.evaluate(() => { const { S, TODAY, openRes } = __T; const r = S.res.find(x => x.date === TODAY && !(x.health || []).length && /lactose|celiac|allerg/i.test(x.request || '')); if (!r) return 'none'; openRes(r.id); return !!document.getElementById('al-move'); });
+  ok('10 Rami F-2: request mentions an allergy with no seat entry → drawer asks to add it by seat (kitchen ticket would be empty)', mv === true, String(mv));
   // edit keeps confirmations
   await p.evaluate(id => __T.resForm({ ex: __T.S.res.find(x => x.id === id) }), r2.id).catch(() => {});
   ok('0 JS errors', !errs.length, errs[0]);
