@@ -1,4 +1,4 @@
--- UNREVIEWED DRAFT. Behaviour tests for 20261127220000_allergy_profile_retention_draft.sql (local throwaway PG16 only).
+-- UNREVIEWED DRAFT. Behaviour tests for 20261129110000_allergy_profile_retention_draft.sql (local throwaway PG16 only).
 \set ON_ERROR_STOP 1
 \pset tuples_only on
 \pset format unaligned

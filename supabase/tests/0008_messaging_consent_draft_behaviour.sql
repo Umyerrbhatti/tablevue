@@ -1,4 +1,4 @@
--- UNREVIEWED DRAFT. Behaviour tests for 20261127210000_messaging_consent_draft.sql (local throwaway PG16 only).
+-- UNREVIEWED DRAFT. Behaviour tests for 20261129100000_messaging_consent_draft.sql (local throwaway PG16 only).
 \set ON_ERROR_STOP 1
 \pset tuples_only on
 \pset format unaligned

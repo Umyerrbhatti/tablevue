@@ -1,7 +1,7 @@
 # UNREVIEWED DRAFT: Guest messaging and consent (migration 0008 draft)
 
 Status: unreviewed draft, local only. Not for staging or production.
-Files: `supabase/migrations/20261127210000_messaging_consent_draft.sql`, `supabase/tests/0008_messaging_consent_draft_behaviour.sql`.
+Files: `supabase/migrations/20261129100000_messaging_consent_draft.sql`, `supabase/tests/0008_messaging_consent_draft_behaviour.sql`.
 Sources used: ADR-0007 D7, D9 and D13, plus the 0006 rule that channels are WhatsApp and email only. Runbook v3.1 and Tariq's rulings were not available.
 Where a rule is open, the draft takes the most restrictive option and blocks the send.
 
