@@ -71,17 +71,22 @@ const FILE = path.resolve(process.argv[2] || path.join(__dirname, 'ipad-host-ful
   ok('9 message templates contain no health text or health placeholders', tpl === 0);
   const sent = await p.evaluate(async () => { const out = []; __T.msgModal({ name: 'Relay Guest', phone: '+966 55 000 0000', party: 4, time: '8:00 PM' }, (k, t) => out.push(t));
     const ta = document.querySelector('#overlay textarea'); ta.value = 'Hi, noted: Coeliac for your guest'; document.querySelector('#overlay .mft .btn.p').click();
-    const blocked = out.length === 0 && /can't be sent/.test(document.getElementById('msg-health').textContent);
+    const blocked = out.length === 0 && /may contain allergy or health details/.test(document.getElementById('msg-health').textContent) && !!document.getElementById('msg-anyway');
     const ta2 = document.querySelector('#overlay textarea'); ta2.value = 'Hi Relay, your table is confirmed for 8:00 PM.'; document.querySelector('#overlay .mft .btn.p').click();
     return { blocked, sentOk: out.length === 1 }; });
-  ok('9 WhatsApp/email with allergy text is blocked; a normal message sends', sent.blocked && sent.sentOk, JSON.stringify(sent));
+  ok('9 WhatsApp/email with allergy text gets a dismissible prompt (not sent yet); a normal message sends', sent.blocked && sent.sentOk, JSON.stringify(sent));
+  const anyway = await p.evaluate(() => { const got = []; __T.msgModal({ name: 'Mr Fish', phone: '+966 55 000 0000', party: 2, time: '8:00 PM' }, (k, t) => got.push(t));
+    document.querySelector('#overlay textarea').value = 'Your fish platter is ready'; document.querySelector('#overlay .mft .btn.p').click(); const first = got.length;
+    document.getElementById('msg-anyway').click(); const rec = (__T.S.healthPrompts || []).slice(-1)[0];
+    return { first, sent: got.length, rec: rec && { kind: rec.kind, action: rec.action, by: rec.by, hasText: JSON.stringify(rec).includes('platter') } }; });
+  ok('9 Tariq: never a hard block: "send anyway" sends and records who/when (no text)', anyway.first === 0 && anyway.sent === 1 && anyway.rec && anyway.rec.action === 'sent_anyway' && anyway.rec.by === 'u-host-1' && !anyway.rec.hasText, JSON.stringify(anyway));
   const evade = await p.evaluate(() => { const T = ['حساسية من الفول السوداني', 'He is diabetic', 'she is pregnant', 'no walnut or almond', 'allеrgy', 'a l l e r g y', 'جلوتين', 'حليب']; const out = [];
     T.forEach(txt => { const got = []; __T.msgModal({ name: 'Relay Guest', phone: '+966 55 000 0000', party: 4, time: '8:00 PM' }, (k, t) => got.push(t));
       document.querySelector('#overlay textarea').value = txt; document.querySelector('#overlay .mft .btn.p').click(); if (got.length) out.push(txt);
       const o = document.getElementById('overlay'); o.classList.remove('on'); o.replaceChildren(); }); return out; });
-  ok('9 Rami F-3: Arabic, diabetic/pregnant, nut names, look-alike and spaced-out words are all blocked', evade.length === 0, 'sent: ' + evade.join(' | '));
-  const fp = await p.evaluate(() => ['طاولة بجانب النافذة، مفرش أبيض', 'ضيف من لبنان', 'Scrabble night, window seat'].filter(t => __T.ALLERGY_RE.test(t)));
-  ok('9 no false block on ordinary Arabic/English text (أبيض, لبنان, Scrabble)', fp.length === 0, fp.join(' | '));
+  ok('9 Rami F-3: Arabic, diabetic/pregnant, nut names, look-alike and spaced-out words all trigger the prompt', evade.length === 0, 'sent: ' + evade.join(' | '));
+  const fp = await p.evaluate(() => ['طاولة بجانب النافذة، مفرش أبيض', 'ضيف من لبنان', 'Scrabble night, window seat', 'Welcome back Almondo', 'Peanuts-themed party room', 'milkshake bar', 'Mr Fish, table 4'].filter(t => __T.ALLERGY_RE.test(t)));
+  ok('9 Tariq tuning: whole words — no prompt for أبيض, لبنان, Scrabble, Almondo, Peanuts-themed, milkshake, Mr Fish', fp.length === 0, fp.join(' | '));
   const mv = await p.evaluate(() => { const { S, TODAY, openRes } = __T; const r = S.res.find(x => x.date === TODAY && !(x.health || []).length && /lactose|celiac|allerg/i.test(x.request || '')); if (!r) return 'none'; openRes(r.id); return !!document.getElementById('al-move'); });
   ok('10 Rami F-2: request mentions an allergy with no seat entry → drawer asks to add it by seat (kitchen ticket would be empty)', mv === true, String(mv));
   // edit keeps confirmations

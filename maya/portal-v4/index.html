@@ -542,28 +542,42 @@ var STAGE={appetizer:{l:'Appetizer',c:'#5B9CF6'},entree:{l:'Entrée',c:'#8B7CF6'
 var SEATED=['seated'];
 var PENDING=['pending','booked','confirmed','arrived'];
 var TAGS=['VIP','Birthday','Anniversary','Business','Allergy','Regular','Window','First visit','Press'];
-/* Health-term matcher (Rami F-3, 29 Nov). Used to flag requests and to BLOCK health text in WhatsApp/email.
-   Normalises before matching: NFKC, lower case, Cyrillic/Greek look-alikes → Latin, Arabic diacritics/tatweel removed,
-   alef forms unified; a second pass on letters-only text catches spaced-out words ("a l l e r g y").
-   Defence in depth only: the server-side gate on outgoing messages is Karim's. */
-var HEALTH_TERMS_EN=['allerg','intoleran','celiac','coeliac','gluten','peanut','groundnut','tree nut','treenut','walnut','almond','cashew','pistachio','hazelnut','pecan','macadamia','brazil nut','pine nut','lactose','dairy','milk','sesame','shellfish','crustacean','prawn','shrimp','lobster','crabmeat','mustard','celery','lupin','mollus','sulphite','sulfite','anaphyla','epipen','epi-pen','adrenaline','diabet','insulin','pregnan','asthma','wheat'];
-var HEALTH_WORDS_EN=['nut','nuts','egg','eggs','soy','soya','fish','crab','crabs'];        // whole words only
-var HEALTH_TERMS_AR=['حساسيه','حساسية','تحسس','فول سوداني','سوداني','مكسرات','كاجو','فستق','بندق','حليب','الالبان','لاكتوز','جلوتين','غلوتين','سمسم','روبيان','جمبري','قشريات','السكري','انسولين','ابيبن'];
-var HEALTH_WORDS_AR=['لوز','اللوز','جوز','الجوز','قمح','القمح','بيض','البيض','سمك','السمك','لبن','اللبن','سكري','حامل','ربو','الربو'];   // whole words only (لبن in لبنان, بيض in ابيض)
-var HOMO={'а':'a','е':'e','о':'o','р':'p','с':'c','у':'y','х':'x','і':'i','ј':'j','ѕ':'s','ԁ':'d','ɡ':'g','ӏ':'l','ⅼ':'l','α':'a','ε':'e','ο':'o','ρ':'p','ν':'v','τ':'t','ι':'i','κ':'k','μ':'m','0':'o','1':'l','3':'e','@':'a'};
+/* Health-term matcher (Rami F-3; tuned per Tariq 30 Nov). ADVISORY only: it drives a dismissible prompt, never a hard
+   block; the server-side guard is the control. Normalises first (NFKC, look-alike letters, Arabic diacritics/alef),
+   then matches WHOLE WORDS (hyphenated compounds stay one word: "milkshake", "Peanuts-themed", "Almondo" do not match).
+   Unambiguous medical stems match as prefixes (allerg-, intoleran-, diabet-, pregnan-, anaphyla-…). */
+var HEALTH_STEMS=['allerg','intoleran','anaphyla','diabet','pregnan','coeliac','celiac','crustacean','mollus','sulphite','sulfite','epipen','adrenalin'];
+var HEALTH_WORDS_EN=['nut','nuts','peanut','peanuts','groundnut','groundnuts','treenut','treenuts','walnut','walnuts','almond','almonds','cashew','cashews','pistachio','pistachios','hazelnut','hazelnuts','pecan','pecans','macadamia','macadamias',
+  'gluten','lactose','dairy','milk','egg','eggs','soy','soya','fish','shellfish','prawn','prawns','shrimp','shrimps','lobster','crab','crabs','sesame','mustard','celery','lupin','wheat','insulin','asthma','asthmatic'];
+var HEALTH_PHRASES_EN=['tree nut','tree nuts','pine nut','pine nuts','brazil nut','brazil nuts'];
+var HEALTH_FREE=['free','allergy','allergic','intolerant','intolerance'];                   // "nut-free", "egg-allergy"
+var HEALTH_TITLES=['mr','mrs','ms','miss','dr','sheikh','sayed','mister'];                 // "Mr Fish" is a name
+var HEALTH_TERMS_AR=['حساسيه','تحسس','فول سوداني','مكسرات','لاكتوز','جلوتين','غلوتين','روبيان','جمبري','قشريات','السكري','انسولين','ابيبن'];
+var HEALTH_WORDS_AR=['لوز','اللوز','جوز','الجوز','قمح','القمح','بيض','البيض','سمك','السمك','لبن','اللبن','حليب','الحليب','سمسم','السمسم','كاجو','فستق','بندق','سوداني','سكري','حامل','ربو','الربو'];
+var HOMO={'а':'a','е':'e','о':'o','р':'p','с':'c','у':'y','х':'x','і':'i','ј':'j','ѕ':'s','ԁ':'d','ɡ':'g','ӏ':'l','ⅼ':'l','α':'a','ε':'e','ο':'o','ρ':'p','ν':'v','τ':'t','ι':'i','κ':'k','μ':'m'};
 function healthNorm(s){
   var t=String(s==null?'':s);try{t=t.normalize('NFKC')}catch(e){}
   t=t.toLowerCase().replace(/[​-‏‪-‮⁠﻿]/g,'');
-  t=t.replace(/[ً-ٰٟـ]/g,'').replace(/[أإآ]/g,'ا').replace(/ى/g,'ي');
+  t=t.replace(/[ً-ٰٟـ]/g,'').replace(/[أإآ]/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه');
   return t.split('').map(function(c){return HOMO[c]||c}).join('');
 }
 function healthMatch(s){
   var t=healthNorm(s);if(!t)return false;
-  var i;for(i=0;i<HEALTH_TERMS_EN.length;i++)if(t.indexOf(HEALTH_TERMS_EN[i])>=0)return true;
-  for(i=0;i<HEALTH_TERMS_AR.length;i++)if(t.indexOf(HEALTH_TERMS_AR[i].replace(/ة/g,'ه'))>=0||t.replace(/ة/g,'ه').indexOf(HEALTH_TERMS_AR[i].replace(/ة/g,'ه'))>=0)return true;
-  var words=t.replace(/ة/g,'ه').split(/[^a-z\u0600-\u06ff]+/);for(i=0;i<words.length;i++)if(HEALTH_WORDS_EN.indexOf(words[i])>=0||HEALTH_WORDS_AR.indexOf(words[i])>=0)return true;
-  var flat=t.replace(/[^a-z]/g,'');                                              // "a l l e r g y", "e.p.i.p.e.n"
-  return ['allerg','anaphyla','epipen','peanut','gluten','lactose','coeliac','celiac','shellfish','diabet','pregnan'].some(function(w){return flat.indexOf(w)>=0});
+  var toks=t.split(/[^a-z0-9؀-ۿ-]+/).filter(Boolean),i,w,prev;
+  for(i=0;i<toks.length;i++){
+    w=toks[i].replace(/^-+|-+$/g,'');prev=i?toks[i-1]:'';
+    if(HEALTH_STEMS.some(function(st){return w.indexOf(st)===0}))return true;
+    if(HEALTH_TITLES.indexOf(prev)>=0)continue;                                           // a name after a title
+    if(HEALTH_WORDS_EN.indexOf(w)>=0||HEALTH_WORDS_AR.indexOf(w)>=0)return true;
+    var parts=w.split('-');
+    if(parts.length===2&&HEALTH_WORDS_EN.indexOf(parts[0])>=0&&HEALTH_FREE.indexOf(parts[1])>=0)return true;
+    if(parts.length>1&&parts.some(function(p){return HEALTH_STEMS.some(function(st){return p.indexOf(st)===0})}))return true;
+  }
+  var sp=' '+toks.join(' ')+' ';
+  if(HEALTH_PHRASES_EN.some(function(ph){return sp.indexOf(' '+ph+' ')>=0}))return true;
+  if(HEALTH_TERMS_AR.some(function(a){return t.indexOf(a.replace(/ة/g,'ه'))>=0}))return true;
+  var flat=t.replace(/[^a-z]/g,'');                                                        // "a l l e r g y", "e.p.i.p.e.n"
+  return ['allerg','anaphyla','epipen','coeliac','celiac'].some(function(w){return flat.indexOf(w)>=0});
 }
 var ALLERGY_RE={test:healthMatch};
 var FLAG={A:{g:'!',c:'#E05252',l:'Allergy'},V:{g:'★',c:'#E8B55A',l:'VIP'},R:{g:'✎',c:'#5B9CF6',l:'Guest request'}};

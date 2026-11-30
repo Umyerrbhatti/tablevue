@@ -35,9 +35,9 @@ Consent wording keys are placeholders pending counsel: `consent.health.{self,rel
 - Portal has no check printing, kitchen ticket or messaging, so rulings 2 and 5 don't apply there.
 
 ## Files and tests
-- `booking-page.html` (full), `booking-page.body.html` (sha256 dab92997ca29…), `booking-vs-live-1795609798.body.patch` (applies to the live base)
-- `ipad-pdpl.body.patch` (vs the previous branch head); iPad full/body/live patch in `../host-scan-seat/` (body sha256 c84f5bae8fee…)
-- `test-booking-health.js` 23/23 · `../host-scan-seat/test-pdpl-health.js` 33/33 · `../portal-v4/tests/test-pdpl-portal.js` 16/16 (portal panel, ruling 4)
+- `booking-page.html` (full), `booking-page.body.html` (sha256 244d0146d297…), `booking-vs-live-1795609798.body.patch` (applies to the live base)
+- `ipad-pdpl.body.patch` (vs the previous branch head); iPad full/body/live patch in `../host-scan-seat/` (body sha256 0fafe2749c17…)
+- `test-booking-health.js` 23/23 · `../host-scan-seat/test-pdpl-health.js` 34/34 · `../portal-v4/tests/test-pdpl-portal.js` 16/16 (portal panel, ruling 4)
 - Regressions: portal core 110/0, test-v3-regression 0 fails (run with `PAGE=portal-v4.html`), test-v4 54/54, checkin-limit 9/9, parity 9/9, test-conf 10/97 fail = identical to baseline; booking test-guest-booking 12/12; iPad test-server-flow 35/35, embed 17/17, dismiss 6/6, print 8/8, servers-tab 0 fails, audits clean (the one 24px Services input was already there)
 
 ## Rami QA fixes (29 Nov)
@@ -60,4 +60,6 @@ Consent wording keys are placeholders pending counsel: `consent.health.{self,rel
 - **Kitchen ticket while the flag is open (iPad).** It prints the request under "UNSTRUCTURED – POSSIBLE ALLERGY – CHECK WITH GUEST", and a flagged booking can be sent as `notes_slip`.
   - Never on checks, receipts or messages.
   - Server note for Idris: `enqueue_notes_slip` must also read the flagged request text while the flag is unresolved.
-- **Rami's low finding, not tuned.** Names and phrases such as "Almondo", "Peanuts-themed", "milkshake" and "Mr Fish" are blocked or flagged. That's fail-closed and left as is, given Tariq's "safety first"; the host can reword a message.
+- **Matcher tuned (Tariq, 30 Nov).** Whole-word matching; hyphenated compounds count as one word; a name after a title (Mr, Mrs, Dr…) is skipped.
+  - "Almondo", "Peanuts-themed", "milkshake" and "Mr Fish" no longer match. Real allergy text still does: Arabic, nut names, gluten-free, look-alike letters, spaced-out words.
+  - It's advisory only. The WhatsApp/email check is a dismissible prompt; "send anyway" is recorded (who, when, recipient; no text) and is never a hard block. The server-side guard is the control.
