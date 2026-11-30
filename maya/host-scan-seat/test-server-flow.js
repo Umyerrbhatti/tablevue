@@ -4,7 +4,7 @@ const { chromium } = require('playwright'); const fs = require('fs'); const path
 const FILE = path.resolve(process.argv[2] || 'v2.html');
 (async () => {
   const src = fs.readFileSync(FILE, 'utf8'); const k = src.lastIndexOf('})();\n</script>');
-  const html = src.slice(0, k) + 'window.seatWalkin=seatWalkin;window.autoAssign=autoAssign;window.defDur=defDur;window.__T={S:S,tbl:tbl,seatClass:seatClass,HostAPI:HostAPI,TODAY:TODAY,render:render,setStage:setStage,newKey:newKey};\n' + src.slice(k);
+  const html = src.slice(0, k) + 'window.seatWalkin=seatWalkin;window.Rfn=R;window.cancelRes=cancelRes;window.advanceFn=advance;window.autoAssign=autoAssign;window.defDur=defDur;window.__T={openRes:openRes,S:S,tbl:tbl,seatClass:seatClass,HostAPI:HostAPI,TODAY:TODAY,render:render,setStage:setStage,newKey:newKey};\n' + src.slice(k);
   const b = await chromium.launch(); const res = []; const ok = (n, c, d) => { res.push(c); console.log((c ? 'PASS ' : 'FAIL ') + n + (d && !c ? ' — ' + d : '')); };
   const ctx = await b.newContext({ viewport: { width: 1180, height: 820 } }); const p = await ctx.newPage(); const errs = [];
   p.on('pageerror', e => errs.push(e.message)); p.on('dialog', d => { errs.push('dialog'); d.dismiss(); });
@@ -146,6 +146,53 @@ const FILE = path.resolve(process.argv[2] || 'v2.html');
   ok('5 waitlist seat uses the same path; leaves the waitlist only once seated', wl.st === 'seated' && !wl.left && wl.calls === 'createWalkIn,recordArrival,seatReservation', JSON.stringify(wl));
   const legacyWalk = /R\(TODAY,S\.now,w\.name,w\.phone,w\.party,ids,'seated'/.test(src);
   ok('5 no direct status write for walk-ins left in the build', !legacyWalk);
+  // ── 6. drawer status stepper: every step, every status (Umair/Rami 30 Nov)
+  await p.evaluate(() => { const o = document.getElementById('overlay'); o.classList.remove('on'); o.replaceChildren(); __T.S.seatFor = null; const H = __T.HostAPI; window.__rpc = [];
+    ['confirmBooking', 'recordArrival', 'seatReservation', 'completeReservation', 'markNoShow', 'checkInByToken'].forEach(k => { const f = H['__' + k] || H[k]; H['__' + k] = f; H[k] = function () { window.__rpc.push(k); return f.apply(H, arguments); }; }); });
+  const STEPS = ['booked', 'confirmed', 'arrived', 'seated', 'completed'], NEXT = { booked: 'confirmed', confirmed: 'arrived', arrived: 'seated', seated: 'completed' };
+  const mk = st => p.evaluate(st => { const { S, TODAY } = __T; const r = window.Rfn(TODAY, S.now + 30, 'Step ' + st + ' ' + S.res.length, '', 2, [], 'confirmed', {}); r.status = st; r.arrived = (st === 'arrived' || st === 'seated' || st === 'completed') ? r.party : 0; r.stage = null; r.request = ''; window.__rpc.length = 0;
+    __T.openRes(r.id); return r.id; }, st);
+  const stepState = () => p.evaluate(() => [...document.querySelectorAll('#drawer [data-step]')].map(b => b.dataset.step + ':' + (b.disabled ? 'off' : 'on')).join(','));
+  let stepperOk = true, details = [];
+  for (const st of ['booked', 'confirmed', 'arrived', 'seated', 'completed']) {
+    const id = await mk(st); await p.waitForTimeout(40);
+    const state = await stepState(), want = STEPS.map(s => s + ':' + (NEXT[st] === s ? 'on' : 'off')).join(',');
+    if (state !== want) { stepperOk = false; details.push(st + ' got ' + state); }
+    // press every disabled step: nothing may change and no RPC may run
+    for (const s of STEPS) { if (NEXT[st] === s) continue;
+      const after = await p.evaluate(([id, s]) => { const b = document.querySelector('#drawer [data-step="' + s + '"]'); if (b) b.click(); const r = __T.S.res.find(x => x.id === id); return r.status + '|' + window.__rpc.length; }, [id, s]);
+      if (after !== st + '|0') { stepperOk = false; details.push(st + ' pressed ' + s + ' → ' + after); } }
+  }
+  ok('6 stepper: only the next state is enabled from every status; pressing any other step changes nothing and calls no server function', stepperOk, details.join(' ; '));
+  // the enabled step goes through the server flow
+  let id = await mk('booked'); await p.click('#drawer [data-step="confirmed"]'); await p.waitForTimeout(40);
+  ok('6 booked → Confirmed via confirmBooking', await p.evaluate(id => __T.S.res.find(x => x.id === id).status, id) === 'confirmed' && (await p.evaluate(() => window.__rpc.join())) === 'confirmBooking');
+  id = await mk('confirmed'); await p.click('#drawer [data-step="arrived"]'); await p.waitForTimeout(60);
+  ok('6 confirmed → Arrived opens the arrival sheet (no status write until a count is recorded)', await p.isVisible('#gs-arrive') && await p.evaluate(id => __T.S.res.find(x => x.id === id).status, id) === 'confirmed');
+  await p.click('#gs-arrive'); await p.waitForTimeout(60);
+  ok('6 … then record_arrival sets arrived with a count', await p.evaluate(id => { const r = __T.S.res.find(x => x.id === id); return r.status === 'arrived' && r.arrived === r.party; }, id) && (await p.evaluate(() => window.__rpc.join())).includes('recordArrival'));
+  await p.evaluate(() => { __T.S.seatFor = null; document.getElementById('undo').classList.remove('on'); });
+  id = await mk('arrived'); await p.click('#drawer [data-step="seated"]'); await p.waitForTimeout(60);
+  ok('6 arrived → Seated opens seat mode (seat_reservation), no status write yet', await p.evaluate(id => __T.S.seatFor === id && __T.S.res.find(x => x.id === id).status === 'arrived', id));
+  await p.evaluate(() => { __T.S.seatFor = null; });
+  id = await p.evaluate(() => { const { S, TODAY } = __T; const r = window.Rfn(TODAY, S.now + 30, 'Flag Step', '', 2, [], 'confirmed', {}); r.status = 'arrived'; r.arrived = r.party; r.request = 'Severe peanut allergy'; r.reqResolution = null; __T.openRes(r.id); return r.id; });
+  await p.click('#drawer [data-step="seated"]'); await p.waitForTimeout(60);
+  ok('6 604a079 gate kept: a flagged booking asks Move / Not an allergy before seat mode', await p.isVisible('#rf-move') && await p.evaluate(() => !__T.S.seatFor));
+  await p.evaluate(() => { const o = document.getElementById('overlay'); o.classList.remove('on'); o.replaceChildren(); });
+  id = await mk('seated'); await p.click('#drawer [data-step="completed"]'); await p.waitForTimeout(60);
+  ok('6 seated → Completed via completeReservation', await p.evaluate(id => __T.S.res.find(x => x.id === id).status, id) === 'completed' && (await p.evaluate(() => window.__rpc.join())) === 'completeReservation');
+  const rules = await p.evaluate(async () => { const { S, TODAY, HostAPI } = __T; const pick = () => window.Rfn(TODAY, S.now + 30, 'Rule ' + S.res.length, '', 2, [], 'confirmed', {});
+    const a = pick(); a.status = 'seated'; a.arrived = 0; const c0 = await HostAPI.completeReservation(a).then(() => 'ok', e => e.message);
+    const b = pick(); b.status = 'confirmed'; b.arrived = 2; const n2 = await HostAPI.markNoShow(b).then(() => 'ok', e => e.message);
+    const c = pick(); c.status = 'arrived'; c.arrived = c.party; const cA = await HostAPI.completeReservation(c).then(() => 'ok', e => e.message);
+    const d = pick(); d.status = 'confirmed'; d.arrived = 0; window.cancelRes(d, 'no_show', ''); await new Promise(r => setTimeout(r, 20));
+    return { c0, n2, cA, d: d.status }; });
+  ok('6 server rules: complete needs arrivals, no-show needs none, complete only from seated; no-show goes through markNoShow',
+    /no arrivals recorded/.test(rules.c0) && /guests have arrived/.test(rules.n2) && /only a seated/.test(rules.cA) && rules.d === 'no_show', JSON.stringify(rules));
+  await p.evaluate(() => { const S = __T.S; const r = window.Rfn(__T.TODAY, S.now + 30, 'Adv Step', '', 2, [], 'confirmed', {}); window.__adv = r.id; window.__rpc.length = 0; window.advanceFn(r); });
+  await p.waitForTimeout(60);
+  ok('6 primary button (advance) on a confirmed booking also goes to the arrival sheet', await p.isVisible('#gs-arrive') && await p.evaluate(() => __T.S.res.find(x => x.id === window.__adv).status) === 'confirmed');
+  await p.evaluate(() => { const o = document.getElementById('overlay'); o.classList.remove('on'); o.replaceChildren(); });
   // drawer stepper uses canonical statuses
   await p.click('#rail .rl[aria-label="Floor"]').catch(() => {});
   ok('0 JS errors', !errs.length, errs[0]);

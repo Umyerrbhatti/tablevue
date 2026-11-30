@@ -30,10 +30,27 @@
    R(addDays(TODAY,-10),m(19,30),'Sara Johnson','+966 56 550 6605',2,['T5'],'completed',{seatedAt:m(19,35),leftAt:m(21,0),check:190});
    R(addDays(TODAY,-20),m(19,30),'Sara Johnson','+966 56 550 6605',2,['T5'],'completed',{seatedAt:m(19,35),leftAt:m(21,0),check:210});
    R(addDays(TODAY,-30),m(19,30),'Sara Johnson','+966 56 550 6605',2,['T5'],'completed',{seatedAt:m(19,35),leftAt:m(21,0),check:175});
-@@ -12988,6 +12995,11 @@
+@@ -12988,6 +12995,28 @@
      var r=R(TODAY,S.now,w.name,w.phone,w.party,[],'confirmed',{source:'Walk-in',notes:w.notes,arrived:0});
      rlog(r,'Walk-in created');return Promise.resolve(r);
    },
++  // update reservations set status='confirmed' (booked/pending only)
++  confirmBooking:function(r){
++    if(r.status!=='booked'&&r.status!=='pending')return Promise.reject(new Error('only a booked request can be confirmed'));
++    applyStatus(r,'confirmed');return Promise.resolve({result:'confirmed'});
++  },
++  // update reservations set status='completed' — server trigger: arrived_count must be > 0; no_show_count = party − arrived
++  completeReservation:function(r){
++    if(r.status!=='seated')return Promise.reject(new Error('only a seated booking can be completed'));
++    if(!(r.arrived>0))return Promise.reject(new Error('no arrivals recorded: mark the booking as no_show'));
++    r.noShowCount=r.party-r.arrived;applyStatus(r,'completed');return Promise.resolve({result:'completed',no_show_count:r.noShowCount});
++  },
++  // update reservations set status='no_show' — server trigger: arrived_count must be 0
++  markNoShow:function(r){
++    if(['pending','booked','confirmed'].indexOf(r.status)<0)return Promise.reject(new Error('only a booking that has not arrived can be a no-show'));
++    if(r.arrived>0)return Promise.reject(new Error('guests have arrived: complete the booking instead (the rest count as no-show covers)'));
++    return Promise.resolve({result:'no_show'});
++  },
 +  // rpc('enqueue_notes_slip',{p_reservation_id}) → print job kind 'notes_slip', payload {} (server reads the notes)
 +  enqueueNotesSlip:function(r){
 +    if(!healthOf(r).length&&!reqFlagOpen(r))return Promise.reject(new Error('no health notes on this booking'));
@@ -42,7 +59,7 @@
    // rpc('undo_seat',{p_reservation_id,p_reason_code}) → {result:'undone',status:'arrived'}
    undoSeat:function(r,reason){
      if(UNDO_REASONS.map(function(x){return x[0]}).indexOf(reason)<0)return Promise.reject(new Error('invalid_reason_code'));
-@@ -13054,6 +13066,7 @@
+@@ -13054,6 +13083,7 @@
        h('dt',null,'Occasion'),h('dd',null,occ.length?occ.map(tagChip):'—'),
        h('dt',null,'Notes'),h('dd',null,[r.request?h('div',{style:'color:#8db6f7'},'✎ '+r.request):null,r.notes?h('div',null,'Staff: '+r.notes):null,(!r.request&&!r.notes)?'—':null]))),
      fl.length?h('div',{class:'row'},fl.map(function(f){return h('span',{class:'badge',style:'background:'+FLAG[f].c+';color:#000'},FLAG[f].g+' '+FLAG[f].l)})):null,
@@ -50,7 +67,7 @@
      remaining>0?h('div',null,h('div',{class:'lbl'},'Arriving now'),h('div',{class:'stepper'},minus,cnt,plus,h('span',{style:'color:var(--muted);font-size:12px'},'of '+remaining+(r.arrived?' still expected':'')))):null,
      err],
      [h('button',{class:'btn',onclick:closeModal},'Close'),remaining>0&&(r.status==='confirmed'||r.status==='arrived')?go:null]);
-@@ -13071,7 +13084,7 @@
+@@ -13071,7 +13101,7 @@
    });
  }
  /* Step 4–6: seat mode (single or combined tables) */
@@ -59,7 +76,57 @@
  function stopSeating(){S.seatFor=null;S.seatSel=[];S.seatWhy='';S.seatKey=null}
  function seatTarget(){var r=S.seatFor&&S.res.filter(function(x){return x.id===S.seatFor})[0];return r&&(r.status==='arrived'||r.status==='confirmed')?r:null}
  function selSeats(){return (S.seatSel||[]).reduce(function(a,id){return a+tbl(id).seats},0)}
-@@ -13229,14 +13242,16 @@
+@@ -13115,9 +13145,27 @@
+     h('button',{class:'btn',onclick:function(){stopSeating();renderContent()}},'Not now'),
+     S.seatWhy?h('div',{class:'why',role:'alert'},S.seatWhy):null);
+ }
++/* Status changes (Umair 30 Nov): every server-owned step goes through its server flow, and no state is skipped.
++   confirmed  ← booked/pending   : HostAPI.confirmBooking (status update)
++   arrived    ← confirmed        : arrival sheet → check_in_by_token / record_arrival (counted)
++   seated     ← arrived          : startSeating → allergy-flag choice → seat_reservation
++   completed  ← seated           : HostAPI.completeReservation (server: needs arrived_count > 0)
++   no_show    ← booked/confirmed : HostAPI.markNoShow (server: needs arrived_count = 0)
++   Going back is done with the undo flows (record_arrival −n, undo_seat), never by a status write. */
++var NEXT={pending:'confirmed',booked:'confirmed',confirmed:'arrived',arrived:'seated',seated:'completed'};
++function canStep(r,st){return NEXT[r.status]===st}
++function stepWhy(r,st){
++  if(st===r.status)return 'Current status';
++  if(FLOW.indexOf(st)<FLOW.indexOf(r.status)||r.status==='completed')return 'Use Undo to go back';
++  return 'Next step is '+ST[NEXT[r.status]].l+' first';
++}
+ function setStatus(r,st){
+-  if(SEATED.indexOf(st)>=0&&SEATED.indexOf(r.status)<0){return seat(r,st)}
+-  applyStatus(r,st);
++  if(st==='no_show'||st==='cancelled')return cancelRes(r,st,'');
++  if(!canStep(r,st)){toast(stepWhy(r,st));return}
++  if(st==='confirmed')return HostAPI.confirmBooking(r).then(function(){toast(r.name+' confirmed')},function(e){toast(e.message)});
++  if(st==='arrived'){closeDrawer();return arrivalSheet(r,{desk:true})}
++  if(st==='seated'){closeDrawer();return startSeating(r)}
++  if(st==='completed')return HostAPI.completeReservation(r).then(function(){toast(r.name+' completed')},function(e){toast(e.message)});
+ }
+ function applyStatus(r,st){
+   var wasConfirmed=r.status==='confirmed';
+@@ -13136,15 +13184,11 @@
+   log(r.name+' → '+ST[st].l+(r.tables.length?' ('+r.tables.join('+')+')':''));
+   render();
+ }
+-function seat(r,st){
+-  if(r.date!==TODAY){toast('Can only seat guests on today\'s service');return}
+-  var d=r.dur,ok=r.tables.length>0;
+-  r.tables.forEach(function(id){if(conflict(id,TODAY,S.now,d,r.id))ok=false});
+-  if(ok){applyStatus(r,st||'seated');toast(r.name+' seated at '+r.tables.join('+'));return}
+-  pickTables({title:'Seat '+r.name,party:r.party,date:TODAY,start:S.now,dur:d,ignoreId:r.id,current:r.tables,
+-    onPick:function(ids){r.tables=ids;rlog(r,'Table → '+ids.join('+'));applyStatus(r,st||'seated');toast(r.name+' seated at '+ids.join('+'))}});
+-}
+ function cancelRes(r,status,reason){
++  if(status==='no_show')return HostAPI.markNoShow(r).then(function(){cancelResLocal(r,status,reason)},function(e){toast(e.message)});
++  return cancelResLocal(r,status,reason);
++}
++function cancelResLocal(r,status,reason){
+   if(r.dep&&r.dep.status==='collected'&&(status==='cancelled'||status==='no_show')){
+     var pol=depPolicyFor(r.start);
+     var refund=status==='cancelled'?hoursUntil(r)>=pol.refundHours:!pol.forfeitNoShow;
+@@ -13229,14 +13273,16 @@
    var inEmail=h('input',{class:'in',value:v.email,placeholder:'name@email.com',inputmode:'email',oninput:function(){v.email=this.value;eEmail.textContent=''}});
    var eEmail=h('div',{class:'ferr'});
    var partyNum=h('b',null,v.party);
@@ -78,7 +145,7 @@
    var avail=h('div',{class:'avail'}),sug=h('div',{style:'font-size:11px;color:var(--muted)'});
    var tagRow=h('div',{class:'row'});
    function drawTags(){tagRow.replaceChildren();TAGS.forEach(function(t){tagRow.appendChild(h('button',{class:'fchip'+(v.tags.indexOf(t)>=0?' on':''),type:'button',onclick:function(){var i=v.tags.indexOf(t);if(i>=0)v.tags.splice(i,1);else v.tags.push(t);drawTags()}},t))})}
-@@ -13287,15 +13302,21 @@
+@@ -13287,15 +13333,21 @@
      if(chk.ids){var seats=chk.ids.reduce(function(a,id){return a+tbl(id).seats},0);if(seats<v.party&&v.table!=='auto'){bad=true}}
      if(v.dep&&v.dep.status==='waived'&&depositQuote(v.start,v.party,chk.ids.length)&&!(v.dep.waivedReason||'').trim()){avail.className='avail no';avail.textContent='Enter the reason for waiving the deposit.';bad=true}
      if(depositQuote(v.start,v.party,chk.ids.length)&&depPolicyFor(v.start).terms&&!v.dep.termsAccepted){avail.className='avail no';avail.textContent='Guest must accept the deposit terms before the booking is saved.';bad=true}
@@ -103,7 +170,7 @@
      if(o.fromWait){S.wait=S.wait.filter(function(w){return w.id!==o.fromWait})}
      closeModal();
      if(r.date!==S.date){S.date=r.date}
-@@ -13315,7 +13336,8 @@
+@@ -13315,7 +13367,8 @@
      h('div',null,h('div',{class:'lbl'},'Source'),selSrc),
      h('div',{class:'full'},depBox),
      h('div',{class:'full'},h('div',{class:'lbl'},'Tags'),tagRow,tagAdder(function(n){if(v.tags.indexOf(n)<0)v.tags.push(n);drawTags()})),
@@ -113,7 +180,7 @@
      h('div',{class:'full'},h('div',{class:'lbl'},'Staff notes'),notes),
      ex?null:h('label',{class:'full',style:'display:flex;gap:8px;align-items:center'},h('input',{type:'checkbox',checked:true,onchange:function(){v.sms=this.checked}}),'Send confirmation (demo, not sent)')
    );
-@@ -13415,7 +13437,11 @@
+@@ -13415,7 +13468,11 @@
    fill(cur);
    var addr=function(){return chan==='email'?email:phone};
    var to=h('div',{class:'mono'},addr()||'—');
@@ -126,7 +193,7 @@
    function paint(){
      to.textContent=addr()||('No '+(chan==='email'?'email':'WhatsApp number')+' on file');
      sendBtn.disabled=!addr();
-@@ -13429,7 +13455,7 @@
+@@ -13429,7 +13486,7 @@
      h('div',null,h('div',{class:'lbl'},'Channel'),chanSel),
      h('div',null,h('div',{class:'lbl'},'To'),to),
      h('div',null,h('div',{class:'lbl'},'Template'),h('select',{class:'in',onchange:function(){fill(this.value)}},keys.map(function(k){return h('option',{value:k,selected:k===cur},k)}))),
@@ -135,7 +202,22 @@
      h('div',{style:'font-size:11px;color:var(--muted)'},'Demo only: nothing is sent until the WhatsApp Business and email providers are connected.')],
    [h('button',{class:'btn',onclick:closeModal},'Cancel'),sendBtn]);
  }
-@@ -13528,6 +13554,9 @@
+@@ -13481,11 +13538,9 @@
+   var g=guestOf(r),late=isLate(r),pl=primaryLabel(r);
+   var stepper=h('div',{class:'steps'},FLOW.map(function(s,i){
+     var idx=FLOW.indexOf(r.status),on=s===r.status;
+-    return h('button',{class:'step'+(on?' on':i<idx?' done':''),style:on?'background:'+ST[s].c:'',onclick:function(){
+-      if(s===r.status||r.status==='completed')return;
+-      if(s==='arrived'&&r.status==='confirmed'){closeDrawer();arrivalSheet(r,{desk:true});return}   // counted arrival
+-      if(s==='seated'&&r.status==='arrived'){closeDrawer();startSeating(r);return}                  // seat_reservation
+-      setStatus(r,s)}},ST[s].l);
++    var okStep=canStep(r,s);
++    return h('button',{class:'step'+(on?' on':i<idx?' done':''),style:on?'background:'+ST[s].c:'','data-step':s,disabled:okStep?null:'',
++      'aria-disabled':okStep?'false':'true',title:okStep?'':stepWhy(r,s),onclick:function(){if(okStep)setStatus(r,s)}},ST[s].l);
+   }),r.status==='seated'?STAGES.map(function(g,i){var gi=r.stage?STAGES.indexOf(r.stage):-1;
+     return h('button',{class:'step'+(g===r.stage?' on':i<gi?' done':''),style:g===r.stage?'background:'+STAGE[g].c:'',onclick:function(){setStage(r,g)}},STAGE[g].l)}):null);
+   var checkIn=h('input',{class:'in',type:'number',min:0,value:r.check||'',placeholder:'0',style:'max-width:120px',onchange:function(){r.check=Math.max(0,+this.value||0)}});
+@@ -13528,6 +13583,9 @@
          h('dt',null,'Source'),h('dd',null,r.source),
          r.seatedAt!=null&&SEATED.indexOf(r.status)>=0?[h('dt',null,'Seated'),h('dd',null,fmt(r.seatedAt)+' · '+fmtD(Math.max(0,S.now-r.seatedAt))+' ago')]:null),
        depositCard(r),
@@ -145,7 +227,7 @@
        g&&hasAlert(g)?allergyDrawer(g):null,
        r.request?h('div',{class:'card',style:'border-color:rgba(91,156,246,.45);background:rgba(91,156,246,.07)'},h('div',{class:'lbl',style:'color:#8db6f7'},'✎ Guest request'),h('div',{style:'font-size:13px;line-height:1.45'},r.request)):null,
        h('div',null,h('div',{class:'lbl'},'Tags'),tagRow,tagAdder(function(n){if(r.tags.indexOf(n)<0)r.tags.push(n);render()})),
-@@ -13552,11 +13581,184 @@
+@@ -13552,11 +13610,184 @@
        r.tables=ids;rlog(r,'Table → '+ids.join('+'));log(r.name+' moved to '+ids.join('+'));toast('Moved to '+ids.join('+'));render()}});
  }
  function isLate(r){return r.date===TODAY&&(r.status==='booked'||r.status==='confirmed')&&S.now>r.start+S.rules.graceMin}
@@ -332,7 +414,16 @@
  function tagChip(t){return h('span',{class:'chip'+(t==='VIP'?' vip':t==='Allergy'?' al':'')},t)}
  function tagAdder(cb){
    var inp=h('input',{class:'in',placeholder:'New tag…',maxlength:20,'aria-label':'New tag',style:'max-width:150px;padding:5px 8px;font-size:12px'});
-@@ -14816,6 +15018,8 @@
+@@ -14050,7 +14281,7 @@
+     acts.push(h('button',{class:'btn sm d',onclick:stop(function(){reasonModal(r,'cancelled','Cancel reservation',['Guest request','Duplicate','Restaurant closed','Other'])})},'Cancel'));
+     if(late)acts.push(h('button',{class:'btn sm d',onclick:stop(function(){confirmModal('Mark no-show','Mark '+r.name+' as a no-show? The deposit follows the policy.','No-show',function(){cancelRes(r,'no_show','')},true)})},'No-show'));
+   }
+-  if(r.status==='arrived')acts.push(h('button',{class:'btn sm p',onclick:stop(function(){seat(r)})},'Seat'));
++  if(r.status==='arrived')acts.push(h('button',{class:'btn sm p',onclick:stop(function(){startSeating(r)})},'Seat'));
+   if(SEATED.indexOf(r.status)>=0||r.status==='completed')acts.push(h('button',{class:'btn sm',onclick:stop(function(){openRes(r.id)})},'Open'));
+   return h('div',{class:'qi'+(late?' late':'')+(r.tags.indexOf('VIP')>=0?' vip':''),style:'margin-bottom:8px;cursor:pointer',onclick:function(){openRes(r.id)}},
+     h('div',{class:'qrow',style:'flex-wrap:wrap'},
+@@ -14816,6 +15047,8 @@
          h('div',{class:'qmeta'},r.party+' guests'+(r.arrived&&r.arrived<r.party&&live(r)?' · '+r.arrived+' of '+r.party+' here':'')+' · '+(r.tables.join('+')||'no table')+' · ',stBadge(r),late?h('span',{style:'color:var(--late);margin-left:6px'},'Late '+(S.now-r.start)+'m'):null),
          r.tags.length?h('div',{class:'qmeta'},r.tags.map(tagChip)):null,
          r.request?h('div',{class:'qmeta',style:'color:#8db6f7;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden'},'✎ '+r.request):null,

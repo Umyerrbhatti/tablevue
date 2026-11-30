@@ -12995,6 +12995,23 @@ var HostAPI={
     var r=R(TODAY,S.now,w.name,w.phone,w.party,[],'confirmed',{source:'Walk-in',notes:w.notes,arrived:0});
     rlog(r,'Walk-in created');return Promise.resolve(r);
   },
+  // update reservations set status='confirmed' (booked/pending only)
+  confirmBooking:function(r){
+    if(r.status!=='booked'&&r.status!=='pending')return Promise.reject(new Error('only a booked request can be confirmed'));
+    applyStatus(r,'confirmed');return Promise.resolve({result:'confirmed'});
+  },
+  // update reservations set status='completed' — server trigger: arrived_count must be > 0; no_show_count = party − arrived
+  completeReservation:function(r){
+    if(r.status!=='seated')return Promise.reject(new Error('only a seated booking can be completed'));
+    if(!(r.arrived>0))return Promise.reject(new Error('no arrivals recorded: mark the booking as no_show'));
+    r.noShowCount=r.party-r.arrived;applyStatus(r,'completed');return Promise.resolve({result:'completed',no_show_count:r.noShowCount});
+  },
+  // update reservations set status='no_show' — server trigger: arrived_count must be 0
+  markNoShow:function(r){
+    if(['pending','booked','confirmed'].indexOf(r.status)<0)return Promise.reject(new Error('only a booking that has not arrived can be a no-show'));
+    if(r.arrived>0)return Promise.reject(new Error('guests have arrived: complete the booking instead (the rest count as no-show covers)'));
+    return Promise.resolve({result:'no_show'});
+  },
   // rpc('enqueue_notes_slip',{p_reservation_id}) → print job kind 'notes_slip', payload {} (server reads the notes)
   enqueueNotesSlip:function(r){
     if(!healthOf(r).length&&!reqFlagOpen(r))return Promise.reject(new Error('no health notes on this booking'));
@@ -13128,9 +13145,27 @@ function seatBar(){
     h('button',{class:'btn',onclick:function(){stopSeating();renderContent()}},'Not now'),
     S.seatWhy?h('div',{class:'why',role:'alert'},S.seatWhy):null);
 }
+/* Status changes (Umair 30 Nov): every server-owned step goes through its server flow, and no state is skipped.
+   confirmed  ← booked/pending   : HostAPI.confirmBooking (status update)
+   arrived    ← confirmed        : arrival sheet → check_in_by_token / record_arrival (counted)
+   seated     ← arrived          : startSeating → allergy-flag choice → seat_reservation
+   completed  ← seated           : HostAPI.completeReservation (server: needs arrived_count > 0)
+   no_show    ← booked/confirmed : HostAPI.markNoShow (server: needs arrived_count = 0)
+   Going back is done with the undo flows (record_arrival −n, undo_seat), never by a status write. */
+var NEXT={pending:'confirmed',booked:'confirmed',confirmed:'arrived',arrived:'seated',seated:'completed'};
+function canStep(r,st){return NEXT[r.status]===st}
+function stepWhy(r,st){
+  if(st===r.status)return 'Current status';
+  if(FLOW.indexOf(st)<FLOW.indexOf(r.status)||r.status==='completed')return 'Use Undo to go back';
+  return 'Next step is '+ST[NEXT[r.status]].l+' first';
+}
 function setStatus(r,st){
-  if(SEATED.indexOf(st)>=0&&SEATED.indexOf(r.status)<0){return seat(r,st)}
-  applyStatus(r,st);
+  if(st==='no_show'||st==='cancelled')return cancelRes(r,st,'');
+  if(!canStep(r,st)){toast(stepWhy(r,st));return}
+  if(st==='confirmed')return HostAPI.confirmBooking(r).then(function(){toast(r.name+' confirmed')},function(e){toast(e.message)});
+  if(st==='arrived'){closeDrawer();return arrivalSheet(r,{desk:true})}
+  if(st==='seated'){closeDrawer();return startSeating(r)}
+  if(st==='completed')return HostAPI.completeReservation(r).then(function(){toast(r.name+' completed')},function(e){toast(e.message)});
 }
 function applyStatus(r,st){
   var wasConfirmed=r.status==='confirmed';
@@ -13149,15 +13184,11 @@ function applyStatus(r,st){
   log(r.name+' → '+ST[st].l+(r.tables.length?' ('+r.tables.join('+')+')':''));
   render();
 }
-function seat(r,st){
-  if(r.date!==TODAY){toast('Can only seat guests on today\'s service');return}
-  var d=r.dur,ok=r.tables.length>0;
-  r.tables.forEach(function(id){if(conflict(id,TODAY,S.now,d,r.id))ok=false});
-  if(ok){applyStatus(r,st||'seated');toast(r.name+' seated at '+r.tables.join('+'));return}
-  pickTables({title:'Seat '+r.name,party:r.party,date:TODAY,start:S.now,dur:d,ignoreId:r.id,current:r.tables,
-    onPick:function(ids){r.tables=ids;rlog(r,'Table → '+ids.join('+'));applyStatus(r,st||'seated');toast(r.name+' seated at '+ids.join('+'))}});
-}
 function cancelRes(r,status,reason){
+  if(status==='no_show')return HostAPI.markNoShow(r).then(function(){cancelResLocal(r,status,reason)},function(e){toast(e.message)});
+  return cancelResLocal(r,status,reason);
+}
+function cancelResLocal(r,status,reason){
   if(r.dep&&r.dep.status==='collected'&&(status==='cancelled'||status==='no_show')){
     var pol=depPolicyFor(r.start);
     var refund=status==='cancelled'?hoursUntil(r)>=pol.refundHours:!pol.forfeitNoShow;
@@ -13507,11 +13538,9 @@ function renderDrawer(){
   var g=guestOf(r),late=isLate(r),pl=primaryLabel(r);
   var stepper=h('div',{class:'steps'},FLOW.map(function(s,i){
     var idx=FLOW.indexOf(r.status),on=s===r.status;
-    return h('button',{class:'step'+(on?' on':i<idx?' done':''),style:on?'background:'+ST[s].c:'',onclick:function(){
-      if(s===r.status||r.status==='completed')return;
-      if(s==='arrived'&&r.status==='confirmed'){closeDrawer();arrivalSheet(r,{desk:true});return}   // counted arrival
-      if(s==='seated'&&r.status==='arrived'){closeDrawer();startSeating(r);return}                  // seat_reservation
-      setStatus(r,s)}},ST[s].l);
+    var okStep=canStep(r,s);
+    return h('button',{class:'step'+(on?' on':i<idx?' done':''),style:on?'background:'+ST[s].c:'','data-step':s,disabled:okStep?null:'',
+      'aria-disabled':okStep?'false':'true',title:okStep?'':stepWhy(r,s),onclick:function(){if(okStep)setStatus(r,s)}},ST[s].l);
   }),r.status==='seated'?STAGES.map(function(g,i){var gi=r.stage?STAGES.indexOf(r.stage):-1;
     return h('button',{class:'step'+(g===r.stage?' on':i<gi?' done':''),style:g===r.stage?'background:'+STAGE[g].c:'',onclick:function(){setStage(r,g)}},STAGE[g].l)}):null);
   var checkIn=h('input',{class:'in',type:'number',min:0,value:r.check||'',placeholder:'0',style:'max-width:120px',onchange:function(){r.check=Math.max(0,+this.value||0)}});
@@ -14252,7 +14281,7 @@ function todayRow(r){
     acts.push(h('button',{class:'btn sm d',onclick:stop(function(){reasonModal(r,'cancelled','Cancel reservation',['Guest request','Duplicate','Restaurant closed','Other'])})},'Cancel'));
     if(late)acts.push(h('button',{class:'btn sm d',onclick:stop(function(){confirmModal('Mark no-show','Mark '+r.name+' as a no-show? The deposit follows the policy.','No-show',function(){cancelRes(r,'no_show','')},true)})},'No-show'));
   }
-  if(r.status==='arrived')acts.push(h('button',{class:'btn sm p',onclick:stop(function(){seat(r)})},'Seat'));
+  if(r.status==='arrived')acts.push(h('button',{class:'btn sm p',onclick:stop(function(){startSeating(r)})},'Seat'));
   if(SEATED.indexOf(r.status)>=0||r.status==='completed')acts.push(h('button',{class:'btn sm',onclick:stop(function(){openRes(r.id)})},'Open'));
   return h('div',{class:'qi'+(late?' late':'')+(r.tags.indexOf('VIP')>=0?' vip':''),style:'margin-bottom:8px;cursor:pointer',onclick:function(){openRes(r.id)}},
     h('div',{class:'qrow',style:'flex-wrap:wrap'},

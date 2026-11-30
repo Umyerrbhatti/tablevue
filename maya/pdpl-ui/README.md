@@ -36,7 +36,7 @@ Consent wording keys are placeholders pending counsel: `consent.health.{self,rel
 
 ## Files and tests
 - `booking-page.html` (full), `booking-page.body.html` (sha256 244d0146d297…), `booking-vs-live-1795609798.body.patch` (applies to the live base)
-- `ipad-pdpl.body.patch` (vs the previous branch head); iPad full/body/live patch in `../host-scan-seat/` (body sha256 aee24396f217…)
+- `ipad-pdpl.body.patch` (vs the previous branch head); iPad full/body/live patch in `../host-scan-seat/` (body sha256 1530f7cc7203…)
 - `test-booking-health.js` 23/23 · `../host-scan-seat/test-pdpl-health.js` 35/35 · `../portal-v4/tests/test-pdpl-portal.js` 16/16 (portal panel, ruling 4)
 - Regressions: portal core 110/0, test-v3-regression 0 fails (run with `PAGE=portal-v4.html`), test-v4 54/54, checkin-limit 9/9, parity 9/9, test-conf 10/97 fail = identical to baseline; booking test-guest-booking 12/12; iPad test-server-flow 35/35, embed 17/17, dismiss 6/6, print 8/8, servers-tab 0 fails, audits clean (the one 24px Services input was already there)
 
@@ -70,3 +70,14 @@ Consent wording keys are placeholders pending counsel: `consent.health.{self,rel
 - Messaging kill switch: `MESSAGING_ENABLED = false` until Karim's server-side health-value filter lands; nothing is sent.
   - Every send builds `msgRequest()` = `{template, channel, to, text, client_health_hit, health_override, server_check:'required'}` for `rpc('send_guest_message')`.
   - "Send anyway" only sets `health_override: true` so the server logs the attempt. It never skips the server check.
+
+## Status stepper (Umair / Rami High, 30 Nov)
+The stepper bug was already in 886fec5 on main. Now every status change goes through one router (`setStatus`), and the stepper enables only the next state.
+- confirmed ← booked/pending: `confirmBooking`
+- arrived ← confirmed: the arrival sheet → `record_arrival`, counted
+- seated ← arrived: `startSeating` → allergy-flag choice → `seat_reservation`
+- completed ← seated: `completeReservation` (needs arrived_count > 0)
+- no_show ← booked/confirmed: `markNoShow` (needs arrived_count = 0)
+- Going back only through the undo flows.
+
+The local `seat()` shortcut is removed. test-server-flow presses every step from every status: 44/44.
