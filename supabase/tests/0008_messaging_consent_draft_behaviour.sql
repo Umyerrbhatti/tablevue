@@ -33,7 +33,9 @@ do $$ begin insert into message_templates (key,channel,category,consent_purpose)
 raise exception 'M02 FAIL'; exception when check_violation then raise notice 'M02 PASS marketing template must ask for its own channel consent'; end $$;
 do $$ begin insert into message_templates (key,channel,category,consent_purpose,allowed_params) values ('note_x','email','transactional','service',array['allergen_code']);
 raise exception 'M03 FAIL'; exception when check_violation then raise notice 'M03 PASS a template cannot declare a health parameter (D9)'; end $$;
-select 'M04 seeded D7 templates: ' || string_agg(key || '/' || channel, ',' order by key, channel) from message_templates;
+select case when v = 'deposit_refund/email,deposit_refund/whatsapp,deposit_topup/email,deposit_topup/whatsapp' then 'M04 PASS seeded D7 templates: ' || v
+            else 'M04 FAIL seeded D7 templates: expected deposit_refund/email,deposit_refund/whatsapp,deposit_topup/email,deposit_topup/whatsapp, got ' || coalesce(v,'null') end
+  from (select (select string_agg(key || '/' || channel, ',' order by key, channel) from message_templates)::text v) x;
 
 set role authenticated;
 do $$ begin perform queue_guest_message('60000000-0000-0000-0000-000000000001','deposit_topup','whatsapp');
@@ -52,7 +54,9 @@ raise exception 'M09 FAIL'; exception when sqlstate '22023' then raise notice 'M
 do $$ begin perform queue_guest_message('60000000-0000-0000-0000-000000000001','deposit_topup','whatsapp','{"guest_request":"x"}');
 raise exception 'M10 FAIL'; exception when sqlstate '22023' then raise notice 'M10 PASS undeclared free-text parameter rejected'; end $$;
 
-select 'M36 default: every send blocked until legal sign-off: ' || (queue_guest_message('60000000-0000-0000-0000-000000000001','deposit_topup','whatsapp','{}','91000000-0000-0000-0000-000000000001')).block_reason;
+select case when v = 'legal_signoff_pending' then 'M36 PASS default: every send blocked until legal sign-off: ' || v
+            else 'M36 FAIL default: every send blocked until legal sign-off: expected legal_signoff_pending, got ' || coalesce(v,'null') end
+  from (select ((queue_guest_message('60000000-0000-0000-0000-000000000001','deposit_topup','whatsapp','{}','91000000-0000-0000-0000-000000000001')).block_reason)::text v) x;
 do $$ begin update public.messaging_settings set sends_enabled = true; raise exception 'M37 FAIL';
 exception when insufficient_privilege then raise notice 'M37 PASS service_role cannot lift the send block'; end $$;
 -- The remaining checks test the guard's rules with the block lifted inside this throwaway database only.
@@ -60,11 +64,19 @@ reset role;
 update messaging_settings set sends_enabled = true, enabled_reason = 'local test only';
 set role service_role;
 -- D7: deposit messages only after provider confirmation
-select 'M11 topup before webhook confirms: ' || (queue_guest_message('60000000-0000-0000-0000-000000000001','deposit_topup','whatsapp','{"amount":"400"}','91000000-0000-0000-0000-000000000001')).block_reason;
-select 'M12 topup without deposit id: ' || (queue_guest_message('60000000-0000-0000-0000-000000000001','deposit_topup','whatsapp')).block_reason;
+select case when v = 'payment_not_confirmed' then 'M11 PASS topup before webhook confirms: ' || v
+            else 'M11 FAIL topup before webhook confirms: expected payment_not_confirmed, got ' || coalesce(v,'null') end
+  from (select ((queue_guest_message('60000000-0000-0000-0000-000000000001','deposit_topup','whatsapp','{"amount":"400"}','91000000-0000-0000-0000-000000000001')).block_reason)::text v) x;
+select case when v = 'deposit_mismatch' then 'M12 PASS topup without deposit id: ' || v
+            else 'M12 FAIL topup without deposit id: expected deposit_mismatch, got ' || coalesce(v,'null') end
+  from (select ((queue_guest_message('60000000-0000-0000-0000-000000000001','deposit_topup','whatsapp')).block_reason)::text v) x;
 insert into deposit_provider_confirmations (deposit_id,kind,provider_ref) values ('91000000-0000-0000-0000-000000000001','topup','prov-1');
-select 'M13 topup after webhook confirms: ' || (queue_guest_message('60000000-0000-0000-0000-000000000001','deposit_topup','whatsapp','{"amount":"400"}','91000000-0000-0000-0000-000000000001')).status;
-select 'M14 refund with only a topup confirmation: ' || (queue_guest_message('60000000-0000-0000-0000-000000000001','deposit_refund','email','{}','91000000-0000-0000-0000-000000000001')).block_reason;
+select case when v = 'queued' then 'M13 PASS topup after webhook confirms: ' || v
+            else 'M13 FAIL topup after webhook confirms: expected queued, got ' || coalesce(v,'null') end
+  from (select ((queue_guest_message('60000000-0000-0000-0000-000000000001','deposit_topup','whatsapp','{"amount":"400"}','91000000-0000-0000-0000-000000000001')).status)::text v) x;
+select case when v = 'payment_not_confirmed' then 'M14 PASS refund with only a topup confirmation: ' || v
+            else 'M14 FAIL refund with only a topup confirmation: expected payment_not_confirmed, got ' || coalesce(v,'null') end
+  from (select ((queue_guest_message('60000000-0000-0000-0000-000000000001','deposit_refund','email','{}','91000000-0000-0000-0000-000000000001')).block_reason)::text v) x;
 do $$ begin insert into public.deposit_provider_confirmations (deposit_id,kind,provider_ref) values ('91000000-0000-0000-0000-000000000001','topup','prov-1');
 raise exception 'M16 FAIL'; exception when unique_violation then raise notice 'M16 PASS a provider confirmation is recorded once'; end $$;
 do $$ begin update public.deposit_provider_confirmations set kind='refund'; raise exception 'M17 FAIL';
@@ -76,47 +88,83 @@ insert into deposits (id,restaurant_id,reservation_id,model,basis_quantity,unit_
  values ('91000000-0000-0000-0000-000000000002','20000000-0000-0000-0000-00000000000a','60000000-0000-0000-0000-000000000002','per_cover',2,100,200,'90000000-0000-0000-0000-000000000001',1,true,now());
 insert into deposit_provider_confirmations (deposit_id,kind,provider_ref) values ('91000000-0000-0000-0000-000000000002','topup','prov-2');
 set role service_role;
-select 'M15 deposit of another booking: ' || (queue_guest_message('60000000-0000-0000-0000-000000000001','deposit_topup','whatsapp','{}','91000000-0000-0000-0000-000000000002')).block_reason;
-select 'M18 guest with no service consent row: ' || (queue_guest_message('60000000-0000-0000-0000-000000000002','deposit_topup','whatsapp','{}','91000000-0000-0000-0000-000000000002')).block_reason;
-select 'M19 email to a guest without email: ' || (queue_guest_message('60000000-0000-0000-0000-000000000002','deposit_topup','email','{}','91000000-0000-0000-0000-000000000002')).block_reason;
+select case when v = 'deposit_mismatch' then 'M15 PASS deposit of another booking: ' || v
+            else 'M15 FAIL deposit of another booking: expected deposit_mismatch, got ' || coalesce(v,'null') end
+  from (select ((queue_guest_message('60000000-0000-0000-0000-000000000001','deposit_topup','whatsapp','{}','91000000-0000-0000-0000-000000000002')).block_reason)::text v) x;
+select case when v = 'no_consent' then 'M18 PASS guest with no service consent row: ' || v
+            else 'M18 FAIL guest with no service consent row: expected no_consent, got ' || coalesce(v,'null') end
+  from (select ((queue_guest_message('60000000-0000-0000-0000-000000000002','deposit_topup','whatsapp','{}','91000000-0000-0000-0000-000000000002')).block_reason)::text v) x;
+select case when v = 'no_contact_for_channel' then 'M19 PASS email to a guest without email: ' || v
+            else 'M19 FAIL email to a guest without email: expected no_contact_for_channel, got ' || coalesce(v,'null') end
+  from (select ((queue_guest_message('60000000-0000-0000-0000-000000000002','deposit_topup','email','{}','91000000-0000-0000-0000-000000000002')).block_reason)::text v) x;
 reset role;
 insert into consents (guest_id,purpose,granted,source) values ('50000000-0000-0000-0000-000000000002','service',true,'phone');
 insert into consents (guest_id,purpose,granted,source) values ('50000000-0000-0000-0000-000000000002','service',false,'phone');
 set role service_role;
-select 'M20 latest consent row wins (withdrawn): ' || (queue_guest_message('60000000-0000-0000-0000-000000000002','deposit_topup','whatsapp','{}','91000000-0000-0000-0000-000000000002')).block_reason;
+select case when v = 'no_consent' then 'M20 PASS latest consent row wins (withdrawn): ' || v
+            else 'M20 FAIL latest consent row wins (withdrawn): expected no_consent, got ' || coalesce(v,'null') end
+  from (select ((queue_guest_message('60000000-0000-0000-0000-000000000002','deposit_topup','whatsapp','{}','91000000-0000-0000-0000-000000000002')).block_reason)::text v) x;
 
 -- D13: unlinked web request
 reset role;
 insert into message_templates (key,channel,category,consent_purpose) values ('test_promo','whatsapp','marketing','marketing_whatsapp'),
                                                                           ('test_ack','whatsapp','transactional','service');
 set role service_role;
-select 'M21 marketing to an unlinked web request: ' || (queue_guest_message('60000000-0000-0000-0000-000000000003','test_promo','whatsapp')).block_reason;
-select 'M22 transactional to an unlinked web request: ' || (queue_guest_message('60000000-0000-0000-0000-000000000003','test_ack','whatsapp')).status;
-select 'M23 booking with no guest and no request: ' || (queue_guest_message('60000000-0000-0000-0000-000000000004','test_ack','whatsapp')).block_reason;
-select 'M24 marketing with granted consent: ' || (queue_guest_message('60000000-0000-0000-0000-000000000001','test_promo','whatsapp')).status;
+select case when v = 'request_not_linked' then 'M21 PASS marketing to an unlinked web request: ' || v
+            else 'M21 FAIL marketing to an unlinked web request: expected request_not_linked, got ' || coalesce(v,'null') end
+  from (select ((queue_guest_message('60000000-0000-0000-0000-000000000003','test_promo','whatsapp')).block_reason)::text v) x;
+select case when v = 'queued' then 'M22 PASS transactional to an unlinked web request: ' || v
+            else 'M22 FAIL transactional to an unlinked web request: expected queued, got ' || coalesce(v,'null') end
+  from (select ((queue_guest_message('60000000-0000-0000-0000-000000000003','test_ack','whatsapp')).status)::text v) x;
+select case when v = 'no_recipient' then 'M23 PASS booking with no guest and no request: ' || v
+            else 'M23 FAIL booking with no guest and no request: expected no_recipient, got ' || coalesce(v,'null') end
+  from (select ((queue_guest_message('60000000-0000-0000-0000-000000000004','test_ack','whatsapp')).block_reason)::text v) x;
+select case when v = 'queued' then 'M24 PASS marketing with granted consent: ' || v
+            else 'M24 FAIL marketing with granted consent: expected queued, got ' || coalesce(v,'null') end
+  from (select ((queue_guest_message('60000000-0000-0000-0000-000000000001','test_promo','whatsapp')).status)::text v) x;
 
 -- STOP
-select 'M25 non-STOP body changes nothing: ' || handle_inbound_stop('whatsapp','+966500000001','stop please','wa-0');
-select 'M26 STOP opts out profiles with that number: ' || handle_inbound_stop('whatsapp','+966500000001','  stop ','wa-1');
-select 'M27 replay of the same provider message: ' || handle_inbound_stop('whatsapp','+966500000001','STOP','wa-1');
-select 'M28 marketing after STOP: ' || (queue_guest_message('60000000-0000-0000-0000-000000000001','test_promo','whatsapp')).block_reason;
-select 'M29 transactional after STOP still allowed: ' || (queue_guest_message('60000000-0000-0000-0000-000000000001','deposit_topup','whatsapp','{}','91000000-0000-0000-0000-000000000001')).status;
+select case when v = '0' then 'M25 PASS non-STOP body changes nothing: ' || v
+            else 'M25 FAIL non-STOP body changes nothing: expected 0, got ' || coalesce(v,'null') end
+  from (select (handle_inbound_stop('whatsapp','+966500000001','stop please','wa-0'))::text v) x;
+select case when v = '2' then 'M26 PASS STOP opts out profiles with that number: ' || v
+            else 'M26 FAIL STOP opts out profiles with that number: expected 2, got ' || coalesce(v,'null') end
+  from (select (handle_inbound_stop('whatsapp','+966500000001','  stop ','wa-1'))::text v) x;
+select case when v = '0' then 'M27 PASS replay of the same provider message: ' || v
+            else 'M27 FAIL replay of the same provider message: expected 0, got ' || coalesce(v,'null') end
+  from (select (handle_inbound_stop('whatsapp','+966500000001','STOP','wa-1'))::text v) x;
+select case when v = 'no_consent' then 'M28 PASS marketing after STOP: ' || v
+            else 'M28 FAIL marketing after STOP: expected no_consent, got ' || coalesce(v,'null') end
+  from (select ((queue_guest_message('60000000-0000-0000-0000-000000000001','test_promo','whatsapp')).block_reason)::text v) x;
+select case when v = 'queued' then 'M29 PASS transactional after STOP still allowed: ' || v
+            else 'M29 FAIL transactional after STOP still allowed: expected queued, got ' || coalesce(v,'null') end
+  from (select ((queue_guest_message('60000000-0000-0000-0000-000000000001','deposit_topup','whatsapp','{}','91000000-0000-0000-0000-000000000001')).status)::text v) x;
 reset role;
-select 'M30 STOP rows: ' || string_agg(purpose || '=' || granted || '/' || source, ',' order by purpose)
-  from consents where guest_id='50000000-0000-0000-0000-000000000001' and source='whatsapp_inbound';
-select 'M31 email marketing untouched by WhatsApp STOP: ' || app.consent_granted('50000000-0000-0000-0000-000000000001','marketing_email') || ' (no row)';
+select case when v = 'feedback_request=false/whatsapp_inbound,marketing_whatsapp=false/whatsapp_inbound' then 'M30 PASS STOP rows: ' || v
+            else 'M30 FAIL STOP rows: expected feedback_request=false/whatsapp_inbound,marketing_whatsapp=false/whatsapp_inbound, got ' || coalesce(v,'null') end
+  from (select (select string_agg(purpose || '=' || granted || '/' || source, ',' order by purpose)
+  from consents where guest_id='50000000-0000-0000-0000-000000000001' and source='whatsapp_inbound')::text v) x;
+select case when v = 'false (no row)' then 'M31 PASS email marketing untouched by WhatsApp STOP: ' || v
+            else 'M31 FAIL email marketing untouched by WhatsApp STOP: expected false (no row), got ' || coalesce(v,'null') end
+  from (select (app.consent_granted('50000000-0000-0000-0000-000000000001','marketing_email') || ' (no row)')::text v) x;
 set role service_role;
 do $$ begin perform handle_inbound_stop('sms','+966500000001','STOP','sms-1');
 raise exception 'M32 FAIL'; exception when sqlstate '22023' then raise notice 'M32 PASS STOP over SMS rejected'; end $$;
 do $$ begin perform handle_inbound_stop('whatsapp','+966500000001','STOP',' ');
 raise exception 'M33 FAIL'; exception when sqlstate '22023' then raise notice 'M33 PASS STOP needs a provider message id'; end $$;
 reset role;
-select 'M34 outbox stores no contact column: ' || not exists (select 1 from information_schema.columns
-  where table_name='message_outbox' and column_name in ('phone','phone_e164','email','recipient'));
-select 'M35 new functions are security definer with fixed search_path: ' || bool_and(p.prosecdef and p.proconfig @> array['search_path=""'])
-  from pg_proc p where p.proname in ('queue_guest_message','handle_inbound_stop','consent_granted');
+select case when v = 'true' then 'M34 PASS outbox stores no contact column: ' || v
+            else 'M34 FAIL outbox stores no contact column: expected true, got ' || coalesce(v,'null') end
+  from (select (not exists (select 1 from information_schema.columns
+  where table_name='message_outbox' and column_name in ('phone','phone_e164','email','recipient')))::text v) x;
+select case when v = 'true' then 'M35 PASS new functions are security definer with fixed search_path: ' || v
+            else 'M35 FAIL new functions are security definer with fixed search_path: expected true, got ' || coalesce(v,'null') end
+  from (select (select bool_and(p.prosecdef and p.proconfig @> array['search_path=""'])
+  from pg_proc p where p.proname in ('queue_guest_message','handle_inbound_stop','consent_granted'))::text v) x;
 reset role;
 update messaging_settings set sends_enabled = false, enabled_reason = null;
 set role service_role;
-select 'M38 block restored, transactional to a web request blocked again: ' || (queue_guest_message('60000000-0000-0000-0000-000000000003','test_ack','whatsapp')).block_reason;
+select case when v = 'legal_signoff_pending' then 'M38 PASS block restored, transactional to a web request blocked again: ' || v
+            else 'M38 FAIL block restored, transactional to a web request blocked again: expected legal_signoff_pending, got ' || coalesce(v,'null') end
+  from (select ((queue_guest_message('60000000-0000-0000-0000-000000000003','test_ack','whatsapp')).block_reason)::text v) x;
 reset role;
