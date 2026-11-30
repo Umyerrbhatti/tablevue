@@ -69,25 +69,24 @@ const FILE = path.resolve(process.argv[2] || path.join(__dirname, 'ipad-host-ful
   // 5 messages
   const tpl = await p.evaluate(() => Object.values(__T.MSG_TEMPLATES).filter(t => __T.ALLERGY_RE.test(t) || /\{(request|notes|health)\}/.test(t)).length);
   ok('9 message templates contain no health text or health placeholders', tpl === 0);
-  const sent = await p.evaluate(async () => { const out = []; __T.msgModal({ name: 'Relay Guest', phone: '+966 55 000 0000', party: 4, time: '8:00 PM' }, (k, t) => out.push(t));
-    const ta = document.querySelector('#overlay textarea'); ta.value = 'Hi, noted: Coeliac for your guest'; document.querySelector('#overlay .mft .btn.p').click();
-    const blocked = out.length === 0 && /may contain allergy or health details/.test(document.getElementById('msg-health').textContent) && !!document.getElementById('msg-anyway');
-    const ta2 = document.querySelector('#overlay textarea'); ta2.value = 'Hi Relay, your table is confirmed for 8:00 PM.'; document.querySelector('#overlay .mft .btn.p').click();
-    return { blocked, sentOk: out.length === 1 }; });
-  ok('9 WhatsApp/email with allergy text gets a dismissible prompt (not sent yet); a normal message sends', sent.blocked && sent.sentOk, JSON.stringify(sent));
-  const anyway = await p.evaluate(() => { const got = []; __T.msgModal({ name: 'Mr Fish', phone: '+966 55 000 0000', party: 2, time: '8:00 PM' }, (k, t) => got.push(t));
-    document.querySelector('#overlay textarea').value = 'Your fish platter is ready'; document.querySelector('#overlay .mft .btn.p').click(); const first = got.length;
-    document.getElementById('msg-anyway').click(); const rec = (__T.S.healthPrompts || []).slice(-1)[0];
-    return { first, sent: got.length, rec: rec && { kind: rec.kind, action: rec.action, by: rec.by, hasText: JSON.stringify(rec).includes('platter') } }; });
-  const ob = await p.evaluate(() => { const o = __T.S.msgOutbox || []; return { last: o[o.length - 1], prev: o[o.length - 2], enabled: window.MSG_ON }; });
-  ok('9 Tariq: override flag goes to the server request; server check always required; kill switch off = nothing sent',
-    ob.last && ob.last.health_override === true && ob.last.client_health_hit === true && ob.last.server_check === 'required' && ob.last.sent === false && ob.enabled === false && ob.prev && ob.prev.health_override === false, JSON.stringify(ob));
-  ok('9 Tariq: never a hard block: "send anyway" sends and records who/when (no text)', anyway.first === 0 && anyway.sent === 1 && anyway.rec && anyway.rec.action === 'sent_anyway' && anyway.rec.by === 'u-host-1' && !anyway.rec.hasText, JSON.stringify(anyway));
-  const evade = await p.evaluate(() => { const T = ['حساسية من الفول السوداني', 'He is diabetic', 'she is pregnant', 'no walnut or almond', 'allеrgy', 'a l l e r g y', 'جلوتين', 'حليب']; const out = [];
-    T.forEach(txt => { const got = []; __T.msgModal({ name: 'Relay Guest', phone: '+966 55 000 0000', party: 4, time: '8:00 PM' }, (k, t) => got.push(t));
-      document.querySelector('#overlay textarea').value = txt; document.querySelector('#overlay .mft .btn.p').click(); if (got.length) out.push(txt);
-      const o = document.getElementById('overlay'); o.classList.remove('on'); o.replaceChildren(); }); return out; });
-  ok('9 Rami F-3: Arabic, diabetic/pregnant, nut names, look-alike and spaced-out words all trigger the prompt', evade.length === 0, 'sent: ' + evade.join(' | '));
+  const shape = await p.evaluate(rid => { const r = __T.S.res.find(x => x.id === rid); __T.msgModal({ res: r.id, name: r.name, phone: '+966 55 000 0000', party: r.party, time: '8:00 PM' }, () => {});
+    const ro = document.querySelector('#overlay textarea').readOnly; document.querySelector('#overlay .mft .btn.p').click(); const o = __T.S.msgOutbox || []; const q = o[o.length - 1];
+    return { ro, q, keys: q ? Object.keys(q) : [] }; }, r2.id);
+  ok('9 Tariq: request maps to queue_guest_message — reservation id + template key + allowlisted params; no text, no "to"; preview is read-only',
+    shape.ro && shape.q && shape.q.p_reservation === r2.id && shape.q.p_template === 'booking_confirmed' && shape.q.p_channel === 'whatsapp' &&
+    Object.keys(shape.q.p_params).every(k => ['guest_first_name', 'party_size', 'time', 'restaurant_name'].includes(k)) && !('text' in shape.q) && !('to' in shape.q) && shape.q.p_deposit === null, JSON.stringify(shape.q));
+  ok('9 kill switch off: nothing sent; server check always required; override false on a clean message', shape.q.sent === false && shape.q.server_check === 'required' && shape.q.health_override === false && (await p.evaluate(() => window.MSG_ON)) === false);
+  const hp = await p.evaluate(rid => { const got = []; __T.msgModal({ res: rid, name: 'Nut Allergy', phone: '+966 55 000 0000', party: 2, time: '8:00 PM' }, (k, t) => got.push(k));
+    document.querySelector('#overlay .mft .btn.p').click(); const first = got.length, warned = /may contain allergy or health details/.test(document.getElementById('msg-health').textContent);
+    document.getElementById('msg-anyway').click(); const o = __T.S.msgOutbox; const q = o[o.length - 1]; const rec = (__T.S.healthPrompts || []).slice(-1)[0];
+    return { first, warned, sent: got.length, hit: q.client_health_hit, ovr: q.health_override, rec: rec && rec.action, by: rec && rec.by, recText: JSON.stringify(rec).includes('Allergy') }; }, r2.id);
+  ok('9 params that look like health text → dismissible prompt; "send anyway" sets health_override + records who/when (no text); never a hard block',
+    hp.first === 0 && hp.warned && hp.sent === 1 && hp.hit && hp.ovr && hp.rec === 'sent_anyway' && hp.by === 'u-host-1' && !hp.recText, JSON.stringify(hp));
+  const wl = await p.evaluate(() => { const got = []; __T.msgModal({ name: 'Walk Waiter', phone: '+966 55 000 0000', party: 2 }, () => got.push(1)); document.querySelector('#overlay .mft .btn.p').click();
+    const m = document.getElementById('msg-health').textContent; const o = document.getElementById('overlay'); o.classList.remove('on'); o.replaceChildren(); return { got: got.length, m }; });
+  ok('9 no booking (waitlist) → not sent: the server needs a reservation to find the recipient', wl.got === 0 && /for a booking only/.test(wl.m), JSON.stringify(wl));
+  const evade = await p.evaluate(() => ['حساسية من الفول السوداني', 'He is diabetic', 'she is pregnant', 'no walnut or almond', 'allеrgy', 'a l l e r g y', 'جلوتين', 'حليب'].filter(t => !__T.ALLERGY_RE.test(t)));
+  ok('9 Rami F-3: Arabic, diabetic/pregnant, nut names, look-alike and spaced-out words all match', evade.length === 0, 'missed: ' + evade.join(' | '));
   const fp = await p.evaluate(() => ['طاولة بجانب النافذة، مفرش أبيض', 'ضيف من لبنان', 'Scrabble night, window seat', 'Welcome back Almondo', 'Peanuts-themed party room', 'milkshake bar', 'Mr Fish, table 4'].filter(t => __T.ALLERGY_RE.test(t)));
   ok('9 Tariq tuning: whole words — no prompt for أبيض, لبنان, Scrabble, Almondo, Peanuts-themed, milkshake, Mr Fish', fp.length === 0, fp.join(' | '));
   const mv = await p.evaluate(() => { const { S, TODAY, openRes } = __T; const r = S.res.find(x => x.date === TODAY && !(x.health || []).length && /lactose|celiac|allerg/i.test(x.request || '')); if (!r) return 'none'; openRes(r.id); return !!document.getElementById('al-move'); });

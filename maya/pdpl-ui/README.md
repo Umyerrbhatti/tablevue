@@ -36,8 +36,8 @@ Consent wording keys are placeholders pending counsel: `consent.health.{self,rel
 
 ## Files and tests
 - `booking-page.html` (full), `booking-page.body.html` (sha256 244d0146d297…), `booking-vs-live-1795609798.body.patch` (applies to the live base)
-- `ipad-pdpl.body.patch` (vs the previous branch head); iPad full/body/live patch in `../host-scan-seat/` (body sha256 1530f7cc7203…)
-- `test-booking-health.js` 23/23 · `../host-scan-seat/test-pdpl-health.js` 35/35 · `../portal-v4/tests/test-pdpl-portal.js` 16/16 (portal panel, ruling 4)
+- `ipad-pdpl.body.patch` (vs the previous branch head); iPad full/body/live patch in `../host-scan-seat/` (body sha256 185cdb55a810…)
+- `test-booking-health.js` 23/23 · `../host-scan-seat/test-pdpl-health.js` 36/36 · `../portal-v4/tests/test-pdpl-portal.js` 16/16 (portal panel, ruling 4)
 - Regressions: portal core 110/0, test-v3-regression 0 fails (run with `PAGE=portal-v4.html`), test-v4 54/54, checkin-limit 9/9, parity 9/9, test-conf 10/97 fail = identical to baseline; booking test-guest-booking 12/12; iPad test-server-flow 35/35, embed 17/17, dismiss 6/6, print 8/8, servers-tab 0 fails, audits clean (the one 24px Services input was already there)
 
 ## Rami QA fixes (29 Nov)
@@ -81,3 +81,22 @@ The stepper bug was already in 886fec5 on main. Now every status change goes thr
 - Going back only through the undo flows.
 
 The local `seat()` shortcut is removed. test-server-flow presses every step from every status: 44/44.
+
+## Message requests carry no free text (Tariq on e763a21, 30 Nov)
+`msgRequest()` maps 1:1 to Karim's `queue_guest_message(p_reservation, p_template, p_channel, p_params, p_deposit)`, plus the flags `client_health_hit`, `health_override` and `server_check: 'required'`.
+- No `text`, no `to`. The server renders the message from the template and resolves the recipient from the booking.
+- The message box is a read-only preview.
+- Template keys and params are proposals until Karim seeds them (his OPEN Q6):
+
+  | Template | Params |
+  |---|---|
+  | `booking_confirmed` | guest_first_name, party_size, time, restaurant_name |
+  | `table_ready` | guest_first_name |
+  | `running_late_check` | guest_first_name |
+  | `wait_update` | guest_first_name, wait_minutes |
+  | `feedback_request` | guest_first_name |
+  | `reservation_link` | restaurant_name, guest_first_name, time, link |
+
+- The waitlist has no booking, so it can't be messaged: the server needs a reservation. That needs a ruling (a waitlist template, or create the booking first).
+- A "free_text" template is not built. Karim's draft forbids `body`, `note` and `comment` params on any template by CHECK, so it needs a ruling from Tariq and Karim.
+- The "send anyway" record stores the reservation id, not the guest's name.

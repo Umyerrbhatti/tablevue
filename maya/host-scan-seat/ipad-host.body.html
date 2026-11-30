@@ -12724,6 +12724,17 @@ var MSG_TEMPLATES={
   'Thanks / feedback':'Thank you for dining with us, {n}! We would love your feedback.',
   'Reservation link':'{r}: {n}, booking confirmed {t}. Show this link at the host stand: {l}'
 };
+/* Server templates (Karim draft: queue_guest_message(p_reservation,p_template,p_channel,p_params,p_deposit)).
+   The client sends a template key + allowlisted params only, never a composed body; the server renders the message
+   and resolves the recipient from the reservation. Keys/params are proposals until Karim seeds them (OPEN Q6). */
+var MSG_TPL={
+  'Confirmation':{key:'booking_confirmed',params:['guest_first_name','party_size','time','restaurant_name']},
+  'Table ready':{key:'table_ready',params:['guest_first_name']},
+  'Running late?':{key:'running_late_check',params:['guest_first_name']},
+  'Wait update':{key:'wait_update',params:['guest_first_name','wait_minutes']},
+  'Thanks / feedback':{key:'feedback_request',params:['guest_first_name']},
+  'Reservation link':{key:'reservation_link',params:['restaurant_name','guest_first_name','time','link']}
+};
 var SERVERS=[
   {id:'s1',name:'Layla',c:'#5B9CF6'},{id:'s2',name:'Faris',c:'#E8773F'},{id:'s3',name:'Sana',c:'#3DB87A'},
   {id:'s4',name:'Karim',c:'#C77DDB'},{id:'s5',name:'Dina',c:'#E8B55A'}
@@ -13463,16 +13474,16 @@ function msgModal(who,onSent,tpl){
   var g=S.guests[String(who.name||'').trim().toLowerCase()]||{};
   var phone=who.phone||g.phone||'',email=who.email||g.email||'';
   var keys=Object.keys(MSG_TEMPLATES),cur=tpl||keys[0],chan=phone?'whatsapp':(email?'email':'whatsapp');
-  var ta=h('textarea',{class:'in',rows:4});
+  var ta=h('textarea',{class:'in',rows:4,readonly:'','aria-label':'Message preview (rendered by the server from the template)'});
   function fill(k){cur=k;ta.value=MSG_TEMPLATES[k].replace('{n}',who.name.split(' ')[0]).replace('{p}',who.party||'').replace('{t}',who.time||'').replace('{r}',S.restaurant.name).replace('{l}',who.link||'')}
   fill(cur);
   var addr=function(){return chan==='email'?email:phone};
   var to=h('div',{class:'mono'},addr()||'—');
   var hErr=h('div',{class:'ferr',role:'alert',id:'msg-health'});
   var hWarned=false,anyway=h('button',{class:'btn sm',id:'msg-anyway',type:'button',onclick:function(){sendBtn.click()}},'Not health details: send anyway');
-  ta.addEventListener('input',function(){if(hWarned&&!healthInText(ta.value,who.name)){hWarned=false;hErr.replaceChildren()}});
-  var sendBtn=h('button',{class:'btn p',onclick:function(){if(!ta.value.trim()||!addr())return;if(healthInText(ta.value,who.name)&&!hWarned){hWarned=true;hErr.replaceChildren('This message may contain allergy or health details. Please remove them; health details are not sent by WhatsApp or email. ',anyway);return}var c=chan,hit=healthInText(ta.value,who.name),ovr=hWarned&&hit;if(ovr){(S.healthPrompts=S.healthPrompts||[]).push({kind:'message',action:'sent_anyway',by:S.user.id,at:new Date().toISOString(),to:who.name})}
-    var req=msgRequest({template:cur,channel:c,to:addr(),text:ta.value,hit:hit,override:ovr});(S.msgOutbox=S.msgOutbox||[]).push(Object.assign({sent:MESSAGING_ENABLED},req));/* production: rpc('send_guest_message', req) when MESSAGING_ENABLED */closeModal();onSent(cur,ta.value,c,req);toast(MESSAGING_ENABLED?((c==='email'?'Email':'WhatsApp')+' queued to '+who.name):'Not sent: messaging is switched off until the server filter is live (demo log only)')}},'Send');
+  
+  var sendBtn=h('button',{class:'btn p',onclick:function(){if(!ta.value.trim()||!addr())return;if(healthInText(JSON.stringify(msgParams(cur,who)),who.name)&&!hWarned){hWarned=true;hErr.replaceChildren('This message may contain allergy or health details. Please remove them; health details are not sent by WhatsApp or email. ',anyway);return}var c=chan,hit=healthInText(JSON.stringify(msgParams(cur,who)),who.name),ovr=hWarned&&hit;if(ovr){(S.healthPrompts=S.healthPrompts||[]).push({kind:'message',action:'sent_anyway',by:S.user.id,at:new Date().toISOString(),reservation_id:who.res||null})}
+    var req=msgRequest({label:cur,channel:c,reservation:who.res||null,who:who,hit:hit,override:ovr});if(!req.p_reservation){hErr.textContent='Messages are sent for a booking only. This guest has no booking yet.';return}(S.msgOutbox=S.msgOutbox||[]).push(Object.assign({sent:MESSAGING_ENABLED},req));/* production: rpc('send_guest_message', req) when MESSAGING_ENABLED */closeModal();onSent(cur,ta.value,c,req);toast(MESSAGING_ENABLED?((c==='email'?'Email':'WhatsApp')+' queued to '+who.name):'Not sent: messaging is switched off until the server filter is live (demo log only)')}},'Send');
   function paint(){
     to.textContent=addr()||('No '+(chan==='email'?'email':'WhatsApp number')+' on file');
     sendBtn.disabled=!addr();
@@ -13487,7 +13498,7 @@ function msgModal(who,onSent,tpl){
     h('div',null,h('div',{class:'lbl'},'To'),to),
     h('div',null,h('div',{class:'lbl'},'Template'),h('select',{class:'in',onchange:function(){fill(this.value)}},keys.map(function(k){return h('option',{value:k,selected:k===cur},k)}))),
     h('div',null,h('div',{class:'lbl'},'Message'),ta,hErr),
-    h('div',{style:'font-size:11px;color:var(--muted)'},'Demo only: nothing is sent until the WhatsApp Business and email providers are connected.')],
+    h('div',{style:'font-size:11px;color:var(--muted)'},'Preview only. The server renders the message from the template and sends it to the contact on the booking. Messaging is switched off until the server filter is live.')],
   [h('button',{class:'btn',onclick:closeModal},'Cancel'),sendBtn]);
 }
 
@@ -13559,7 +13570,7 @@ function renderDrawer(){
   if(SEATED.indexOf(r.status)>=0)acts.push(h('button',{class:'btn',onclick:function(){moveTable(r)}},'Move table'));
   if(SEATED.indexOf(r.status)>=0||r.status==='completed')acts.push(h('button',{class:'btn',onclick:function(){printCheck(r)}},'Print check'));
   if(r.status==='confirmed')acts.push(h('button',{class:'btn',onclick:function(){openConfirmation(r)}},'Guest confirmation'));
-  acts.push(h('button',{class:'btn',onclick:function(){msgModal({name:r.name,phone:r.phone,party:r.party,time:fmt(r.start)},function(k,txt,ch){rlog(r,'Message sent by '+(ch||'?')+': '+k+' to '+(ch==='email'?(r.email||S.guests[r.name.toLowerCase()]&&S.guests[r.name.toLowerCase()].email||''):(r.phone||'')));log('Message by '+(ch||'?')+' to '+r.name+': '+k);renderDrawer()},late?'Running late?':'Confirmation')}},'Message'));
+  acts.push(h('button',{class:'btn',onclick:function(){msgModal({res:r.id,name:r.name,phone:r.phone,party:r.party,time:fmt(r.start)},function(k,txt,ch){rlog(r,'Message sent by '+(ch||'?')+': '+k+' to '+(ch==='email'?(r.email||S.guests[r.name.toLowerCase()]&&S.guests[r.name.toLowerCase()].email||''):(r.phone||'')));log('Message by '+(ch||'?')+' to '+r.name+': '+k);renderDrawer()},late?'Running late?':'Confirmation')}},'Message'));
   if(PENDING.indexOf(r.status)>=0){
     acts.push(h('button',{class:'btn d',onclick:function(){reasonModal(r,'cancelled','Cancel reservation',['Guest request','Duplicate','Restaurant closed','Other'])}},'Cancel'));
     acts.push(h('button',{class:'btn d',onclick:function(){confirmModal('Mark no-show','Mark '+r.name+' as a no-show? The table is released.','Mark no-show',function(){cancelRes(r,'no_show','')},true)}},'No-show'));
@@ -13779,8 +13790,14 @@ function reqFlagGate(r,cont){
    Every send goes through msgRequest(); the server ALWAYS runs its own check. health_override only tells the server
    the host dismissed the client prompt, so the attempt is logged; it never skips the server check. */
 var MESSAGING_ENABLED=false;
-function msgRequest(o){return {template:o.template,channel:o.channel,to:o.to,text:o.text,
-  client_health_hit:!!o.hit,health_override:!!o.override,server_check:'required'}}
+function msgParams(label,who){
+  var all={guest_first_name:String(who.name||'').split(' ')[0],party_size:who.party||null,time:who.time||null,
+    restaurant_name:S.restaurant.name,wait_minutes:who.wait||10,link:who.link||null},out={};
+  (MSG_TPL[label]||{params:[]}).params.forEach(function(k){if(all[k]!=null&&all[k]!=='')out[k]=all[k]});return out;
+}
+/* Maps 1:1 to rpc('queue_guest_message'): no 'to', no free text. Extra flags for Karim: client_health_hit, health_override. */
+function msgRequest(o){return {p_reservation:o.reservation||null,p_template:(MSG_TPL[o.label]||{}).key,p_channel:o.channel,
+  p_params:msgParams(o.label,o.who),p_deposit:null,client_health_hit:!!o.hit,health_override:!!o.override,server_check:'required'}}
 /* Messages should not carry health text: a send whose text mentions allergies or matches a stored note gets a
    dismissible prompt (Tariq 30 Nov: advisory, never a hard block); "send anyway" is recorded (who/when/recipient, no text). */
 function healthInText(txt,name){
@@ -14257,7 +14274,7 @@ function transferModal(r){
      rlog(r,'Transferred from '+from+' to '+dlabel(r.date)+' '+fmt(r.start));
      log(r.name+' transferred to '+dlabel(r.date)+' '+fmt(r.start));
      var moved=r;closeModal();toast('Transferred to '+dlabel(r.date)+' '+fmt(r.start));render(true);
-     msgModal({name:moved.name,phone:moved.phone,party:moved.party,time:dlabel(moved.date)+' '+fmt(moved.start)},function(k,t,ch){rlog(moved,'Message sent by '+(ch||'?')+': '+k);renderContent()},'Confirmation');
+     msgModal({res:moved.id,name:moved.name,phone:moved.phone,party:moved.party,time:dlabel(moved.date)+' '+fmt(moved.start)},function(k,t,ch){rlog(moved,'Message sent by '+(ch||'?')+': '+k);renderContent()},'Confirmation');
    }},'Confirm transfer')]);
 }
 function etaModal(r){
@@ -14267,7 +14284,7 @@ function etaModal(r){
     h('button',{class:'btn p',onclick:function(){
       var mins=+sel.value;r.lateEta=S.now+mins;rlog(r,'Running late, held until '+fmt(r.lateEta));log(r.name+' running late, held until '+fmt(r.lateEta));
       closeModal();
-      msgModal({name:r.name,phone:r.phone,party:r.party,time:fmt(r.lateEta)},function(k,t,ch){rlog(r,'Message sent by '+(ch||'?')+': '+k+' to '+(ch==='email'?(r.email||S.guests[r.name.toLowerCase()]&&S.guests[r.name.toLowerCase()].email||''):(r.phone||'')));renderContent()},'Running late?');
+      msgModal({res:r.id,name:r.name,phone:r.phone,party:r.party,time:fmt(r.lateEta)},function(k,t,ch){rlog(r,'Message sent by '+(ch||'?')+': '+k+' to '+(ch==='email'?(r.email||S.guests[r.name.toLowerCase()]&&S.guests[r.name.toLowerCase()].email||''):(r.phone||'')));renderContent()},'Running late?');
       renderContent();
     }},'Set ETA and message guest')]);
 }
@@ -14433,7 +14450,7 @@ function openConfirmation(r){
         h('div',{style:'font-size:12px;color:var(--muted)'},S.restaurant.phone?'Phone '+S.restaurant.phone:''))),
     terms],
   [h('button',{class:'btn',onclick:closeModal},'Close'),
-   h('button',{class:'btn p',onclick:function(){closeModal();msgModal({name:r.name,phone:r.phone,party:r.party,time:fmt(r.start),link:link},function(k,t,ch){rlog(r,'Confirmation sent: '+k);log('Confirmation link to '+r.name);renderContent()},'Reservation link')}},'Send link to guest')]);
+   h('button',{class:'btn p',onclick:function(){closeModal();msgModal({res:r.id,name:r.name,phone:r.phone,party:r.party,time:fmt(r.start),link:link},function(k,t,ch){rlog(r,'Confirmation sent: '+k);log('Confirmation link to '+r.name);renderContent()},'Reservation link')}},'Send link to guest')]);
 }
 var SCAN={stream:null,raf:0,busy:false};
 function stopScan(){
@@ -15036,7 +15053,7 @@ function renderQueue(){
       else if(r.status==='arrived')acts.push(h('button',{class:'btn sm p',onclick:function(e){e.stopPropagation();startSeating(r)}},'Seat'));
       if(r.status==='arrived'&&r.arrived<r.party)more.push(h('button',{class:'btn sm',onclick:function(e){e.stopPropagation();arrivalSheet(r,{desk:true})}},'Add arrivals'));
       else if(PENDING.indexOf(r.status)>=0||SEATED.indexOf(r.status)>=0)acts.push(h('button',{class:'btn sm p',onclick:function(e){e.stopPropagation();advance(r)}},pl));
-      if(live(r)&&r.status!=='completed')more.push(h('button',{class:'btn sm',onclick:function(e){e.stopPropagation();msgModal({name:r.name,phone:r.phone,party:r.party,time:fmt(r.start)},function(k,t,ch){rlog(r,'Message sent by '+(ch||'?')+': '+k+' to '+(ch==='email'?(r.email||S.guests[r.name.toLowerCase()]&&S.guests[r.name.toLowerCase()].email||''):(r.phone||'')));log('Message by '+(ch||'?')+' to '+r.name+': '+k);render()},'Running late?')}},'Message guest'));
+      if(live(r)&&r.status!=='completed')more.push(h('button',{class:'btn sm',onclick:function(e){e.stopPropagation();msgModal({res:r.id,name:r.name,phone:r.phone,party:r.party,time:fmt(r.start)},function(k,t,ch){rlog(r,'Message sent by '+(ch||'?')+': '+k+' to '+(ch==='email'?(r.email||S.guests[r.name.toLowerCase()]&&S.guests[r.name.toLowerCase()].email||''):(r.phone||'')));log('Message by '+(ch||'?')+' to '+r.name+': '+k);render()},'Running late?')}},'Message guest'));
       if(late)more.push(h('button',{class:'btn sm d',onclick:function(e){e.stopPropagation();confirmModal('Mark no-show','Mark '+r.name+' as a no-show?','Mark no-show',function(){cancelRes(r,'no_show','')},true)}},'No-show'));
       if(r.status==='completed'||!live(r))acts.push(h('button',{class:'btn sm',onclick:function(e){e.stopPropagation();openRes(r.id)}},'Details'));
       if(live(r)&&r.status!=='completed')more.push(h('button',{class:'btn sm',onclick:function(e){e.stopPropagation();resForm({res:r})}},'Edit'));
