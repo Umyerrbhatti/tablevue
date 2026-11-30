@@ -12998,7 +12998,7 @@ var HostAPI={
   },
   // rpc('enqueue_notes_slip',{p_reservation_id}) → print job kind 'notes_slip', payload {} (server reads the notes)
   enqueueNotesSlip:function(r){
-    if(!healthOf(r).length)return Promise.reject(new Error('no health notes on this booking'));
+    if(!healthOf(r).length&&!reqFlagOpen(r))return Promise.reject(new Error('no health notes on this booking'));
     var j={id:uid('pj'),kind:'notes_slip',reservation_id:r.id,payload:{},notes:healthOf(r).length};(S.printJobs=S.printJobs||[]).push(j);return Promise.resolve(j);
   },
   // rpc('undo_seat',{p_reservation_id,p_reason_code}) → {result:'undone',status:'arrived'}
@@ -13085,7 +13085,7 @@ function afterArrival(r,n){
   });
 }
 /* Step 4–6: seat mode (single or combined tables) */
-function startSeating(r){S.seatFor=r.id;S.seatSel=[];S.seatWhy='';S.seatKey=null;S.view='floor';S.viewT=S.now;render(true)}
+function startSeating(r){if(reqFlagOpen(r))return reqFlagGate(r,function(){startSeating(r)});S.seatFor=r.id;S.seatSel=[];S.seatWhy='';S.seatKey=null;S.view='floor';S.viewT=S.now;render(true)}
 function stopSeating(){S.seatFor=null;S.seatSel=[];S.seatWhy='';S.seatKey=null}
 function seatTarget(){var r=S.seatFor&&S.res.filter(function(x){return x.id===S.seatFor})[0];return r&&(r.status==='arrived'||r.status==='confirmed')?r:null}
 function selSeats(){return (S.seatSel||[]).reduce(function(a,id){return a+tbl(id).seats},0)}
@@ -13250,8 +13250,8 @@ function resForm(o){
   var selTbl=h('select',{class:'in',onchange:function(){v.table=this.value;check()}});
   var selSrc=h('select',{class:'in',onchange:function(){v.source=this.value}},SOURCES.map(function(s){return h('option',{selected:s===v.source},s)}));
   var notes=h('textarea',{class:'in',rows:2,placeholder:'Internal notes visible to staff only…',oninput:function(){v.notes=this.value}},v.notes);
-  var request=h('textarea',{class:'in',rows:2,placeholder:'What the guest asked for: occasion, seating… (allergies go in the section below)',oninput:function(){v.request=this.value;reqHint.textContent=ALLERGY_RE.test(v.request)?'! Allergy keyword detected: please also enter it by seat below, so it reaches the kitchen ticket.':''}},v.request);
-  var reqHint=h('div',{id:'al-hint',style:'font-size:11px;color:var(--bad);margin-top:4px'});
+  var request=h('textarea',{class:'in',rows:2,placeholder:'What the guest asked for: occasion, seating… (allergies go in the section below)',oninput:function(){v.request=this.value;reqHint.textContent=ALLERGY_RE.test(v.request)?'! This looks like an allergy, please add it in the allergy section.':''}},v.request);
+  var reqHint=h('div',{id:'al-hint',style:'font-size:11px;color:var(--bad);margin-top:4px'},ALLERGY_RE.test(v.request||'')?'! This looks like an allergy, please add it in the allergy section.':'');
   var hp=healthPanel(function(){return v.party},{entries:ex?healthOf(ex):[]}),eHealth=h('div',{class:'ferr'});
   var avail=h('div',{class:'avail'}),sug=h('div',{style:'font-size:11px;color:var(--muted)'});
   var tagRow=h('div',{class:'row'});
@@ -13315,6 +13315,7 @@ function resForm(o){
       if(v.sms&&(r.phone||r.email))rlog(r,'Confirmation queued by '+(r.phone?'WhatsApp':'email'));toast('Reservation created · '+r.tables.join('+'))}
     var g=ensureGuest(r.name,r.phone,r.email);
     if(hval.remember){g.allergyProfileConsent=hval.remember;rlog(r,'Remember-for-future-visits consent recorded (S1)')}
+    if(S.pendingMove===r.id){S.pendingMove=null;if(hval.entries.length)resolveReqFlag(r,'moved')}
     if(hval.entries.length)rlog(r,'Allergy entries: '+hval.entries.map(function(e){return e.seat+(e.relayed?' (relayed)':'')}).join(', '));
     r.tags.forEach(function(t){if(g.tags.indexOf(t)<0&&t!=='First visit'&&t!=='Birthday'&&t!=='Anniversary')g.tags.push(t)});
     if(o.fromWait){S.wait=S.wait.filter(function(w){return w.id!==o.fromWait})}
@@ -13552,7 +13553,8 @@ function renderDrawer(){
         r.seatedAt!=null&&SEATED.indexOf(r.status)>=0?[h('dt',null,'Seated'),h('dd',null,fmt(r.seatedAt)+' · '+fmtD(Math.max(0,S.now-r.seatedAt))+' ago')]:null),
       depositCard(r),
       healthCard(r),
-      !healthOf(r).length&&ALLERGY_RE.test(r.request+' '+r.notes)?h('div',{class:'card',id:'al-move',style:'border-color:rgba(224,82,82,.5)'},h('div',{style:'font-size:12px;color:var(--bad)'},'! The request mentions an allergy but nothing is entered by seat, so the kitchen ticket is empty. Edit the booking and add it by seat.')):null,
+      reqFlagOpen(r)?h('div',{class:'card',id:'al-move',style:'border-color:rgba(224,82,82,.5)'},h('div',{style:'font-size:12px;color:var(--bad)'},'! Flagged: the request may mention an allergy. Resolve it before seating; until then the kitchen ticket prints it as unstructured.'),
+        h('div',{class:'row',style:'margin-top:6px'},h('button',{class:'btn sm',onclick:function(){resolveReqFlag(r,'not_allergy');render()}},'Not an allergy'),h('button',{class:'btn sm p',onclick:function(){S.pendingMove=r.id;resForm({res:r})}},'Move to the allergy panel'),h('button',{class:'btn sm',onclick:function(){kitchenTicket(r)}},'Kitchen ticket'))):null,
       g&&hasAlert(g)?allergyDrawer(g):null,
       r.request?h('div',{class:'card',style:'border-color:rgba(91,156,246,.45);background:rgba(91,156,246,.07)'},h('div',{class:'lbl',style:'color:#8db6f7'},'✎ Guest request'),h('div',{style:'font-size:13px;line-height:1.45'},r.request)):null,
       h('div',null,h('div',{class:'lbl'},'Tags'),tagRow,tagAdder(function(n){if(r.tags.indexOf(n)<0)r.tags.push(n);render()})),
@@ -13702,10 +13704,31 @@ function kitchenTicket(r){
   var slip=h('div',{id:'kitchenSlip',class:'slip'},
     h('div',{class:'slip-h'},'KITCHEN · ALLERGIES'),
     h('div',{class:'slip-s'},dlabel(r.date)+' · '+fmt(r.start)+' · Table '+(r.tables.join(' + ')||'—')+' · '+r.party+' covers'),
-    healthOf(r).map(function(e){return h('div',{class:'slip-r'},h('span',null,e.seat+(e.child?' (child)':'')),h('span',null,e.note+(e.relayed&&!e.confirmed?' · RELAYED – UNCONFIRMED':'')))}));
+    healthOf(r).map(function(e){return h('div',{class:'slip-r'},h('span',null,e.seat+(e.child?' (child)':'')),h('span',null,e.note+(e.relayed&&!e.confirmed?' · RELAYED – UNCONFIRMED':'')))}),
+    reqFlagOpen(r)?h('div',{class:'slip-unstr'},h('div',{class:'slip-h',style:'font-size:12px;margin-top:8px'},'UNSTRUCTURED – POSSIBLE ALLERGY – CHECK WITH GUEST'),h('div',{class:'slip-r'},h('span',null,r.request))):null);
   openModal('Kitchen ticket',[slip,h('div',{style:'font-size:12px;color:var(--muted)'},'Prints on the kitchen printer only. Guest name is not printed.')],
     [h('button',{class:'btn',onclick:closeModal},'Close'),
      h('button',{class:'btn p',id:'kt-send',onclick:function(){HostAPI.enqueueNotesSlip(r).then(function(j){closeModal();toast('Sent to kitchen printer');rlog(r,'Kitchen ticket printed ('+j.notes+' notes)')},function(e){toast(e.message)})}},'Send to kitchen printer')]);
+}
+/* Flagged free text (Tariq F-1/F-2, 29 Nov): allergy keywords in the Requests box flag the booking. The host must resolve
+   it before seating ("Move to the allergy panel" or "Not an allergy", choice + actor recorded). Until resolved, the
+   KITCHEN ticket prints the request text under UNSTRUCTURED – POSSIBLE ALLERGY – CHECK WITH GUEST. Never on checks or messages. */
+function txtSig(t){t=String(t||'');var x=0;for(var i=0;i<t.length;i++)x=(x*31+t.charCodeAt(i))|0;return t.length+':'+x}
+function reqFlagOpen(r){
+  if(!r||!ALLERGY_RE.test(r.request||''))return false;
+  var z=r.reqResolution;return !(z&&z.sig===txtSig(r.request));      // editing the text re-opens the flag
+}
+function resolveReqFlag(r,choice){
+  r.reqResolution={choice:choice,by:S.user.id,at:new Date().toISOString(),sig:txtSig(r.request)};
+  rlog(r,'Request flag resolved: '+(choice==='moved'?'moved to allergy panel':'not an allergy'));   // no request text in the log
+}
+function reqFlagGate(r,cont){
+  if(!reqFlagOpen(r))return cont();
+  openModal('Check the request first',[h('p',null,'This booking\'s request may mention an allergy. Resolve it before seating.'),
+    h('div',{class:'card',style:'border-color:rgba(224,82,82,.5)'},h('div',{class:'lbl',style:'color:var(--bad)'},'Guest request'),h('div',null,r.request))],
+    [h('button',{class:'btn',onclick:closeModal},'Cancel'),
+     h('button',{class:'btn',id:'rf-not',onclick:function(){resolveReqFlag(r,'not_allergy');closeModal();cont()}},'Not an allergy'),
+     h('button',{class:'btn p',id:'rf-move',onclick:function(){closeModal();S.pendingMove=r.id;resForm({res:r})}},'Move to the allergy panel')]);
 }
 /* Messages never carry health text: block a send whose text mentions allergies or matches a stored note. */
 function healthInText(txt,name){
@@ -14972,6 +14995,7 @@ function renderQueue(){
         h('div',{class:'qmeta'},r.party+' guests'+(r.arrived&&r.arrived<r.party&&live(r)?' · '+r.arrived+' of '+r.party+' here':'')+' · '+(r.tables.join('+')||'no table')+' · ',stBadge(r),late?h('span',{style:'color:var(--late);margin-left:6px'},'Late '+(S.now-r.start)+'m'):null),
         r.tags.length?h('div',{class:'qmeta'},r.tags.map(tagChip)):null,
         r.request?h('div',{class:'qmeta',style:'color:#8db6f7;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden'},'✎ '+r.request):null,
+        reqFlagOpen(r)?h('div',{class:'qmeta'},h('span',{class:'chip al reqflag'},'! Request may mention an allergy')):null,
         healthOf(r).length?h('div',{class:'qmeta'},h('span',{class:'chip al'},'! '+healthOf(r).length+' allergy '+(healthOf(r).length>1?'entries':'entry')),healthToConfirm(r).length?h('span',{class:'badge relayed',style:'background:#E8B55A;color:#000;margin-left:6px'},'Relayed by booker – confirm at table'):null):null,
         r.notes?h('div',{class:'qmeta'},'Staff: '+r.notes):null,
         acts.length?h('div',{class:'qact'},acts):null,

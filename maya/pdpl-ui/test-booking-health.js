@@ -21,6 +21,16 @@ const FILE = path.resolve(process.argv[2] || path.join(__dirname, 'booking-page.
   await p.click('button:has-text("Request this table")'); await p.waitForTimeout(100);
   ok('1 allergy is optional: booking completes with none', p.posts.length === 1 && p.posts[0].health.entries.length === 0 && p.posts[0].health.remember === null && /Thank you/.test(await p.textContent('#app')), JSON.stringify(p.posts[0] && p.posts[0].health));
   await p.close();
+  // Tariq F-1: keywords in Requests → hint + flag, text never dropped
+  p = await page(); await basics(p); await p.fill('textarea[aria-label="Requests"]', 'My son has a peanut allergy'); await p.waitForTimeout(30);
+  ok('7 Tariq F-1: allergy words in Requests → "This looks like an allergy, please add it in the allergy section."', (await p.textContent('#req-hint')) === 'This looks like an allergy, please add it in the allergy section.');
+  await p.click('button:has-text("Request this table")'); await p.waitForTimeout(100);
+  ok('7 Tariq F-1: request flagged in the payload and the text is kept', p.posts.length === 1 && p.posts[0].request_flagged === true && p.posts[0].request === 'My son has a peanut allergy');
+  await p.close();
+  p = await page(); await basics(p); await p.fill('textarea[aria-label="Requests"]', 'Window seat, anniversary'); await p.click('button:has-text("Request this table")'); await p.waitForTimeout(100);
+  ok('7 ordinary request: no hint, not flagged', p.posts.length === 1 && p.posts[0].request_flagged === false);
+  await p.close();
+  await p.close();
   // 2. per seat, relay notice, remember
   p = await page(); await basics(p);
   await p.click('button[aria-label="More guests"]'); await p.click('button[aria-label="More guests"]');   // party 4

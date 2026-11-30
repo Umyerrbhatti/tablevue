@@ -97,6 +97,30 @@ function doneView(name,date,time,party){
    the booker": the booker confirms those guests agreed; staff confirm at the table. A child seat needs a
    guardian (you or an adult seat). "Remember for future visits" is only for your own entry (S1), unticked,
    separate from the booking terms. Consent wording is pending counsel: the version key is a placeholder. */
+/* Health-term matcher (Rami F-3, 29 Nov). Used to flag requests and to BLOCK health text in WhatsApp/email.
+   Normalises before matching: NFKC, lower case, Cyrillic/Greek look-alikes → Latin, Arabic diacritics/tatweel removed,
+   alef forms unified; a second pass on letters-only text catches spaced-out words ("a l l e r g y").
+   Defence in depth only: the server-side gate on outgoing messages is Karim's. */
+var HEALTH_TERMS_EN=['allerg','intoleran','celiac','coeliac','gluten','peanut','groundnut','tree nut','treenut','walnut','almond','cashew','pistachio','hazelnut','pecan','macadamia','brazil nut','pine nut','lactose','dairy','milk','sesame','shellfish','crustacean','prawn','shrimp','lobster','crabmeat','mustard','celery','lupin','mollus','sulphite','sulfite','anaphyla','epipen','epi-pen','adrenaline','diabet','insulin','pregnan','asthma','wheat'];
+var HEALTH_WORDS_EN=['nut','nuts','egg','eggs','soy','soya','fish','crab','crabs'];        // whole words only
+var HEALTH_TERMS_AR=['حساسيه','حساسية','تحسس','فول سوداني','سوداني','مكسرات','كاجو','فستق','بندق','حليب','الالبان','لاكتوز','جلوتين','غلوتين','سمسم','روبيان','جمبري','قشريات','السكري','انسولين','ابيبن'];
+var HEALTH_WORDS_AR=['لوز','اللوز','جوز','الجوز','قمح','القمح','بيض','البيض','سمك','السمك','لبن','اللبن','سكري','حامل','ربو','الربو'];   // whole words only (لبن in لبنان, بيض in ابيض)
+var HOMO={'а':'a','е':'e','о':'o','р':'p','с':'c','у':'y','х':'x','і':'i','ј':'j','ѕ':'s','ԁ':'d','ɡ':'g','ӏ':'l','ⅼ':'l','α':'a','ε':'e','ο':'o','ρ':'p','ν':'v','τ':'t','ι':'i','κ':'k','μ':'m','0':'o','1':'l','3':'e','@':'a'};
+function healthNorm(s){
+  var t=String(s==null?'':s);try{t=t.normalize('NFKC')}catch(e){}
+  t=t.toLowerCase().replace(/[​-‏‪-‮⁠﻿]/g,'');
+  t=t.replace(/[ً-ٰٟـ]/g,'').replace(/[أإآ]/g,'ا').replace(/ى/g,'ي');
+  return t.split('').map(function(c){return HOMO[c]||c}).join('');
+}
+function healthMatch(s){
+  var t=healthNorm(s);if(!t)return false;
+  var i;for(i=0;i<HEALTH_TERMS_EN.length;i++)if(t.indexOf(HEALTH_TERMS_EN[i])>=0)return true;
+  for(i=0;i<HEALTH_TERMS_AR.length;i++)if(t.indexOf(HEALTH_TERMS_AR[i].replace(/ة/g,'ه'))>=0||t.replace(/ة/g,'ه').indexOf(HEALTH_TERMS_AR[i].replace(/ة/g,'ه'))>=0)return true;
+  var words=t.replace(/ة/g,'ه').split(/[^a-z\u0600-\u06ff]+/);for(i=0;i<words.length;i++)if(HEALTH_WORDS_EN.indexOf(words[i])>=0||HEALTH_WORDS_AR.indexOf(words[i])>=0)return true;
+  var flat=t.replace(/[^a-z]/g,'');                                              // "a l l e r g y", "e.p.i.p.e.n"
+  return ['allerg','anaphyla','epipen','peanut','gluten','lactose','coeliac','celiac','shellfish','diabet','pregnan'].some(function(w){return flat.indexOf(w)>=0});
+}
+var ALLERGY_RE={test:healthMatch};
 var CONSENT_WORDING={relay:'consent.health.relay.PENDING_COUNSEL_v0',self:'consent.health.self.PENDING_COUNSEL_v0',remember:'consent.health.remember.PENDING_COUNSEL_v0'};
 var HEALTH_MAX=140;   // server: reservation_health_notes.note <= 140
 function seatLabelServer(n){return 'S'+n}   // Tariq 29 Nov: stored label S1/S2…; minor status only in is_minor (Idris CHECK ^(booker|S[1-9][0-9]?)$)
@@ -173,7 +197,9 @@ function render(){
   var name=h('input',{placeholder:'Your name','aria-label':'Your name',autocomplete:'name'});
   var phone=h('input',{placeholder:'+966 5x xxx xxxx','aria-label':'Phone',inputmode:'tel',autocomplete:'tel'});
   var email=h('input',{placeholder:'Email (optional)','aria-label':'Email',inputmode:'email',autocomplete:'email'});
-  var req=h('textarea',{rows:2,placeholder:'Occasion, seating preference (optional)','aria-label':'Requests'});
+  var req=h('textarea',{rows:2,placeholder:'Occasion, seating preference (optional)','aria-label':'Requests','aria-describedby':'req-hint'});
+  var reqHint=h('div',{id:'req-hint',class:'hint-t',style:'color:var(--bad);font-size:12px;margin-top:4px',role:'status','aria-live':'polite'});
+  req.addEventListener('input',function(){reqHint.textContent=ALLERGY_RE.test(req.value)?'This looks like an allergy, please add it in the allergy section.':''});
   var hp=healthPanel(function(){return party});
   var err=h('div',{class:'err-t',role:'alert'});
   function slots(){
@@ -209,7 +235,7 @@ function render(){
       unavailable.replaceChildren(h('b',null,'Online requests aren\'t available yet.'),h('div',{class:'muted',style:'margin-top:6px'},'Your details have not been sent. Please contact the restaurant to book.'),h('div',null,contactBlock()));
       unavailable.hidden=false;unavailable.scrollIntoView({block:'nearest'});return;
     }
-    var payload={date:date.value,time:fmt(time),start:time,party:party,name:name.value.trim(),phone:phone.value.trim(),email:email.value.trim(),request:req.value.trim(),health:hp.payload()};
+    var payload={date:date.value,time:fmt(time),start:time,party:party,name:name.value.trim(),phone:phone.value.trim(),email:email.value.trim(),request:req.value.trim(),request_flagged:ALLERGY_RE.test(req.value),health:hp.payload()};
     submit.disabled=true;submit.textContent='Sending…';
     fetch(C.submitUrl,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),credentials:'omit'})
       .then(function(res){if(!res.ok)throw new Error('HTTP '+res.status);doneView(payload.name,payload.date,payload.time,payload.party)})
@@ -223,7 +249,7 @@ function render(){
       h('div',{class:'lbl'},'Guests'),h('div',{class:'stepper'},minus,partyLbl,plus),
       h('div',{class:'lbl'},'Time'),slotBox,
       h('div',{class:'lbl'},'Your details'),h('div',{class:'two'},name,phone),email,
-      h('div',{class:'lbl'},'Requests'),req,
+      h('div',{class:'lbl'},'Requests'),req,reqHint,
       hp.el,
       err,submit,unavailable),
     h('div',{class:'muted',style:'text-align:center;margin-top:14px'},'Booking is confirmed by the restaurant. '+deliveryText()));

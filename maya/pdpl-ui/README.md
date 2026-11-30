@@ -35,9 +35,9 @@ Consent wording keys are placeholders pending counsel: `consent.health.{self,rel
 - Portal has no check printing, kitchen ticket or messaging, so rulings 2 and 5 don't apply there.
 
 ## Files and tests
-- `booking-page.html` (full), `booking-page.body.html` (sha256 5ac2912a7aaf…), `booking-vs-live-1795609798.body.patch` (applies to the live base)
-- `ipad-pdpl.body.patch` (vs the previous branch head); iPad full/body/live patch in `../host-scan-seat/` (body sha256 a3c98303bf8b…)
-- `test-booking-health.js` 20/20 · `../host-scan-seat/test-pdpl-health.js` 25/25 · `../portal-v4/tests/test-pdpl-portal.js` 12/12 (portal panel, ruling 4)
+- `booking-page.html` (full), `booking-page.body.html` (sha256 dab92997ca29…), `booking-vs-live-1795609798.body.patch` (applies to the live base)
+- `ipad-pdpl.body.patch` (vs the previous branch head); iPad full/body/live patch in `../host-scan-seat/` (body sha256 c84f5bae8fee…)
+- `test-booking-health.js` 23/23 · `../host-scan-seat/test-pdpl-health.js` 33/33 · `../portal-v4/tests/test-pdpl-portal.js` 16/16 (portal panel, ruling 4)
 - Regressions: portal core 110/0, test-v3-regression 0 fails (run with `PAGE=portal-v4.html`), test-v4 54/54, checkin-limit 9/9, parity 9/9, test-conf 10/97 fail = identical to baseline; booking test-guest-booking 12/12; iPad test-server-flow 35/35, embed 17/17, dismiss 6/6, print 8/8, servers-tab 0 fails, audits clean (the one 24px Services input was already there)
 
 ## Rami QA fixes (29 Nov)
@@ -48,3 +48,16 @@ Consent wording keys are placeholders pending counsel: `consent.health.{self,rel
   - Covers Arabic terms, tree-nut names, diabetic, pregnant, asthma and insulin, plus a letters-only pass for spaced-out words.
   - Short Arabic words (لبن, بيض, لوز…) match as whole words only, so لبنان and أبيض don't trip it.
   - "halal" is deliberately not matched (religious, not health). The server-side message gate is Karim's.
+
+## Tariq rulings on Rami F-1 / F-2 (29 Nov)
+- **F-1, all surfaces.** Allergy keywords in the Requests box show "This looks like an allergy, please add it in the allergy section." on the booking page, iPad and portal.
+  - The booking is flagged: the booking page sends `request_flagged: true`, and the iPad and portal set the Allergy tag plus an open request flag.
+  - The text is never dropped.
+- **F-2, soft block at seating (iPad and portal).** A flagged booking must be resolved before seating, with "Move to the allergy panel" or "Not an allergy".
+  - The choice and the actor are recorded in `r.reqResolution = {choice, by, at, sig}`.
+  - Changing the request text re-opens the flag.
+  - The log stores the choice only, never the text.
+- **Kitchen ticket while the flag is open (iPad).** It prints the request under "UNSTRUCTURED – POSSIBLE ALLERGY – CHECK WITH GUEST", and a flagged booking can be sent as `notes_slip`.
+  - Never on checks, receipts or messages.
+  - Server note for Idris: `enqueue_notes_slip` must also read the flagged request text while the flag is unresolved.
+- **Rami's low finding, not tuned.** Names and phrases such as "Almondo", "Peanuts-themed", "milkshake" and "Mr Fish" are blocked or flagged. That's fail-closed and left as is, given Tariq's "safety first"; the host can reword a message.

@@ -4,7 +4,7 @@ const { chromium } = require('playwright'); const fs = require('fs'); const path
 const FILE = path.resolve(process.argv[2] || path.join(__dirname, 'ipad-host-full.html'));
 (async () => {
   const src = fs.readFileSync(FILE, 'utf8'); const k = src.lastIndexOf('})();\n</script>');
-  const html = src.slice(0, k) + 'window.__T={S:S,resForm:resForm,openRes:openRes,printCheck:printCheck,checkPayload:checkPayload,msgModal:msgModal,MSG_TEMPLATES:MSG_TEMPLATES,ALLERGY_RE:ALLERGY_RE,HostAPI:HostAPI,TODAY:TODAY,render:render,applyStatus:applyStatus,arrivalSheet:arrivalSheet};\n' + src.slice(k);
+  const html = src.slice(0, k) + 'window.startSeating=startSeating;window.kitchenTicket=kitchenTicket;window.reqFlagOpen=reqFlagOpen;window.__T={S:S,resForm:resForm,openRes:openRes,printCheck:printCheck,checkPayload:checkPayload,msgModal:msgModal,MSG_TEMPLATES:MSG_TEMPLATES,ALLERGY_RE:ALLERGY_RE,HostAPI:HostAPI,TODAY:TODAY,render:render,applyStatus:applyStatus,arrivalSheet:arrivalSheet};\n' + src.slice(k);
   const b = await chromium.launch(); const res = []; const ok = (n, c, d) => { res.push(c); console.log((c ? 'PASS ' : 'FAIL ') + n + (d && !c ? ' — ' + d : '')); };
   const p = await (await b.newContext({ viewport: { width: 1180, height: 820 } })).newPage(); const errs = [];
   p.on('pageerror', e => errs.push(e.message)); p.on('dialog', d => { errs.push('dialog'); d.dismiss(); });
@@ -86,6 +86,32 @@ const FILE = path.resolve(process.argv[2] || path.join(__dirname, 'ipad-host-ful
   ok('10 Rami F-2: request mentions an allergy with no seat entry → drawer asks to add it by seat (kitchen ticket would be empty)', mv === true, String(mv));
   // edit keeps confirmations
   await p.evaluate(id => __T.resForm({ ex: __T.S.res.find(x => x.id === id) }), r2.id).catch(() => {});
+  // Tariq F-2: flagged free text → soft block at seating, choice + actor recorded, kitchen-only unstructured print
+  const fx = await p.evaluate(() => { const { S, TODAY, render } = __T; const c = S.res.filter(x => x.date === TODAY && x.status === 'confirmed' && !(x.health || []).length);
+    const a = c[0], b2 = c[1]; a.request = 'Mild nut allergy'; a.reqResolution = null; b2.request = 'Coeliac, please check'; b2.reqResolution = null; a.arrived = a.party; b2.arrived = b2.party;
+    __T.applyStatus(a, 'arrived'); __T.applyStatus(b2, 'arrived'); S.seatFor = null; render(true); return { a: a.id, b: b2.id }; });
+  await p.evaluate(() => { const o = document.getElementById('overlay'); o.classList.remove('on'); o.replaceChildren(); });
+  await p.evaluate(id => window.startSeating(__T.S.res.find(x => x.id === id)), fx.a); await p.waitForTimeout(60);
+  ok('11 Tariq F-2: seating a flagged booking is soft-blocked with "Move to the allergy panel" / "Not an allergy"', await p.isVisible('#rf-move') && await p.isVisible('#rf-not') && await p.evaluate(() => !__T.S.seatFor));
+  await p.click('#rf-not'); await p.waitForTimeout(60);
+  const ra = await p.evaluate(id => { const r = __T.S.res.find(x => x.id === id); return { z: r.reqResolution, seatFor: __T.S.seatFor === r.id, log: r.log[0].txt }; }, fx.a);
+  ok('11 "Not an allergy" records the choice + actor, then seating continues; log has no request text', ra.z && ra.z.choice === 'not_allergy' && ra.z.by === 'u-host-1' && ra.seatFor && !/nut/i.test(ra.log), JSON.stringify(ra));
+  await p.evaluate(() => { __T.S.seatFor = null; __T.render(true); });
+  const kt2 = await p.evaluate(id => { const r = __T.S.res.find(x => x.id === id); window.kitchenTicket(r); const t = document.getElementById('kitchenSlip').textContent; const o = document.getElementById('overlay'); o.classList.remove('on'); o.replaceChildren(); return t; }, fx.b);
+  ok('12 unresolved: kitchen ticket prints the request under "UNSTRUCTURED – POSSIBLE ALLERGY – CHECK WITH GUEST"', /UNSTRUCTURED – POSSIBLE ALLERGY – CHECK WITH GUEST/.test(kt2) && /Coeliac, please check/.test(kt2), kt2);
+  const ck2 = await p.evaluate(id => { const r = __T.S.res.find(x => x.id === id); __T.printCheck(r); return JSON.stringify(__T.checkPayload(r)); }, fx.b); await p.waitForTimeout(80);
+  ok('12 still never on the check slip / payload', !/Coeliac/.test((await p.textContent('#checkSlip')) + ck2));
+  await p.evaluate(() => { const o = document.getElementById('overlay'); o.classList.remove('on'); o.replaceChildren(); });
+  const sl = await p.evaluate(id => __T.HostAPI.enqueueNotesSlip(__T.S.res.find(x => x.id === id)).then(j => j.kind + JSON.stringify(j.payload), e => e.message), fx.b);
+  ok('12 flagged booking can print a kitchen notes_slip (payload {})', sl === 'notes_slip{}', sl);
+  await p.evaluate(id => window.startSeating(__T.S.res.find(x => x.id === id)), fx.b); await p.waitForTimeout(60);
+  await p.click('#rf-move'); await p.waitForTimeout(80);
+  ok('13 "Move to the allergy panel" opens the booking edit form', await p.locator('#health').count() === 1);
+  await p.click('#h-add'); await p.fill('#health .hrow[data-seat="S1"] input[aria-label="Allergy or dietary need"]', 'Coeliac'); await p.click('#overlay .mft .btn.p'); await p.waitForTimeout(100);
+  const rb = await p.evaluate(id => { const r = __T.S.res.find(x => x.id === id); return { z: r.reqResolution, n: (r.health || []).length }; }, fx.b);
+  ok('13 saving with a seat entry resolves the flag as "moved" with the actor', rb.n === 1 && rb.z && rb.z.choice === 'moved' && rb.z.by === 'u-host-1', JSON.stringify(rb));
+  const reo = await p.evaluate(id => { const r = __T.S.res.find(x => x.id === id); r.request = 'Mild nut allergy, and shellfish'; return window.reqFlagOpen(r); }, fx.a);
+  ok('13 editing the request text re-opens the flag', reo === true);
   ok('0 JS errors', !errs.length, errs[0]);
   await b.close(); console.log('FAILS: ' + res.filter(x => !x).length + ' / ' + res.length);
 })();
