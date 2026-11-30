@@ -28,37 +28,47 @@ insert into consents (guest_id,purpose,granted,source) values
 
 -- Templates
 do $$ begin insert into message_templates (key,channel,category,consent_purpose) values ('promo_x','sms','marketing','marketing_email');
-raise exception 'M01 FAIL'; exception when check_violation then raise notice 'M01 PASS no SMS channel for templates'; end $$;
+raise notice 'M01 FAIL: expected an error, none raised'; exception when check_violation then raise notice 'M01 PASS no SMS channel for templates';
+  when others then raise notice 'M01 FAIL: unexpected error %', sqlstate; end $$;
 do $$ begin insert into message_templates (key,channel,category,consent_purpose) values ('promo_x','whatsapp','marketing','marketing_email');
-raise exception 'M02 FAIL'; exception when check_violation then raise notice 'M02 PASS marketing template must ask for its own channel consent'; end $$;
+raise notice 'M02 FAIL: expected an error, none raised'; exception when check_violation then raise notice 'M02 PASS marketing template must ask for its own channel consent';
+  when others then raise notice 'M02 FAIL: unexpected error %', sqlstate; end $$;
 do $$ begin insert into message_templates (key,channel,category,consent_purpose,allowed_params) values ('note_x','email','transactional','service',array['allergen_code']);
-raise exception 'M03 FAIL'; exception when check_violation then raise notice 'M03 PASS a template cannot declare a health parameter (D9)'; end $$;
+raise notice 'M03 FAIL: expected an error, none raised'; exception when check_violation then raise notice 'M03 PASS a template cannot declare a health parameter (D9)';
+  when others then raise notice 'M03 FAIL: unexpected error %', sqlstate; end $$;
 select case when v = 'deposit_refund/email,deposit_refund/whatsapp,deposit_topup/email,deposit_topup/whatsapp' then 'M04 PASS seeded D7 templates: ' || v
             else 'M04 FAIL seeded D7 templates: expected deposit_refund/email,deposit_refund/whatsapp,deposit_topup/email,deposit_topup/whatsapp, got ' || coalesce(v,'null') end
   from (select (select string_agg(key || '/' || channel, ',' order by key, channel) from message_templates)::text v) x;
 
 set role authenticated;
 do $$ begin perform queue_guest_message('60000000-0000-0000-0000-000000000001','deposit_topup','whatsapp');
-raise exception 'M05 FAIL'; exception when insufficient_privilege then raise notice 'M05 PASS staff cannot call the send guard directly'; end $$;
-do $$ begin perform 1 from message_outbox; raise exception 'M06 FAIL';
-exception when insufficient_privilege then raise notice 'M06 PASS staff cannot read the outbox'; end $$;
+raise notice 'M05 FAIL: expected an error, none raised'; exception when insufficient_privilege then raise notice 'M05 PASS staff cannot call the send guard directly';
+  when others then raise notice 'M05 FAIL: unexpected error %', sqlstate; end $$;
+do $$ begin perform 1 from message_outbox; raise notice 'M06 FAIL: expected an error, none raised';
+exception when insufficient_privilege then raise notice 'M06 PASS staff cannot read the outbox';
+  when others then raise notice 'M06 FAIL: unexpected error %', sqlstate; end $$;
 do $$ begin perform handle_inbound_stop('whatsapp','+966500000001','STOP','x');
-raise exception 'M07 FAIL'; exception when insufficient_privilege then raise notice 'M07 PASS STOP handler is service_role only'; end $$;
+raise notice 'M07 FAIL: expected an error, none raised'; exception when insufficient_privilege then raise notice 'M07 PASS STOP handler is service_role only';
+  when others then raise notice 'M07 FAIL: unexpected error %', sqlstate; end $$;
 reset role;
 
 set role service_role;
 do $$ begin perform queue_guest_message('60000000-0000-0000-0000-000000000001','deposit_topup','sms');
-raise exception 'M08 FAIL'; exception when sqlstate '22023' then raise notice 'M08 PASS send guard rejects SMS'; end $$;
+raise notice 'M08 FAIL: expected an error, none raised'; exception when sqlstate '22023' then raise notice 'M08 PASS send guard rejects SMS';
+  when others then raise notice 'M08 FAIL: unexpected error %', sqlstate; end $$;
 do $$ begin perform queue_guest_message('60000000-0000-0000-0000-000000000001','deposit_topup','whatsapp','{"allergen_code":"peanut"}');
-raise exception 'M09 FAIL'; exception when sqlstate '22023' then raise notice 'M09 PASS health data cannot be passed as a parameter (D9)'; end $$;
+raise notice 'M09 FAIL: expected an error, none raised'; exception when sqlstate '22023' then raise notice 'M09 PASS health data cannot be passed as a parameter (D9)';
+  when others then raise notice 'M09 FAIL: unexpected error %', sqlstate; end $$;
 do $$ begin perform queue_guest_message('60000000-0000-0000-0000-000000000001','deposit_topup','whatsapp','{"guest_request":"x"}');
-raise exception 'M10 FAIL'; exception when sqlstate '22023' then raise notice 'M10 PASS undeclared free-text parameter rejected'; end $$;
+raise notice 'M10 FAIL: expected an error, none raised'; exception when sqlstate '22023' then raise notice 'M10 PASS undeclared free-text parameter rejected';
+  when others then raise notice 'M10 FAIL: unexpected error %', sqlstate; end $$;
 
 select case when v = 'legal_signoff_pending' then 'M36 PASS default: every send blocked until legal sign-off: ' || v
             else 'M36 FAIL default: every send blocked until legal sign-off: expected legal_signoff_pending, got ' || coalesce(v,'null') end
   from (select ((queue_guest_message('60000000-0000-0000-0000-000000000001','deposit_topup','whatsapp','{}','91000000-0000-0000-0000-000000000001')).block_reason)::text v) x;
-do $$ begin update public.messaging_settings set sends_enabled = true; raise exception 'M37 FAIL';
-exception when insufficient_privilege then raise notice 'M37 PASS service_role cannot lift the send block'; end $$;
+do $$ begin update public.messaging_settings set sends_enabled = true; raise notice 'M37 FAIL: expected an error, none raised';
+exception when insufficient_privilege then raise notice 'M37 PASS service_role cannot lift the send block';
+  when others then raise notice 'M37 FAIL: unexpected error %', sqlstate; end $$;
 -- The remaining checks test the guard's rules with the block lifted inside this throwaway database only.
 reset role;
 update messaging_settings set sends_enabled = true, enabled_reason = 'local test only';
@@ -78,8 +88,9 @@ select case when v = 'payment_not_confirmed' then 'M14 PASS refund with only a t
             else 'M14 FAIL refund with only a topup confirmation: expected payment_not_confirmed, got ' || coalesce(v,'null') end
   from (select ((queue_guest_message('60000000-0000-0000-0000-000000000001','deposit_refund','email','{}','91000000-0000-0000-0000-000000000001')).block_reason)::text v) x;
 do $$ begin insert into public.deposit_provider_confirmations (deposit_id,kind,provider_ref) values ('91000000-0000-0000-0000-000000000001','topup','prov-1');
-raise exception 'M16 FAIL'; exception when unique_violation then raise notice 'M16 PASS a provider confirmation is recorded once'; end $$;
-do $$ begin update public.deposit_provider_confirmations set kind='refund'; raise exception 'M17 FAIL';
+raise notice 'M16 FAIL: expected an error, none raised'; exception when unique_violation then raise notice 'M16 PASS a provider confirmation is recorded once';
+  when others then raise notice 'M16 FAIL: unexpected error %', sqlstate; end $$;
+do $$ begin update public.deposit_provider_confirmations set kind='refund'; raise notice 'M17 FAIL: expected an error, none raised';
 exception when others then raise notice 'M17 PASS provider confirmations are append-only'; end $$;
 
 -- Consent and contact
@@ -149,9 +160,11 @@ select case when v = 'false (no row)' then 'M31 PASS email marketing untouched b
   from (select (app.consent_granted('50000000-0000-0000-0000-000000000001','marketing_email') || ' (no row)')::text v) x;
 set role service_role;
 do $$ begin perform handle_inbound_stop('sms','+966500000001','STOP','sms-1');
-raise exception 'M32 FAIL'; exception when sqlstate '22023' then raise notice 'M32 PASS STOP over SMS rejected'; end $$;
+raise notice 'M32 FAIL: expected an error, none raised'; exception when sqlstate '22023' then raise notice 'M32 PASS STOP over SMS rejected';
+  when others then raise notice 'M32 FAIL: unexpected error %', sqlstate; end $$;
 do $$ begin perform handle_inbound_stop('whatsapp','+966500000001','STOP',' ');
-raise exception 'M33 FAIL'; exception when sqlstate '22023' then raise notice 'M33 PASS STOP needs a provider message id'; end $$;
+raise notice 'M33 FAIL: expected an error, none raised'; exception when sqlstate '22023' then raise notice 'M33 PASS STOP needs a provider message id';
+  when others then raise notice 'M33 FAIL: unexpected error %', sqlstate; end $$;
 reset role;
 select case when v = 'true' then 'M34 PASS outbox stores no contact column: ' || v
             else 'M34 FAIL outbox stores no contact column: expected true, got ' || coalesce(v,'null') end
