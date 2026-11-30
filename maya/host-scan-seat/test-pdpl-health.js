@@ -4,7 +4,7 @@ const { chromium } = require('playwright'); const fs = require('fs'); const path
 const FILE = path.resolve(process.argv[2] || path.join(__dirname, 'ipad-host-full.html'));
 (async () => {
   const src = fs.readFileSync(FILE, 'utf8'); const k = src.lastIndexOf('})();\n</script>');
-  const html = src.slice(0, k) + 'window.startSeating=startSeating;window.kitchenTicket=kitchenTicket;window.reqFlagOpen=reqFlagOpen;window.__T={S:S,resForm:resForm,openRes:openRes,printCheck:printCheck,checkPayload:checkPayload,msgModal:msgModal,MSG_TEMPLATES:MSG_TEMPLATES,ALLERGY_RE:ALLERGY_RE,HostAPI:HostAPI,TODAY:TODAY,render:render,applyStatus:applyStatus,arrivalSheet:arrivalSheet};\n' + src.slice(k);
+  const html = src.slice(0, k) + 'window.startSeating=startSeating;window.MSG_ON=MESSAGING_ENABLED;window.kitchenTicket=kitchenTicket;window.reqFlagOpen=reqFlagOpen;window.__T={S:S,resForm:resForm,openRes:openRes,printCheck:printCheck,checkPayload:checkPayload,msgModal:msgModal,MSG_TEMPLATES:MSG_TEMPLATES,ALLERGY_RE:ALLERGY_RE,HostAPI:HostAPI,TODAY:TODAY,render:render,applyStatus:applyStatus,arrivalSheet:arrivalSheet};\n' + src.slice(k);
   const b = await chromium.launch(); const res = []; const ok = (n, c, d) => { res.push(c); console.log((c ? 'PASS ' : 'FAIL ') + n + (d && !c ? ' — ' + d : '')); };
   const p = await (await b.newContext({ viewport: { width: 1180, height: 820 } })).newPage(); const errs = [];
   p.on('pageerror', e => errs.push(e.message)); p.on('dialog', d => { errs.push('dialog'); d.dismiss(); });
@@ -79,6 +79,9 @@ const FILE = path.resolve(process.argv[2] || path.join(__dirname, 'ipad-host-ful
     document.querySelector('#overlay textarea').value = 'Your fish platter is ready'; document.querySelector('#overlay .mft .btn.p').click(); const first = got.length;
     document.getElementById('msg-anyway').click(); const rec = (__T.S.healthPrompts || []).slice(-1)[0];
     return { first, sent: got.length, rec: rec && { kind: rec.kind, action: rec.action, by: rec.by, hasText: JSON.stringify(rec).includes('platter') } }; });
+  const ob = await p.evaluate(() => { const o = __T.S.msgOutbox || []; return { last: o[o.length - 1], prev: o[o.length - 2], enabled: window.MSG_ON }; });
+  ok('9 Tariq: override flag goes to the server request; server check always required; kill switch off = nothing sent',
+    ob.last && ob.last.health_override === true && ob.last.client_health_hit === true && ob.last.server_check === 'required' && ob.last.sent === false && ob.enabled === false && ob.prev && ob.prev.health_override === false, JSON.stringify(ob));
   ok('9 Tariq: never a hard block: "send anyway" sends and records who/when (no text)', anyway.first === 0 && anyway.sent === 1 && anyway.rec && anyway.rec.action === 'sent_anyway' && anyway.rec.by === 'u-host-1' && !anyway.rec.hasText, JSON.stringify(anyway));
   const evade = await p.evaluate(() => { const T = ['حساسية من الفول السوداني', 'He is diabetic', 'she is pregnant', 'no walnut or almond', 'allеrgy', 'a l l e r g y', 'جلوتين', 'حليب']; const out = [];
     T.forEach(txt => { const got = []; __T.msgModal({ name: 'Relay Guest', phone: '+966 55 000 0000', party: 4, time: '8:00 PM' }, (k, t) => got.push(t));

@@ -13440,7 +13440,8 @@ function msgModal(who,onSent,tpl){
   var hErr=h('div',{class:'ferr',role:'alert',id:'msg-health'});
   var hWarned=false,anyway=h('button',{class:'btn sm',id:'msg-anyway',type:'button',onclick:function(){sendBtn.click()}},'Not health details: send anyway');
   ta.addEventListener('input',function(){if(hWarned&&!healthInText(ta.value,who.name)){hWarned=false;hErr.replaceChildren()}});
-  var sendBtn=h('button',{class:'btn p',onclick:function(){if(!ta.value.trim()||!addr())return;if(healthInText(ta.value,who.name)&&!hWarned){hWarned=true;hErr.replaceChildren('This message may contain allergy or health details. Please remove them; health details are not sent by WhatsApp or email. ',anyway);return}var c=chan;if(hWarned&&healthInText(ta.value,who.name)){(S.healthPrompts=S.healthPrompts||[]).push({kind:'message',action:'sent_anyway',by:S.user.id,at:new Date().toISOString(),to:who.name})}closeModal();onSent(cur,ta.value,c);toast((c==='email'?'Email':'WhatsApp')+' queued to '+who.name)}},'Send');
+  var sendBtn=h('button',{class:'btn p',onclick:function(){if(!ta.value.trim()||!addr())return;if(healthInText(ta.value,who.name)&&!hWarned){hWarned=true;hErr.replaceChildren('This message may contain allergy or health details. Please remove them; health details are not sent by WhatsApp or email. ',anyway);return}var c=chan,hit=healthInText(ta.value,who.name),ovr=hWarned&&hit;if(ovr){(S.healthPrompts=S.healthPrompts||[]).push({kind:'message',action:'sent_anyway',by:S.user.id,at:new Date().toISOString(),to:who.name})}
+    var req=msgRequest({template:cur,channel:c,to:addr(),text:ta.value,hit:hit,override:ovr});(S.msgOutbox=S.msgOutbox||[]).push(Object.assign({sent:MESSAGING_ENABLED},req));/* production: rpc('send_guest_message', req) when MESSAGING_ENABLED */closeModal();onSent(cur,ta.value,c,req);toast(MESSAGING_ENABLED?((c==='email'?'Email':'WhatsApp')+' queued to '+who.name):'Not sent: messaging is switched off until the server filter is live (demo log only)')}},'Send');
   function paint(){
     to.textContent=addr()||('No '+(chan==='email'?'email':'WhatsApp number')+' on file');
     sendBtn.disabled=!addr();
@@ -13745,6 +13746,12 @@ function reqFlagGate(r,cont){
      h('button',{class:'btn',id:'rf-not',onclick:function(){resolveReqFlag(r,'not_allergy');closeModal();cont()}},'Not an allergy'),
      h('button',{class:'btn p',id:'rf-move',onclick:function(){closeModal();S.pendingMove=r.id;resForm({res:r})}},'Move to the allergy panel')]);
 }
+/* Messaging kill switch (Tariq 30 Nov): stays false until the server-side health-value filter lands (Karim).
+   Every send goes through msgRequest(); the server ALWAYS runs its own check. health_override only tells the server
+   the host dismissed the client prompt, so the attempt is logged; it never skips the server check. */
+var MESSAGING_ENABLED=false;
+function msgRequest(o){return {template:o.template,channel:o.channel,to:o.to,text:o.text,
+  client_health_hit:!!o.hit,health_override:!!o.override,server_check:'required'}}
 /* Messages should not carry health text: a send whose text mentions allergies or matches a stored note gets a
    dismissible prompt (Tariq 30 Nov: advisory, never a hard block); "send anyway" is recorded (who/when/recipient, no text). */
 function healthInText(txt,name){
