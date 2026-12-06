@@ -47,3 +47,15 @@ db="tv_test_qc_$$"; apply_chain "$db"
 echo "=== qa/0007_concurrency (two real connections)"
 PGURL="$PGURL" DB="$db" ./tests/qa/0007_concurrency.sh 2>&1 | grep -E ' (PASS|FAIL) |SEED FAIL' || true
 psql "$PGURL/postgres" -qc "drop database $db"
+
+# UNREVIEWED DRAFT suites (messaging): run on the chain plus the draft migrations, each in a fresh database.
+DRAFT=(20261129100000_messaging_consent_draft 20261206090000_message_param_health_guard)
+for suite in 0008_messaging_consent_draft_behaviour 0008c_message_param_health_guard_behaviour; do
+  db="tv_test_draft_${suite%%_*}_$$"
+  psql "$PGURL/postgres" -qc "drop database if exists $db" -c "create database $db"
+  psql "$PGURL/$db" -q -v ON_ERROR_STOP=1 -f tests/local_supabase_stub.sql
+  for run in 1 2; do for m in "${MIG[@]}" "${DRAFT[@]}"; do psql "$PGURL/$db" -q -v ON_ERROR_STOP=1 -f "migrations/$m.sql" >/dev/null; done; done
+  echo "=== $suite (chain + drafts applied twice)"
+  psql "$PGURL/$db" -q -f "tests/$suite.sql" 2>&1 | sed -E 's/^psql:[^ ]+ (NOTICE|ERROR): +/\1 /' | grep -vE '^$|^0000'
+  psql "$PGURL/postgres" -qc "drop database $db"
+done
