@@ -34,6 +34,7 @@
 | D15 | If a host sets a booking to arrived or seated without counting anyone, the system records the **whole party** as arrived (method `status_default`). A partial party must be counted explicitly. Completing a booking with 0 arrivals is refused: use no_show. *(Built in 0007b; needs Umair's confirmation.)* |
 | D16 | Manager approval mechanism: the manager generates a 6-digit, single-use code in their own signed-in session. It is valid for 5 minutes and bound to the booking. The host enters it. The approver is recorded from the code and can never be the same person as the host. *(Built in 0007b.)* |
 | D14 | R-03 to R-07: request hash on idempotency (409 on mismatch, real status on replay), default privileges revoked for TRUNCATE plus a CI check, TRUNCATE guards on the token and request-key tables, and a purge for rpc_rate_limits. |
+| D19 | **LEGAL-BLOCKED (consent wording is a placeholder until counsel signs off; Tariq reviews the printed-health-data design before go-live).** Notes-slip records (0007r, Umair 30 Nov): past records are viewable by managers and owners only (replaces 0007k's all-staff rule). The full allergy text on a slip record is kept until the guest is erased and is erased with the guest; this replaces the 30-day slip purge of 0007l for slip records only (booking-level notes keep 30 days). Slips for bookings without a guest stay until the booking is deleted. Open: how "floor manager" maps to roles. |
 
 ## Operational consequences
 - The host does one extra tap per arrival (confirming the count). Staff need training before go-live.

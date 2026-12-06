@@ -140,15 +140,14 @@ update reservations set starts_at = now() - interval '31 days', ends_at = now() 
  where id in ('60000000-0000-0000-0000-000000000011','60000000-0000-0000-0000-000000000012');
 alter table reservations enable trigger user;
 set role service_role;
-select case when app.purge_health_notes() = 4 then 'NOTICE RT15 PASS purge covers 2 booking notes + 2 slips' else 'NOTICE RT15 FAIL' end;
+select case when app.purge_health_notes() = 2 then 'NOTICE RT15 PASS purge covers the 2 booking notes (slips kept, 0007r)' else 'NOTICE RT15 FAIL' end;
 reset role;
 select case when (select count(*) from reservation_health_notes where reservation_id in
                    ('60000000-0000-0000-0000-000000000011','60000000-0000-0000-0000-000000000012')
                    and purged_at is not null and allergen_code is null and note is null) = 2
   then 'NOTICE RT16 PASS booking health notes purged after 30 days for guest AND guestless bookings' else 'NOTICE RT16 FAIL' end;
-select case when (select count(*) from notes_slip_records where content = '{"expired": true}'::jsonb and content_purged_at is not null
-                   and note_count = 1) = 2
-  then 'NOTICE RT17 PASS slip content purged after 30 days; content-free stub kept' else 'NOTICE RT17 FAIL' end;
+select case when (select count(*) from notes_slip_records where content ? 'notes' and content_purged_at is null) = 2
+  then 'NOTICE RT17 PASS slip content kept after 30 days (until guest erasure, 0007r)' else 'NOTICE RT17 FAIL' end;
 do $$ begin update notes_slip_records set content = '{"notes":[]}'; raise exception 'RT18 FAIL';
 exception when insufficient_privilege then raise notice 'RT18 PASS slip records still append-only outside the purge'; end $$;
 select case when exists (select 1 from guest_allergens where guest_id='50000000-0000-0000-0000-000000000001')
@@ -162,3 +161,8 @@ select case when not exists (select 1 from guest_allergens where guest_id='50000
   then 'NOTICE RT20 PASS erasure deletes the profile allergies' else 'NOTICE RT20 FAIL' end;
 select case when (select count(*) from audit_log where changes::text ~* 'pen in bag|no cream') = 0
   then 'NOTICE RT21 PASS no health free text in the audit log' else 'NOTICE RT21 FAIL' end;
+-- 0007r: the guest's slip (full text) went with the erasure; the guestless booking's slip stays.
+select case when not exists (select 1 from notes_slip_records where reservation_id='60000000-0000-0000-0000-000000000011')
+  then 'NOTICE RT22 PASS slip record erased with the guest' else 'NOTICE RT22 FAIL' end;
+select case when exists (select 1 from notes_slip_records where reservation_id='60000000-0000-0000-0000-000000000012' and content ? 'notes')
+  then 'NOTICE RT23 PASS guestless booking slip kept until the booking is deleted' else 'NOTICE RT23 FAIL' end;

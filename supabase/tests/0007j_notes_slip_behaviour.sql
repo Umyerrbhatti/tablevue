@@ -76,8 +76,8 @@ reset role;
 create temp table rid as select id from notes_slip_records; grant select on rid to authenticated, service_role;
 set role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000a3',false) \g /dev/null
-select case when (public.get_notes_slip_record((select id from rid))->>'result') = 'ok'
-  then 'NOTICE NS12 PASS host at the restaurant can view a past record' else 'NOTICE NS12 FAIL' end;
+select case when (public.get_notes_slip_record((select id from rid))->>'result') = 'not_found'
+  then 'NOTICE NS12 PASS host at the restaurant cannot view past records (0007r: managers only)' else 'NOTICE NS12 FAIL' end;
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000a6',false) \g /dev/null
 select case when (public.get_notes_slip_record((select id from rid))->'content'->'notes'->0->>'seat') = 'Seat 1'
   then 'NOTICE NS12a PASS manager at the restaurant can view a past record' else 'NOTICE NS12a FAIL' end;
@@ -88,8 +88,8 @@ select case when (public.get_notes_slip_record(gen_random_uuid())->>'result') = 
   then 'NOTICE NS12c PASS unknown record id gets the same not_found answer' else 'NOTICE NS12c FAIL' end;
 reset role;
 select case when (select count(*) from audit_log where table_name='notes_slip_records' and action='DENIED'
-                   and actor_user_id='00000000-0000-0000-0000-0000000000a4') = 2
-  then 'NOTICE NS12d PASS both refused attempts are logged' else 'NOTICE NS12d FAIL' end;
+                   and actor_user_id in ('00000000-0000-0000-0000-0000000000a4','00000000-0000-0000-0000-0000000000a3')) = 3
+  then 'NOTICE NS12d PASS all refused attempts are logged (other-restaurant host x2, own host x1)' else 'NOTICE NS12d FAIL' end;
 select case when (select count(*) from audit_log where action='DENIED' and changes::text ~* 'peanut|anaphylaxis|seat|allergen') = 0
   then 'NOTICE NS12e PASS refusal log rows carry no health text' else 'NOTICE NS12e FAIL' end;
 
@@ -128,8 +128,8 @@ set role service_role;
 select case when (public.get_notes_slip_record((select id from public.notes_slip_records))->>'note_count') = '1'
   then 'NOTICE NS20 PASS service_role can read a record' else 'NOTICE NS20 FAIL' end;
 reset role;
-select case when (select count(*) from audit_log where table_name='notes_slip_records' and action='ACCESS') = 3
-  then 'NOTICE NS21 PASS every successful view is audited (host, manager, service_role)' else 'NOTICE NS21 FAIL' end;
+select case when (select count(*) from audit_log where table_name='notes_slip_records' and action='ACCESS') = 2
+  then 'NOTICE NS21 PASS every successful view is audited (manager, service_role)' else 'NOTICE NS21 FAIL' end;
 select case when (select count(*) from audit_log where table_name='notes_slip_records' and action='INSERT') = 1
   then 'NOTICE NS22 PASS print is audited' else 'NOTICE NS22 FAIL' end;
 select case when (select count(*) from audit_log where changes::text ~* 'peanut|anaphylaxis|Carries pen|"note"|severity|allergen') = 0
