@@ -36,8 +36,8 @@ Consent wording keys are placeholders pending counsel: `consent.health.{self,rel
 
 ## Files and tests
 - `booking-page.html` (full), `booking-page.body.html` (sha256 244d0146d297…), `booking-vs-live-1795609798.body.patch` (applies to the live base)
-- `ipad-pdpl.body.patch` (vs the previous branch head); iPad full/body/live patch in `../host-scan-seat/` (body sha256 bf1cc7037b43…)
-- `test-booking-health.js` 23/23 · `../host-scan-seat/test-pdpl-health.js` 37/37 · `../portal-v4/tests/test-pdpl-portal.js` 16/16 (portal panel, ruling 4)
+- `ipad-pdpl.body.patch` (vs the previous branch head); iPad full/body/live patch in `../host-scan-seat/` (body sha256 682b0b845429…)
+- `test-booking-health.js` 23/23 · `../host-scan-seat/test-pdpl-health.js` 38/38 · `../portal-v4/tests/test-pdpl-portal.js` 16/16 (portal panel, ruling 4)
 - Regressions: portal core 110/0, test-v3-regression 0 fails (run with `PAGE=portal-v4.html`), test-v4 54/54, checkin-limit 9/9, parity 9/9, test-conf 10/97 fail = identical to baseline; booking test-guest-booking 12/12; iPad test-server-flow 35/35, embed 17/17, dismiss 6/6, print 8/8, servers-tab 0 fails, audits clean (the one 24px Services input was already there)
 
 ## Rami QA fixes (29 Nov)
@@ -107,3 +107,17 @@ The local `seat()` shortcut is removed. test-server-flow presses every step from
   - The UI waits for the backend and Karim's RPC.
   - Until then, the waitlist Message button is disabled and explains why.
 - Aligned to Karim's draft head 37e87c7.
+
+## Aligned to Karim's proposed contract (6 Dec, not built server-side yet)
+`queue_guest_message(p_reservation, p_template, p_channel, p_params, p_deposit, p_client_health_hit, p_health_override)`. `server_check` is dropped.
+
+| Template | Params | Note |
+|---|---|---|
+| `booking_confirmed` | guest_first_name, party_size, time, restaurant_name | |
+| `running_late_check` | guest_first_name, time, restaurant_name | |
+| `reservation_link` | guest_first_name, restaurant_name | No `link` param: the server builds the bearer link at delivery |
+| `feedback_request` | guest_first_name, restaurant_name | |
+| `table_ready` | guest_first_name, restaurant_name | Seeded inactive until the waitlist backend |
+| `wait_update` | guest_first_name, wait_minutes, restaurant_name | Seeded inactive until the waitlist backend |
+
+A test asserts these exact keys and params.

@@ -12729,11 +12729,11 @@ var MSG_TEMPLATES={
    and resolves the recipient from the reservation. Keys/params are proposals until Karim seeds them (OPEN Q6). */
 var MSG_TPL={
   'Confirmation':{key:'booking_confirmed',params:['guest_first_name','party_size','time','restaurant_name']},
-  'Table ready':{key:'table_ready',params:['guest_first_name']},
-  'Running late?':{key:'running_late_check',params:['guest_first_name']},
-  'Wait update':{key:'wait_update',params:['guest_first_name','wait_minutes']},
-  'Thanks / feedback':{key:'feedback_request',params:['guest_first_name']},
-  'Reservation link':{key:'reservation_link',params:['restaurant_name','guest_first_name','time','link']}
+  'Table ready':{key:'table_ready',params:['guest_first_name','restaurant_name']},          // seeded inactive until the waitlist backend
+  'Running late?':{key:'running_late_check',params:['guest_first_name','time','restaurant_name']},
+  'Wait update':{key:'wait_update',params:['guest_first_name','wait_minutes','restaurant_name']}, // seeded inactive until the waitlist backend
+  'Thanks / feedback':{key:'feedback_request',params:['guest_first_name','restaurant_name']},
+  'Reservation link':{key:'reservation_link',params:['guest_first_name','restaurant_name']}   // no link param: the server builds the bearer link at delivery
 };
 var SERVERS=[
   {id:'s1',name:'Layla',c:'#5B9CF6'},{id:'s2',name:'Faris',c:'#E8773F'},{id:'s3',name:'Sana',c:'#3DB87A'},
@@ -13792,12 +13792,15 @@ function reqFlagGate(r,cont){
 var MESSAGING_ENABLED=false;
 function msgParams(label,who){
   var all={guest_first_name:String(who.name||'').split(' ')[0],party_size:who.party||null,time:who.time||null,
-    restaurant_name:S.restaurant.name,wait_minutes:who.wait||10,link:who.link||null},out={};
+    restaurant_name:S.restaurant.name,wait_minutes:who.wait||10},out={};
   (MSG_TPL[label]||{params:[]}).params.forEach(function(k){if(all[k]!=null&&all[k]!=='')out[k]=all[k]});return out;
 }
-/* Maps 1:1 to rpc('queue_guest_message'): no 'to', no free text. Extra flags for Karim: client_health_hit, health_override. */
+/* Maps 1:1 to Karim's proposed rpc('queue_guest_message',{p_reservation,p_template,p_channel,p_params,p_deposit,
+   p_client_health_hit,p_health_override}) (6 Dec). No 'to', no free text, no link. The server's health check always runs;
+   p_health_override is only logged (message_override_log), never honoured. A blocked result comes back as
+   {status:'blocked', block_reason} (e.g. health_value, template_inactive, legal_signoff_pending). */
 function msgRequest(o){return {p_reservation:o.reservation||null,p_template:(MSG_TPL[o.label]||{}).key,p_channel:o.channel,
-  p_params:msgParams(o.label,o.who),p_deposit:null,client_health_hit:!!o.hit,health_override:!!o.override,server_check:'required'}}
+  p_params:msgParams(o.label,o.who),p_deposit:null,p_client_health_hit:!!o.hit,p_health_override:!!o.override}}
 /* Messages should not carry health text: a send whose text mentions allergies or matches a stored note gets a
    dismissible prompt (Tariq 30 Nov: advisory, never a hard block); "send anyway" is recorded (who/when/recipient, no text). */
 function healthInText(txt,name){

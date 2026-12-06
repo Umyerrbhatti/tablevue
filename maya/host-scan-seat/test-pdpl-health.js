@@ -4,7 +4,7 @@ const { chromium } = require('playwright'); const fs = require('fs'); const path
 const FILE = path.resolve(process.argv[2] || path.join(__dirname, 'ipad-host-full.html'));
 (async () => {
   const src = fs.readFileSync(FILE, 'utf8'); const k = src.lastIndexOf('})();\n</script>');
-  const html = src.slice(0, k) + 'window.startSeating=startSeating;window.MSG_ON=MESSAGING_ENABLED;window.kitchenTicket=kitchenTicket;window.reqFlagOpen=reqFlagOpen;window.__T={S:S,resForm:resForm,openRes:openRes,printCheck:printCheck,checkPayload:checkPayload,msgModal:msgModal,MSG_TEMPLATES:MSG_TEMPLATES,ALLERGY_RE:ALLERGY_RE,HostAPI:HostAPI,TODAY:TODAY,render:render,applyStatus:applyStatus,arrivalSheet:arrivalSheet};\n' + src.slice(k);
+  const html = src.slice(0, k) + 'window.startSeating=startSeating;window.MSG_TPL_T=MSG_TPL;window.MSG_ON=MESSAGING_ENABLED;window.kitchenTicket=kitchenTicket;window.reqFlagOpen=reqFlagOpen;window.__T={S:S,resForm:resForm,openRes:openRes,printCheck:printCheck,checkPayload:checkPayload,msgModal:msgModal,MSG_TEMPLATES:MSG_TEMPLATES,ALLERGY_RE:ALLERGY_RE,HostAPI:HostAPI,TODAY:TODAY,render:render,applyStatus:applyStatus,arrivalSheet:arrivalSheet};\n' + src.slice(k);
   const b = await chromium.launch(); const res = []; const ok = (n, c, d) => { res.push(c); console.log((c ? 'PASS ' : 'FAIL ') + n + (d && !c ? ' — ' + d : '')); };
   const p = await (await b.newContext({ viewport: { width: 1180, height: 820 } })).newPage(); const errs = [];
   p.on('pageerror', e => errs.push(e.message)); p.on('dialog', d => { errs.push('dialog'); d.dismiss(); });
@@ -75,11 +75,14 @@ const FILE = path.resolve(process.argv[2] || path.join(__dirname, 'ipad-host-ful
   ok('9 Tariq: request maps to queue_guest_message — reservation id + template key + allowlisted params; no text, no "to"; preview is read-only',
     shape.ro && shape.q && shape.q.p_reservation === r2.id && shape.q.p_template === 'booking_confirmed' && shape.q.p_channel === 'whatsapp' &&
     Object.keys(shape.q.p_params).every(k => ['guest_first_name', 'party_size', 'time', 'restaurant_name'].includes(k)) && !('text' in shape.q) && !('to' in shape.q) && shape.q.p_deposit === null, JSON.stringify(shape.q));
-  ok('9 kill switch off: nothing sent; server check always required; override false on a clean message', shape.q.sent === false && shape.q.server_check === 'required' && shape.q.health_override === false && (await p.evaluate(() => window.MSG_ON)) === false);
+  const kc = await p.evaluate(() => { const T = window.MSG_TPL_T; const want = { booking_confirmed: 'guest_first_name,party_size,time,restaurant_name', running_late_check: 'guest_first_name,time,restaurant_name', reservation_link: 'guest_first_name,restaurant_name', feedback_request: 'guest_first_name,restaurant_name', table_ready: 'guest_first_name,restaurant_name', wait_update: 'guest_first_name,wait_minutes,restaurant_name' };
+    return Object.values(T).filter(t => want[t.key] !== t.params.join(',')).map(t => t.key); });
+  ok('9 template keys + params match Karim\'s 6 Dec contract exactly (no link param)', kc.length === 0, kc.join(','));
+  ok('9 kill switch off: nothing sent; Karim contract flags p_client_health_hit / p_health_override false on a clean message', shape.q.sent === false && !('server_check' in shape.q) && shape.q.p_health_override === false && shape.q.p_client_health_hit === false && (await p.evaluate(() => window.MSG_ON)) === false);
   const hp = await p.evaluate(rid => { const got = []; __T.msgModal({ res: rid, name: 'Nut Allergy', phone: '+966 55 000 0000', party: 2, time: '8:00 PM' }, (k, t) => got.push(k));
     document.querySelector('#overlay .mft .btn.p').click(); const first = got.length, warned = /may contain allergy or health details/.test(document.getElementById('msg-health').textContent);
     document.getElementById('msg-anyway').click(); const o = __T.S.msgOutbox; const q = o[o.length - 1]; const rec = (__T.S.healthPrompts || []).slice(-1)[0];
-    return { first, warned, sent: got.length, hit: q.client_health_hit, ovr: q.health_override, rec: rec && rec.action, by: rec && rec.by, recText: JSON.stringify(rec).includes('Allergy') }; }, r2.id);
+    return { first, warned, sent: got.length, hit: q.p_client_health_hit, ovr: q.p_health_override, rec: rec && rec.action, by: rec && rec.by, recText: JSON.stringify(rec).includes('Allergy') }; }, r2.id);
   ok('9 params that look like health text → dismissible prompt; "send anyway" sets health_override + records who/when (no text); never a hard block',
     hp.first === 0 && hp.warned && hp.sent === 1 && hp.hit && hp.ovr && hp.rec === 'sent_anyway' && hp.by === 'u-host-1' && !hp.recText, JSON.stringify(hp));
   const wl = await p.evaluate(() => { const got = []; __T.msgModal({ name: 'Walk Waiter', phone: '+966 55 000 0000', party: 2 }, () => got.push(1)); document.querySelector('#overlay .mft .btn.p').click();

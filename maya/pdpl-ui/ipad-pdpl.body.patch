@@ -28,11 +28,11 @@
 +   and resolves the recipient from the reservation. Keys/params are proposals until Karim seeds them (OPEN Q6). */
 +var MSG_TPL={
 +  'Confirmation':{key:'booking_confirmed',params:['guest_first_name','party_size','time','restaurant_name']},
-+  'Table ready':{key:'table_ready',params:['guest_first_name']},
-+  'Running late?':{key:'running_late_check',params:['guest_first_name']},
-+  'Wait update':{key:'wait_update',params:['guest_first_name','wait_minutes']},
-+  'Thanks / feedback':{key:'feedback_request',params:['guest_first_name']},
-+  'Reservation link':{key:'reservation_link',params:['restaurant_name','guest_first_name','time','link']}
++  'Table ready':{key:'table_ready',params:['guest_first_name','restaurant_name']},          // seeded inactive until the waitlist backend
++  'Running late?':{key:'running_late_check',params:['guest_first_name','time','restaurant_name']},
++  'Wait update':{key:'wait_update',params:['guest_first_name','wait_minutes','restaurant_name']}, // seeded inactive until the waitlist backend
++  'Thanks / feedback':{key:'feedback_request',params:['guest_first_name','restaurant_name']},
++  'Reservation link':{key:'reservation_link',params:['guest_first_name','restaurant_name']}   // no link param: the server builds the bearer link at delivery
 +};
  var SERVERS=[
    {id:'s1',name:'Layla',c:'#5B9CF6'},{id:'s2',name:'Faris',c:'#E8773F'},{id:'s3',name:'Sana',c:'#3DB87A'},
@@ -262,7 +262,7 @@
        g&&hasAlert(g)?allergyDrawer(g):null,
        r.request?h('div',{class:'card',style:'border-color:rgba(91,156,246,.45);background:rgba(91,156,246,.07)'},h('div',{class:'lbl',style:'color:#8db6f7'},'✎ Guest request'),h('div',{style:'font-size:13px;line-height:1.45'},r.request)):null,
        h('div',null,h('div',{class:'lbl'},'Tags'),tagRow,tagAdder(function(n){if(r.tags.indexOf(n)<0)r.tags.push(n);render()})),
-@@ -13552,11 +13621,190 @@
+@@ -13552,11 +13621,193 @@
        r.tables=ids;rlog(r,'Table → '+ids.join('+'));log(r.name+' moved to '+ids.join('+'));toast('Moved to '+ids.join('+'));render()}});
  }
  function isLate(r){return r.date===TODAY&&(r.status==='booked'||r.status==='confirmed')&&S.now>r.start+S.rules.graceMin}
@@ -439,12 +439,15 @@
 +var MESSAGING_ENABLED=false;
 +function msgParams(label,who){
 +  var all={guest_first_name:String(who.name||'').split(' ')[0],party_size:who.party||null,time:who.time||null,
-+    restaurant_name:S.restaurant.name,wait_minutes:who.wait||10,link:who.link||null},out={};
++    restaurant_name:S.restaurant.name,wait_minutes:who.wait||10},out={};
 +  (MSG_TPL[label]||{params:[]}).params.forEach(function(k){if(all[k]!=null&&all[k]!=='')out[k]=all[k]});return out;
 +}
-+/* Maps 1:1 to rpc('queue_guest_message'): no 'to', no free text. Extra flags for Karim: client_health_hit, health_override. */
++/* Maps 1:1 to Karim's proposed rpc('queue_guest_message',{p_reservation,p_template,p_channel,p_params,p_deposit,
++   p_client_health_hit,p_health_override}) (6 Dec). No 'to', no free text, no link. The server's health check always runs;
++   p_health_override is only logged (message_override_log), never honoured. A blocked result comes back as
++   {status:'blocked', block_reason} (e.g. health_value, template_inactive, legal_signoff_pending). */
 +function msgRequest(o){return {p_reservation:o.reservation||null,p_template:(MSG_TPL[o.label]||{}).key,p_channel:o.channel,
-+  p_params:msgParams(o.label,o.who),p_deposit:null,client_health_hit:!!o.hit,health_override:!!o.override,server_check:'required'}}
++  p_params:msgParams(o.label,o.who),p_deposit:null,p_client_health_hit:!!o.hit,p_health_override:!!o.override}}
 +/* Messages should not carry health text: a send whose text mentions allergies or matches a stored note gets a
 +   dismissible prompt (Tariq 30 Nov: advisory, never a hard block); "send anyway" is recorded (who/when/recipient, no text). */
 +function healthInText(txt,name){
@@ -455,7 +458,7 @@
  function tagChip(t){return h('span',{class:'chip'+(t==='VIP'?' vip':t==='Allergy'?' al':'')},t)}
  function tagAdder(cb){
    var inp=h('input',{class:'in',placeholder:'New tag…',maxlength:20,'aria-label':'New tag',style:'max-width:150px;padding:5px 8px;font-size:12px'});
-@@ -14026,7 +14274,7 @@
+@@ -14026,7 +14277,7 @@
       rlog(r,'Transferred from '+from+' to '+dlabel(r.date)+' '+fmt(r.start));
       log(r.name+' transferred to '+dlabel(r.date)+' '+fmt(r.start));
       var moved=r;closeModal();toast('Transferred to '+dlabel(r.date)+' '+fmt(r.start));render(true);
@@ -464,7 +467,7 @@
     }},'Confirm transfer')]);
  }
  function etaModal(r){
-@@ -14036,7 +14284,7 @@
+@@ -14036,7 +14287,7 @@
      h('button',{class:'btn p',onclick:function(){
        var mins=+sel.value;r.lateEta=S.now+mins;rlog(r,'Running late, held until '+fmt(r.lateEta));log(r.name+' running late, held until '+fmt(r.lateEta));
        closeModal();
@@ -473,7 +476,7 @@
        renderContent();
      }},'Set ETA and message guest')]);
  }
-@@ -14050,7 +14298,7 @@
+@@ -14050,7 +14301,7 @@
      acts.push(h('button',{class:'btn sm d',onclick:stop(function(){reasonModal(r,'cancelled','Cancel reservation',['Guest request','Duplicate','Restaurant closed','Other'])})},'Cancel'));
      if(late)acts.push(h('button',{class:'btn sm d',onclick:stop(function(){confirmModal('Mark no-show','Mark '+r.name+' as a no-show? The deposit follows the policy.','No-show',function(){cancelRes(r,'no_show','')},true)})},'No-show'));
    }
@@ -482,7 +485,7 @@
    if(SEATED.indexOf(r.status)>=0||r.status==='completed')acts.push(h('button',{class:'btn sm',onclick:stop(function(){openRes(r.id)})},'Open'));
    return h('div',{class:'qi'+(late?' late':'')+(r.tags.indexOf('VIP')>=0?' vip':''),style:'margin-bottom:8px;cursor:pointer',onclick:function(){openRes(r.id)}},
      h('div',{class:'qrow',style:'flex-wrap:wrap'},
-@@ -14202,7 +14450,7 @@
+@@ -14202,7 +14453,7 @@
          h('div',{style:'font-size:12px;color:var(--muted)'},S.restaurant.phone?'Phone '+S.restaurant.phone:''))),
      terms],
    [h('button',{class:'btn',onclick:closeModal},'Close'),
@@ -491,7 +494,7 @@
  }
  var SCAN={stream:null,raf:0,busy:false};
  function stopScan(){
-@@ -14790,7 +15038,7 @@
+@@ -14790,7 +15041,7 @@
          h('div',{class:'qmeta'},'Party of '+w.party+(w.notified?' · notified '+fmtS(w.notifiedAt):'')+(w.notes?' · '+w.notes:'')),
          h('div',{class:'qact'},
            h('button',{class:'btn sm p',onclick:function(){seatWait(w)}},'Seat now'),
@@ -500,7 +503,7 @@
            h('button',{class:'btn sm',onclick:function(){w.quote+=10;toast('Quote +10 min for '+w.name);renderQueue()}},'+10m'),
            h('button',{class:'btn sm d',onclick:function(){confirmModal('Remove from waitlist','Remove '+w.name+' (party of '+w.party+')?','Remove',function(){S.wait=S.wait.filter(function(x){return x.id!==w.id});log(w.name+' removed from waitlist');render()},true)}},'Remove'))));
      });
-@@ -14805,7 +15053,7 @@
+@@ -14805,7 +15056,7 @@
        else if(r.status==='arrived')acts.push(h('button',{class:'btn sm p',onclick:function(e){e.stopPropagation();startSeating(r)}},'Seat'));
        if(r.status==='arrived'&&r.arrived<r.party)more.push(h('button',{class:'btn sm',onclick:function(e){e.stopPropagation();arrivalSheet(r,{desk:true})}},'Add arrivals'));
        else if(PENDING.indexOf(r.status)>=0||SEATED.indexOf(r.status)>=0)acts.push(h('button',{class:'btn sm p',onclick:function(e){e.stopPropagation();advance(r)}},pl));
@@ -509,7 +512,7 @@
        if(late)more.push(h('button',{class:'btn sm d',onclick:function(e){e.stopPropagation();confirmModal('Mark no-show','Mark '+r.name+' as a no-show?','Mark no-show',function(){cancelRes(r,'no_show','')},true)}},'No-show'));
        if(r.status==='completed'||!live(r))acts.push(h('button',{class:'btn sm',onclick:function(e){e.stopPropagation();openRes(r.id)}},'Details'));
        if(live(r)&&r.status!=='completed')more.push(h('button',{class:'btn sm',onclick:function(e){e.stopPropagation();resForm({res:r})}},'Edit'));
-@@ -14816,6 +15064,8 @@
+@@ -14816,6 +15067,8 @@
          h('div',{class:'qmeta'},r.party+' guests'+(r.arrived&&r.arrived<r.party&&live(r)?' · '+r.arrived+' of '+r.party+' here':'')+' · '+(r.tables.join('+')||'no table')+' · ',stBadge(r),late?h('span',{style:'color:var(--late);margin-left:6px'},'Late '+(S.now-r.start)+'m'):null),
          r.tags.length?h('div',{class:'qmeta'},r.tags.map(tagChip)):null,
          r.request?h('div',{class:'qmeta',style:'color:#8db6f7;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden'},'✎ '+r.request):null,
