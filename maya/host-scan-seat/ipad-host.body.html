@@ -15038,7 +15038,7 @@ function renderQueue(){
         h('div',{class:'qmeta'},'Party of '+w.party+(w.notified?' · notified '+fmtS(w.notifiedAt):'')+(w.notes?' · '+w.notes:'')),
         h('div',{class:'qact'},
           h('button',{class:'btn sm p',onclick:function(){seatWait(w)}},'Seat now'),
-          h('button',{class:'btn sm',onclick:function(){msgModal({name:w.name,phone:w.phone,party:w.party},function(k,t,ch){w.notified=true;w.notifiedAt=S.now;log('Message by '+(ch||'?')+' to '+w.name+': '+k);render()},'Table ready')}},w.notified?'Re-notify':'Notify'),
+          h('button',{class:'btn sm',disabled:'',title:'Waitlist messages need the waitlist backend (waitlist_entry, table_ready / wait_update only). Coming after Karim\'s RPC.','aria-disabled':'true',onclick:function(){msgModal({name:w.name,phone:w.phone,party:w.party},function(k,t,ch){w.notified=true;w.notifiedAt=S.now;log('Message by '+(ch||'?')+' to '+w.name+': '+k);render()},'Table ready')}},w.notified?'Re-notify':'Notify'),
           h('button',{class:'btn sm',onclick:function(){w.quote+=10;toast('Quote +10 min for '+w.name);renderQueue()}},'+10m'),
           h('button',{class:'btn sm d',onclick:function(){confirmModal('Remove from waitlist','Remove '+w.name+' (party of '+w.party+')?','Remove',function(){S.wait=S.wait.filter(function(x){return x.id!==w.id});log(w.name+' removed from waitlist');render()},true)}},'Remove'))));
     });

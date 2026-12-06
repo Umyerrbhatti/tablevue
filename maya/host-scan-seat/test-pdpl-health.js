@@ -85,6 +85,9 @@ const FILE = path.resolve(process.argv[2] || path.join(__dirname, 'ipad-host-ful
   const wl = await p.evaluate(() => { const got = []; __T.msgModal({ name: 'Walk Waiter', phone: '+966 55 000 0000', party: 2 }, () => got.push(1)); document.querySelector('#overlay .mft .btn.p').click();
     const m = document.getElementById('msg-health').textContent; const o = document.getElementById('overlay'); o.classList.remove('on'); o.replaceChildren(); return { got: got.length, m }; });
   ok('9 no booking (waitlist) → not sent: the server needs a reservation to find the recipient', wl.got === 0 && /for a booking only/.test(wl.m), JSON.stringify(wl));
+  const wlBtn = await p.evaluate(() => { const S = __T.S; S.wait.push({ id: 'w-msg', name: 'Queue Guest', phone: '+966 55 1', party: 2, quote: 20, added: S.now, notes: '' }); S.qtab = 'waitlist'; __T.render(true);
+    const b = [...document.querySelectorAll('#queue button')].find(x => /Waitlist messages need the waitlist backend/.test(x.title || '')); return b ? b.disabled : 'missing'; });
+  ok('9 Tariq: waitlist message button disabled until the waitlist backend exists', wlBtn === true, String(wlBtn));
   const evade = await p.evaluate(() => ['حساسية من الفول السوداني', 'He is diabetic', 'she is pregnant', 'no walnut or almond', 'allеrgy', 'a l l e r g y', 'جلوتين', 'حليب'].filter(t => !__T.ALLERGY_RE.test(t)));
   ok('9 Rami F-3: Arabic, diabetic/pregnant, nut names, look-alike and spaced-out words all match', evade.length === 0, 'missed: ' + evade.join(' | '));
   const fp = await p.evaluate(() => ['طاولة بجانب النافذة، مفرش أبيض', 'ضيف من لبنان', 'Scrabble night, window seat', 'Welcome back Almondo', 'Peanuts-themed party room', 'milkshake bar', 'Mr Fish, table 4'].filter(t => __T.ALLERGY_RE.test(t)));

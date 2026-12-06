@@ -36,8 +36,8 @@ Consent wording keys are placeholders pending counsel: `consent.health.{self,rel
 
 ## Files and tests
 - `booking-page.html` (full), `booking-page.body.html` (sha256 244d0146d297…), `booking-vs-live-1795609798.body.patch` (applies to the live base)
-- `ipad-pdpl.body.patch` (vs the previous branch head); iPad full/body/live patch in `../host-scan-seat/` (body sha256 185cdb55a810…)
-- `test-booking-health.js` 23/23 · `../host-scan-seat/test-pdpl-health.js` 36/36 · `../portal-v4/tests/test-pdpl-portal.js` 16/16 (portal panel, ruling 4)
+- `ipad-pdpl.body.patch` (vs the previous branch head); iPad full/body/live patch in `../host-scan-seat/` (body sha256 bf1cc7037b43…)
+- `test-booking-health.js` 23/23 · `../host-scan-seat/test-pdpl-health.js` 37/37 · `../portal-v4/tests/test-pdpl-portal.js` 16/16 (portal panel, ruling 4)
 - Regressions: portal core 110/0, test-v3-regression 0 fails (run with `PAGE=portal-v4.html`), test-v4 54/54, checkin-limit 9/9, parity 9/9, test-conf 10/97 fail = identical to baseline; booking test-guest-booking 12/12; iPad test-server-flow 35/35, embed 17/17, dismiss 6/6, print 8/8, servers-tab 0 fails, audits clean (the one 24px Services input was already there)
 
 ## Rami QA fixes (29 Nov)
@@ -100,3 +100,10 @@ The local `seat()` shortcut is removed. test-server-flow presses every step from
 - The waitlist has no booking, so it can't be messaged: the server needs a reservation. That needs a ruling (a waitlist template, or create the booking first).
 - A "free_text" template is not built. Karim's draft forbids `body`, `note` and `comment` params on any template by CHECK, so it needs a ruling from Tariq and Karim.
 - The "send anyway" record stores the reservation id, not the guest's name.
+
+## Tariq on d7bbf54 (30 Nov)
+- No "free_text" template. Karim's CHECK stays; free-form host messaging is out of MVP scope. There is no UI path to it: the preview is read-only and only template keys are sent.
+- Waitlist: no fake bookings. A minimal `waitlist_entry` (name, phone, party, created_at, service basis) is purged 24 h after it's seated or removed. Only `table_ready` and `wait_update` are allowed, keyed by `waitlist_entry_id`.
+  - The UI waits for the backend and Karim's RPC.
+  - Until then, the waitlist Message button is disabled and explains why.
+- Aligned to Karim's draft head 37e87c7.
