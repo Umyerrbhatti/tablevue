@@ -66,9 +66,11 @@ const path = require('path');
     await page.fill('#overlay textarea >> nth=0', 'Severe shellfish allergy <script>alert(1)</script>');
     await page.fill('#overlay textarea >> nth=1', 'Seat away from kitchen');
     await page.click('#btn-create');
+    ok(T('flagged request: "Move to allergy panel" offered before create (Tariq, final)'), await page.isVisible('#fo-move') && await page.isVisible('#fo-save'));
+    await page.click('#fo-save');
     ok(T('modal closed after valid submit'), !(await page.locator('#overlay').evaluate(e => e.classList.contains('on'))));
     ok(T('allergy auto-tagged'), await page.locator('#slide .filter-btn.on', { hasText: 'Allergy' }).count() === 1);
-    ok(T('request rendered as text in blue card'), (await page.locator('#slide .req-card').textContent()).includes('<script>alert(1)</script>'));
+    ok(T('flagged request: card shows only the fixed notice, never the text (Tariq, final)'), await page.evaluate(() => { const c = [...document.querySelectorAll('#slide .req-card')].map(e => e.textContent).join(' '); return c.includes('Request flagged: may mention an allergy. Open allergy panel.') && !c.includes('shellfish') && !document.querySelector('#slide script'); }));
     await page.keyboard.press('Escape');
 
     // Feedback on completed reservation

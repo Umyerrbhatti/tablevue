@@ -58,7 +58,7 @@ const decode = buf => { const png = PNG.sync.read(buf); const r = jsQR(new Uint8
   ok('bad email refused inline', (await p.locator('#text-err').textContent()).includes('valid email') && await p.locator('#overlay').isVisible());
   await p.fill('#link-email', 'walid.haddad@example.com'); await p.click('#btn-send-link');
   const slideT = await p.locator('#slide').textContent();
-  ok('link queued by email + logged on booking', slideT.includes('Guest link queued by email to walid.haddad@example.com'));
+  ok('link queued by email + logged on booking', slideT.includes('Guest link queued by email to the guest\'s email on file') && !slideT.includes('walid.haddad@example.com'));
   ok('no SMS anywhere in page scripts', await p.evaluate(() => !/['"]sms['"]|by SMS/i.test([...document.scripts].map(s => s.textContent).join('\n'))));
   await p.keyboard.press('Escape');
 

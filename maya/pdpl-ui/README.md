@@ -36,8 +36,8 @@ Consent wording keys are placeholders pending counsel: `consent.health.{self,rel
 
 ## Files and tests
 - `booking-page.html` (full), `booking-page.body.html` (sha256 244d0146d297…), `booking-vs-live-1795609798.body.patch` (applies to the live base)
-- `ipad-pdpl.body.patch` (vs the previous branch head); iPad full/body/live patch in `../host-scan-seat/` (body sha256 682b0b845429…)
-- `test-booking-health.js` 23/23 · `../host-scan-seat/test-pdpl-health.js` 38/38 · `../portal-v4/tests/test-pdpl-portal.js` 16/16 (portal panel, ruling 4)
+- `ipad-pdpl.body.patch` (vs the previous branch head); iPad full/body/live patch in `../host-scan-seat/` (body sha256 5e52ed88c0ab…)
+- `test-booking-health.js` 23/23 · `../host-scan-seat/test-pdpl-health.js` 48/48 · `../portal-v4/tests/test-pdpl-portal.js` 22/22 (portal panel, ruling 4)
 - Regressions: portal core 110/0, test-v3-regression 0 fails (run with `PAGE=portal-v4.html`), test-v4 54/54, checkin-limit 9/9, parity 9/9, test-conf 10/97 fail = identical to baseline; booking test-guest-booking 12/12; iPad test-server-flow 35/35, embed 17/17, dismiss 6/6, print 8/8, servers-tab 0 fails, audits clean (the one 24px Services input was already there)
 
 ## Rami QA fixes (29 Nov)
@@ -121,3 +121,25 @@ The local `seat()` shortcut is removed. test-server-flow presses every step from
 | `wait_update` | guest_first_name, wait_minutes, restaurant_name | Seeded inactive until the waitlist backend |
 
 A test asserts these exact keys and params.
+
+## Tariq's block on c96711f (7 Dec), fixed
+**1. Masked phones (iPad and portal)**
+- Shown as "•••• 1234" by default.
+- The full number appears only after an explicit "Show" tap, logged in `S.phoneReveals` as {by, at, ctx, ref} with no number.
+- Covered surfaces: reservation drawer/panel, guest header, guest list, message "To" line.
+- Booking and guest editors: masked and read-only until "Show to edit", which is logged.
+- Returning-guest autofill is masked.
+- Message and link log lines say "to the guest's phone/email on file" and never carry the number or address.
+
+**2. Request field (Tariq, final)**
+- **Flagged:** outside the allergy panel and the kitchen slip, only "Request flagged: may mention an allergy. Open allergy panel."
+- **Unflagged:** shown only on the booking details card. Never in list rows, table view, history, comment feeds, search, logs or messages.
+- **Resolution:** move the details to per-seat entries, then either edit the request text (the matcher re-runs) or mark "Not health" (logged, no text). Moving entries alone no longer clears the flag.
+- **Booking form:**
+  - Hint "Allergies go in the allergy panel, per seat."
+  - If the request is flagged, "Move to allergy panel" is offered before save. "Save with flag" keeps seating blocked.
+- **Portal:** the move panel also lets the host edit the request text.
+
+Old tests that encoded the superseded behaviour were updated to the ruling:
+- portal v3-regression: request card text and auto-create
+- test-conf: the link log line no longer carries the email

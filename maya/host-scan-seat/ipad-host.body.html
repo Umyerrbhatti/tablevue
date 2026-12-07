@@ -13092,7 +13092,7 @@ function arrivalSheet(r,o){
       h('dt',null,'Time'),h('dd',null,fmt(r.start)+(r.date!==TODAY?' · '+dlabel(r.date):'')),
       h('dt',null,'Status'),h('dd',null,stBadge(r)),
       h('dt',null,'Occasion'),h('dd',null,occ.length?occ.map(tagChip):'—'),
-      h('dt',null,'Notes'),h('dd',null,[r.request?h('div',{style:'color:#8db6f7'},'✎ '+r.request):null,r.notes?h('div',null,'Staff: '+r.notes):null,(!r.request&&!r.notes)?'—':null]))),
+      h('dt',null,'Notes'),h('dd',null,[reqBrief(r)?h('div',{style:'color:#8db6f7'},'✎ '+reqBrief(r)):null,r.notes?h('div',null,'Staff: '+r.notes):null,(!r.request&&!r.notes)?'—':null]))),
     fl.length?h('div',{class:'row'},fl.map(function(f){return h('span',{class:'badge',style:'background:'+FLAG[f].c+';color:#000'},FLAG[f].g+' '+FLAG[f].l)})):null,
     healthCard(r,{compact:true}),
     remaining>0?h('div',null,h('div',{class:'lbl'},'Arriving now'),h('div',{class:'stepper'},minus,cnt,plus,h('span',{style:'color:var(--muted);font-size:12px'},'of '+remaining+(r.arrived?' still expected':'')))):null,
@@ -13292,6 +13292,7 @@ function resForm(o){
   var selSrc=h('select',{class:'in',onchange:function(){v.source=this.value}},SOURCES.map(function(s){return h('option',{selected:s===v.source},s)}));
   var notes=h('textarea',{class:'in',rows:2,placeholder:'Internal notes visible to staff only…',oninput:function(){v.notes=this.value}},v.notes);
   var request=h('textarea',{class:'in',rows:2,placeholder:'What the guest asked for: occasion, seating… (allergies go in the section below)',oninput:function(){v.request=this.value;reqHint.textContent=ALLERGY_RE.test(v.request)?'! This looks like an allergy, please add it in the allergy section.':''}},v.request);
+  var flagOffer=h('div',{id:'flag-offer',role:'alert',style:'display:none;margin-top:6px'}),flagAck=false;
   var reqHint=h('div',{id:'al-hint',style:'font-size:11px;color:var(--bad);margin-top:4px'},ALLERGY_RE.test(v.request||'')?'! This looks like an allergy, please add it in the allergy section.':'');
   var hp=healthPanel(function(){return v.party},{entries:ex?healthOf(ex):[]}),eHealth=h('div',{class:'ferr'});
   var avail=h('div',{class:'avail'}),sug=h('div',{style:'font-size:11px;color:var(--muted)'});
@@ -13301,7 +13302,7 @@ function resForm(o){
   function suggest(){
     var g=S.guests[v.name.trim().toLowerCase()];
     sug.textContent=g?('Returning guest · '+g.visits+' visits'+(g.avg?' · avg SAR '+g.avg:'')+(g.tags.length?' · '+g.tags.join(', '):'')+(g.notes?' · "'+g.notes+'"':'')):'';
-    if(g){if(!v.phone&&g.phone){v.phone=g.phone;inPhone.value=g.phone}g.tags.forEach(function(t){if(v.tags.indexOf(t)<0&&(t==='VIP'||t==='Allergy'))v.tags.push(t)});drawTags()}
+    if(g){if(!v.phone&&g.phone){v.phone=g.phone;inPhone.value=phoneMasked(g.phone);inPhone.readOnly=true;inPhone.title='Number on file (masked)'}g.tags.forEach(function(t){if(v.tags.indexOf(t)<0&&(t==='VIP'||t==='Allergy'))v.tags.push(t)});drawTags()}
   }
   var chk={ok:false,ids:null};
   function check(){
@@ -13346,6 +13347,12 @@ function resForm(o){
     if(depositQuote(v.start,v.party,chk.ids.length)&&depPolicyFor(v.start).terms&&!v.dep.termsAccepted){avail.className='avail no';avail.textContent='Guest must accept the deposit terms before the booking is saved.';bad=true}
     var hv=hp.validate();eHealth.textContent=hv;if(hv)bad=true;
     if(bad)return;
+    if(ALLERGY_RE.test(v.request||'')&&!flagAck){   // Tariq: offer the move before confirm; saving keeps the flag (seating stays blocked)
+      flagOffer.style.display='';put(flagOffer,[h('div',{style:'font-size:12px;color:var(--bad)'},'The request may mention an allergy. Add it per seat in the allergy panel, then edit the request text.'),
+        h('div',{class:'row',style:'margin-top:6px'},h('button',{type:'button',class:'btn sm p',id:'fo-move',onclick:function(){flagOffer.style.display='none';document.getElementById('h-add').click();document.getElementById('health').scrollIntoView({block:'center'})}},'Move to allergy panel'),
+          h('button',{type:'button',class:'btn sm',id:'fo-save',onclick:function(){flagAck=true;submit()}},'Save with flag'))]);
+      flagOffer.scrollIntoView({block:'center'});return;
+    }
     var hval=hp.value();
     var data={health:hval.entries,name:v.name.trim(),phone:v.phone.trim(),email:v.email.trim(),party:v.party,date:v.date,start:v.start,dur:v.dur,
       tables:chk.ids.slice(),source:v.source,tags:v.tags.slice(),notes:v.notes.trim(),request:v.request.trim(),dep:depositRecord(v,chk.ids.length)};
@@ -13356,7 +13363,7 @@ function resForm(o){
       if(v.sms&&(r.phone||r.email))rlog(r,'Confirmation queued by '+(r.phone?'WhatsApp':'email'));toast('Reservation created · '+r.tables.join('+'))}
     var g=ensureGuest(r.name,r.phone,r.email);
     if(hval.remember){g.allergyProfileConsent=hval.remember;rlog(r,'Remember-for-future-visits consent recorded (S1)')}
-    if(S.pendingMove===r.id){S.pendingMove=null;if(hval.entries.length)resolveReqFlag(r,'moved')}
+    if(S.pendingMove===r.id){S.pendingMove=null;if(reqFlagOpen(r))toast('Allergy entries saved. Now edit the request text, or mark it "Not health".')}
     if(hval.entries.length)rlog(r,'Allergy entries: '+hval.entries.map(function(e){return e.seat+(e.relayed?' (relayed)':'')}).join(', '));
     r.tags.forEach(function(t){if(g.tags.indexOf(t)<0&&t!=='First visit'&&t!=='Birthday'&&t!=='Anniversary')g.tags.push(t)});
     if(o.fromWait){S.wait=S.wait.filter(function(w){return w.id!==o.fromWait})}
@@ -13367,7 +13374,7 @@ function resForm(o){
   var depBox=h('div',{class:'card'});
   var body=h('div',{class:'fg'},
     h('div',{class:'full'},h('div',{class:'lbl'},'Guest name *'),inName,eName,sug),
-    h('div',null,h('div',{class:'lbl'},'Phone'),inPhone,ePhone),
+    h('div',null,h('div',{class:'lbl'},'Phone'),ex?phoneEditGate(inPhone,ex.phone,'booking editor',ex.id):inPhone,ePhone),
     h('div',null,h('div',{class:'lbl'},'Email'),inEmail,eEmail),
     h('div',null,h('div',{class:'lbl'},'Party size'),h('div',{class:'stepper'},h('button',{type:'button',onclick:function(){setParty(v.party-1)}},'−'),partyNum,h('button',{type:'button',onclick:function(){setParty(v.party+1)}},'+'))),
     h('div',null,h('div',{class:'lbl'},'Date'),inDate),
@@ -13378,7 +13385,7 @@ function resForm(o){
     h('div',null,h('div',{class:'lbl'},'Source'),selSrc),
     h('div',{class:'full'},depBox),
     h('div',{class:'full'},h('div',{class:'lbl'},'Tags'),tagRow,tagAdder(function(n){if(v.tags.indexOf(n)<0)v.tags.push(n);drawTags()})),
-    h('div',{class:'full'},h('div',{class:'lbl'},'Guest request (as submitted by the guest)'),request,reqHint),
+    h('div',{class:'full'},h('div',{class:'lbl'},'Guest request (as submitted by the guest)'),request,h('div',{class:'req-tip',style:'font-size:11px;color:var(--muted);margin-top:4px'},'Allergies go in the allergy panel, per seat.'),reqHint,flagOffer),
     h('div',{class:'full'},h('div',{class:'lbl'},'Allergies & dietary needs by seat (optional)'),hp.el,eHealth),
     h('div',{class:'full'},h('div',{class:'lbl'},'Staff notes'),notes),
     ex?null:h('label',{class:'full',style:'display:flex;gap:8px;align-items:center'},h('input',{type:'checkbox',checked:true,onchange:function(){v.sms=this.checked}}),'Send confirmation (demo, not sent)')
@@ -13478,14 +13485,14 @@ function msgModal(who,onSent,tpl){
   function fill(k){cur=k;ta.value=MSG_TEMPLATES[k].replace('{n}',who.name.split(' ')[0]).replace('{p}',who.party||'').replace('{t}',who.time||'').replace('{r}',S.restaurant.name).replace('{l}',who.link||'')}
   fill(cur);
   var addr=function(){return chan==='email'?email:phone};
-  var to=h('div',{class:'mono'},addr()||'—');
+  var to=h('div',{class:'mono'},chan==='email'?(addr()||'—'):phoneMasked(addr()));
   var hErr=h('div',{class:'ferr',role:'alert',id:'msg-health'});
   var hWarned=false,anyway=h('button',{class:'btn sm',id:'msg-anyway',type:'button',onclick:function(){sendBtn.click()}},'Not health details: send anyway');
   
   var sendBtn=h('button',{class:'btn p',onclick:function(){if(!ta.value.trim()||!addr())return;if(healthInText(JSON.stringify(msgParams(cur,who)),who.name)&&!hWarned){hWarned=true;hErr.replaceChildren('This message may contain allergy or health details. Please remove them; health details are not sent by WhatsApp or email. ',anyway);return}var c=chan,hit=healthInText(JSON.stringify(msgParams(cur,who)),who.name),ovr=hWarned&&hit;if(ovr){(S.healthPrompts=S.healthPrompts||[]).push({kind:'message',action:'sent_anyway',by:S.user.id,at:new Date().toISOString(),reservation_id:who.res||null})}
     var req=msgRequest({label:cur,channel:c,reservation:who.res||null,who:who,hit:hit,override:ovr});if(!req.p_reservation){hErr.textContent='Messages are sent for a booking only. This guest has no booking yet.';return}(S.msgOutbox=S.msgOutbox||[]).push(Object.assign({sent:MESSAGING_ENABLED},req));/* production: rpc('send_guest_message', req) when MESSAGING_ENABLED */closeModal();onSent(cur,ta.value,c,req);toast(MESSAGING_ENABLED?((c==='email'?'Email':'WhatsApp')+' queued to '+who.name):'Not sent: messaging is switched off until the server filter is live (demo log only)')}},'Send');
   function paint(){
-    to.textContent=addr()||('No '+(chan==='email'?'email':'WhatsApp number')+' on file');
+    to.textContent=addr()?(chan==='email'?addr():phoneMasked(addr())):('No '+(chan==='email'?'email':'WhatsApp number')+' on file');
     sendBtn.disabled=!addr();
     sendBtn.textContent=chan==='email'?'Send by email':'Send on WhatsApp';
   }
@@ -13512,7 +13519,7 @@ function openTable(id){
     cur?h('div',{class:'card'},h('div',{class:'lbl'},'Current / next'),
       h('b',null,cur.name+' · '+cur.party),
       h('div',{style:'color:var(--muted);font-size:12px;margin-top:2px'},fmt(cur.start)+' · '+ST[cur.status].l+(cur.tables.length>1?' · combined '+cur.tables.join('+'):'')),
-      cur.request?h('div',{style:'margin-top:6px;color:#8db6f7;font-size:12px'},'✎ '+cur.request):null,cur.tags.length?h('div',{style:'margin-top:6px'},cur.tags.map(tagChip)):null,
+      cureqBrief(r)?h('div',{style:'margin-top:6px;color:#8db6f7;font-size:12px'},'✎ '+reqBrief(cur)):null,cur.tags.length?h('div',{style:'margin-top:6px'},cur.tags.map(tagChip)):null,
       h('div',{class:'row',style:'margin-top:8px'},h('button',{class:'btn sm p',onclick:function(){closeModal();openRes(cur.id)}},'Open reservation'))):null,
     rs.length?h('div',null,h('div',{class:'lbl'},'Today on this table'),rs.map(function(r){return h('div',{class:'logi',style:'cursor:pointer',onclick:function(){closeModal();openRes(r.id)}},h('span',null,fmt(r.start)),h('span',null,r.name+' · '+r.party+' · '+ST[r.status].l))})):h('div',{style:'color:var(--muted);font-size:12px'},'No reservations on this table.'),
     h('div',null,h('div',{class:'lbl'},'Server'),h('select',{class:'in',onchange:function(){t.server=this.value;log(t.id+' assigned to '+srv(t.server).name);toast(t.id+' → '+srv(t.server).name);render()}},SERVERS.map(function(s){return h('option',{value:s.id,selected:s.id===t.server},s.name)})))
@@ -13573,7 +13580,7 @@ function renderDrawer(){
   if(SEATED.indexOf(r.status)>=0)acts.push(h('button',{class:'btn',onclick:function(){moveTable(r)}},'Move table'));
   if(SEATED.indexOf(r.status)>=0||r.status==='completed')acts.push(h('button',{class:'btn',onclick:function(){printCheck(r)}},'Print check'));
   if(r.status==='confirmed')acts.push(h('button',{class:'btn',onclick:function(){openConfirmation(r)}},'Guest confirmation'));
-  acts.push(h('button',{class:'btn',onclick:function(){msgModal({res:r.id,name:r.name,phone:r.phone,party:r.party,time:fmt(r.start)},function(k,txt,ch){rlog(r,'Message sent by '+(ch||'?')+': '+k+' to '+(ch==='email'?(r.email||S.guests[r.name.toLowerCase()]&&S.guests[r.name.toLowerCase()].email||''):(r.phone||'')));log('Message by '+(ch||'?')+' to '+r.name+': '+k);renderDrawer()},late?'Running late?':'Confirmation')}},'Message'));
+  acts.push(h('button',{class:'btn',onclick:function(){msgModal({res:r.id,name:r.name,phone:r.phone,party:r.party,time:fmt(r.start)},function(k,txt,ch){rlog(r,'Message sent by '+(ch||'?')+': '+k+' to the guest\'s '+(ch==='email'?'email':'phone')+' on file');log('Message by '+(ch||'?')+' to '+r.name+': '+k);renderDrawer()},late?'Running late?':'Confirmation')}},'Message'));
   if(PENDING.indexOf(r.status)>=0){
     acts.push(h('button',{class:'btn d',onclick:function(){reasonModal(r,'cancelled','Cancel reservation',['Guest request','Duplicate','Restaurant closed','Other'])}},'Cancel'));
     acts.push(h('button',{class:'btn d',onclick:function(){confirmModal('Mark no-show','Mark '+r.name+' as a no-show? The table is released.','Mark no-show',function(){cancelRes(r,'no_show','')},true)}},'No-show'));
@@ -13592,16 +13599,16 @@ function renderDrawer(){
         h('dt',null,'When'),h('dd',null,dlabel(r.date)+' · '+fmt(r.start)+' · '+fmtD(r.dur)),
         h('dt',null,'Party'),h('dd',null,r.party+' guests'),
         h('dt',null,'Table'),h('dd',null,r.tables.length?r.tables.join(' + ')+' ('+r.tables.reduce(function(a,id){return a+tbl(id).seats},0)+' seats)':'Unassigned'),
-        h('dt',null,'Phone'),h('dd',{class:'mono'},r.phone||'—'),
+        h('dt',null,'Phone'),h('dd',null,phoneReveal(r.phone,'reservation drawer',r.id)),
         h('dt',null,'Email'),h('dd',null,r.email||(g&&g.email)||'—'),
         h('dt',null,'Source'),h('dd',null,r.source),
         r.seatedAt!=null&&SEATED.indexOf(r.status)>=0?[h('dt',null,'Seated'),h('dd',null,fmt(r.seatedAt)+' · '+fmtD(Math.max(0,S.now-r.seatedAt))+' ago')]:null),
       depositCard(r),
       healthCard(r),
       reqFlagOpen(r)?h('div',{class:'card',id:'al-move',style:'border-color:rgba(224,82,82,.5)'},h('div',{style:'font-size:12px;color:var(--bad)'},'! Flagged: the request may mention an allergy. Resolve it before seating; until then the kitchen ticket prints it as unstructured.'),
-        h('div',{class:'row',style:'margin-top:6px'},h('button',{class:'btn sm',onclick:function(){resolveReqFlag(r,'not_allergy');render()}},'Not an allergy'),h('button',{class:'btn sm p',onclick:function(){S.pendingMove=r.id;resForm({res:r})}},'Move to the allergy panel'),h('button',{class:'btn sm',onclick:function(){kitchenTicket(r)}},'Kitchen ticket'))):null,
+        h('div',{class:'row',style:'margin-top:6px'},h('button',{class:'btn sm',onclick:function(){resolveReqFlag(r,'not_health');render()}},'Not health'),h('button',{class:'btn sm p',onclick:function(){S.pendingMove=r.id;resForm({res:r})}},'Move to the allergy panel'),h('button',{class:'btn sm',onclick:function(){kitchenTicket(r)}},'Kitchen ticket'))):null,
       g&&hasAlert(g)?allergyDrawer(g):null,
-      r.request?h('div',{class:'card',style:'border-color:rgba(91,156,246,.45);background:rgba(91,156,246,.07)'},h('div',{class:'lbl',style:'color:#8db6f7'},'✎ Guest request'),h('div',{style:'font-size:13px;line-height:1.45'},r.request)):null,
+      r.request?h('div',{class:'card',style:'border-color:rgba(91,156,246,.45);background:rgba(91,156,246,.07)'},h('div',{class:'lbl',style:'color:#8db6f7'},'✎ Guest request'),h('div',{style:'font-size:13px;line-height:1.45'},reqShown(r))):null,
       h('div',null,h('div',{class:'lbl'},'Tags'),tagRow,tagAdder(function(n){if(r.tags.indexOf(n)<0)r.tags.push(n);render()})),
       h('div',null,h('div',{class:'lbl'},'Staff notes'),notes),
       r.status==='completed'?feedbackCard(r):null,
@@ -13779,14 +13786,14 @@ function reqFlagOpen(r){
 }
 function resolveReqFlag(r,choice){
   r.reqResolution={choice:choice,by:S.user.id,at:new Date().toISOString(),sig:txtSig(r.request)};
-  rlog(r,'Request flag resolved: '+(choice==='moved'?'moved to allergy panel':'not an allergy'));   // no request text in the log
+  rlog(r,'Request flag resolved: not health');   // no request text in the log
 }
 function reqFlagGate(r,cont){
   if(!reqFlagOpen(r))return cont();
   openModal('Check the request first',[h('p',null,'This booking\'s request may mention an allergy. Resolve it before seating.'),
-    h('div',{class:'card',style:'border-color:rgba(224,82,82,.5)'},h('div',{class:'lbl',style:'color:var(--bad)'},'Guest request'),h('div',null,r.request))],
+    h('div',{class:'card',style:'border-color:rgba(224,82,82,.5)'},h('div',{class:'lbl',style:'color:var(--bad)'},'Guest request'),h('div',null,REQ_FLAGGED_TXT))],
     [h('button',{class:'btn',onclick:closeModal},'Cancel'),
-     h('button',{class:'btn',id:'rf-not',onclick:function(){resolveReqFlag(r,'not_allergy');closeModal();cont()}},'Not an allergy'),
+     h('button',{class:'btn',id:'rf-not',onclick:function(){resolveReqFlag(r,'not_health');closeModal();cont()}},'Not health'),
      h('button',{class:'btn p',id:'rf-move',onclick:function(){closeModal();S.pendingMove=r.id;resForm({res:r})}},'Move to the allergy panel')]);
 }
 /* Messaging kill switch (Tariq 30 Nov): stays false until the server-side health-value filter lands (Karim).
@@ -13810,6 +13817,30 @@ function healthInText(txt,name){
   if(ALLERGY_RE.test(txt))return true;
   var t=String(txt||'').toLowerCase();
   return S.res.some(function(r){return (!name||r.name===name)&&healthOf(r).some(function(e){return e.note&&t.indexOf(e.note.toLowerCase())>=0})});
+}
+
+/* Tariq (blocked c96711f, 7 Dec):
+   1. Phones are masked by default; the full number appears only after an explicit tap, which is logged
+      (who/when/where, never the number). Log lines never carry the number.
+   2. While a request is flagged as a possible allergy, the text is shown ONLY in the editor (where it is moved to
+      the per-seat panel) and on the kitchen slip. Everywhere else: "Request flagged, open the allergy panel". */
+var REQ_FLAGGED_TXT='Request flagged: may mention an allergy. Open allergy panel.';
+function reqShown(r){return r&&r.request?(reqFlagOpen(r)?REQ_FLAGGED_TXT:r.request):''}          // details card only
+function reqBrief(r){return r&&r.request&&reqFlagOpen(r)?REQ_FLAGGED_TXT:''}                       // every other surface
+function phoneMasked(p){var d=String(p||'').replace(/\D/g,'');return d.length<4?(d?'••••':'—'):'•••• '+d.slice(-4)}
+function logReveal(ctx,ref){(S.phoneReveals=S.phoneReveals||[]).push({by:S.user.id,at:new Date().toISOString(),ctx:ctx,ref:ref||null});log('Phone shown ('+ctx+') by '+S.user.id)}
+function phoneReveal(p,ctx,ref){
+  if(!p)return h('span',{class:'mono'},'—');
+  var v=h('span',{class:'mono ph-val'},phoneMasked(p)),b;
+  b=h('button',{type:'button',class:'btn sm ph-show','aria-label':'Show full phone number',onclick:function(e){e.stopPropagation();logReveal(ctx,ref);v.textContent=p;b.remove()}},'Show');
+  return h('span',{class:'ph',style:'display:inline-flex;gap:8px;align-items:center'},v,b);
+}
+/* editor: masked read-only until "Show to edit" (logged) */
+function phoneEditGate(inp,p,ctx,ref){
+  if(!p)return inp;
+  inp.value=phoneMasked(p);inp.readOnly=true;inp.setAttribute('data-masked','1');
+  var b=h('button',{type:'button',class:'btn sm ph-edit',onclick:function(){logReveal(ctx,ref);inp.value=p;inp.readOnly=false;inp.removeAttribute('data-masked');b.remove();inp.focus()}},'Show to edit');
+  return h('div',{style:'display:flex;gap:8px;align-items:center'},inp,b);
 }
 function tagChip(t){return h('span',{class:'chip'+(t==='VIP'?' vip':t==='Allergy'?' al':'')},t)}
 function tagAdder(cb){
@@ -13839,11 +13870,11 @@ function feedbackCard(r){
       r.feedback={rating:cur,comment:ta.value.trim(),at:S.now};updateRating(r);log('Feedback from '+r.name+': '+cur+' stars');toast('Feedback saved');render()}},fb.rating?'Update feedback':'Save feedback')));
 }
 function commentsCard(hist){
-  var items=hist.filter(function(r){return r.request||r.feedback||r.managerComment});
+  var items=hist.filter(function(r){return reqBrief(r)||r.feedback||r.managerComment});
   return h('div',{class:'card'},h('h4',null,'Guest comments & requests'),items.length?items.map(function(r){
     return h('div',{style:'padding:8px 0;border-bottom:1px solid #1d1d1d;cursor:pointer',onclick:function(){openRes(r.id)}},
       h('div',{class:'qmeta',style:'margin:0 0 3px'},dlabel(r.date)+' · '+fmt(r.start)+' · party of '+r.party),
-      r.request?h('div',{style:'font-size:12px;color:#8db6f7'},'✎ Request: '+r.request):null,
+      reqBrief(r)?h('div',{style:'font-size:12px;color:#8db6f7'},'✎ Request: '+reqBrief(r)):null,
       r.feedback?h('div',{style:'font-size:12px;margin-top:3px'},h('span',{style:'color:var(--gold)'},stars(r.feedback.rating)),' ',r.feedback.comment||''):null,r.managerComment?h('div',{style:'font-size:12px;margin-top:3px;color:var(--gold-lt)'},'Manager: '+r.managerComment):null);
   }):h('div',{style:'color:var(--muted)'},'No comments or requests yet.'));
 }
@@ -13909,7 +13940,7 @@ function renderNote(){
 function match(r){
   if(S.tagFilter&&tagsOfRes(r).indexOf(S.tagFilter)<0)return false;
   var q=S.q.trim().toLowerCase();if(!q)return true;
-  return (r.name+' '+r.phone+' '+r.tables.join(' ')+' '+r.notes+' '+r.request+' '+r.tags.join(' ')).toLowerCase().indexOf(q)>=0;
+  return (r.name+' '+r.phone+' '+r.tables.join(' ')+' '+r.notes+' '+r.tags.join(' ')).toLowerCase().indexOf(q)>=0;   // request text is never searchable (Tariq)
 }
 function shiftOf(r){return svcAt(r.start).id}
 function stBadge(r){var g=r.status==='seated'&&r.stage&&STAGE[r.stage];return g?h('span',{class:'badge',style:'background:'+g.c+'33;color:'+g.c},'Seated · '+g.l):badge(r.status)}
@@ -14037,7 +14068,7 @@ function renderList(){
         h('td',null,r.party),h('td',{class:'mono',style:'color:var(--gold)'},r.tables.join('+')||'—'),
         h('td',null,stBadge(r)),
         h('td',null,r.tags.map(tagChip)),
-        h('td',{style:'color:#8db6f7;max-width:220px'},r.request),h('td',{style:'color:var(--muted);max-width:180px'},r.notes),h('td',{style:'color:var(--muted)'},r.source));
+        h('td',{style:'color:#8db6f7;max-width:220px'},reqBrief(r)),h('td',{style:'color:var(--muted);max-width:180px'},r.notes),h('td',{style:'color:var(--muted)'},r.source));
     }):h('tr',null,h('td',{colspan:9,class:'empty'},'No reservations match.'))));
   return [tb,h('div',{class:'scroll'},tbl_)];
 }
@@ -14051,7 +14082,7 @@ function renderGuests(){
   var left=h('div',{class:'l'},gs.length?gs.map(function(x){
     return h('div',{class:'gi'+(x.name.toLowerCase()===S.gsel?' on':''),onclick:function(){S.gsel=x.name.toLowerCase();renderContent()}},
       h('div',{class:'qrow'},h('b',{class:'qname'},x.name),hasAlert(x)?h('span',{class:'badge',style:'background:rgba(224,82,82,.2);color:var(--bad)'},'A'):null,x.tags.indexOf('VIP')>=0?h('span',{class:'chip vip'},'VIP'):null),
-      h('div',{class:'qmeta'},(x.phone||'no phone')+' · '+x.visits+' visits'));
+      h('div',{class:'qmeta'},(x.phone?phoneMasked(x.phone):'no phone')+' · '+x.visits+' visits'));
   }):h('div',{class:'empty'},'No guests found.'));
   var right=h('div',{class:'r'});
   if(g){
@@ -14061,11 +14092,11 @@ function renderGuests(){
     var tags=h('div',{class:'row'},TAGS.map(function(t){return h('button',{class:'fchip'+(g.tags.indexOf(t)>=0?' on':''),onclick:function(){var i=g.tags.indexOf(t);if(i>=0)g.tags.splice(i,1);else g.tags.push(t);renderContent()}},t)}));
     var notes=h('textarea',{class:'in',rows:2,placeholder:'Seating, drinks, occasions, service notes…',onchange:function(){g.notes=this.value;toast('Preferences saved')}},g.notes);
     var header=h('div',{class:'row',style:'justify-content:space-between;align-items:center;margin-bottom:12px'},
-      h('div',null,h('div',{class:'hd',style:'font-size:20px;font-weight:700'},g.name),h('div',{style:'color:var(--muted);font-size:12px;margin-top:2px'},(g.phone||'No phone')+(g.email?' · '+g.email:''))),
+      h('div',null,h('div',{class:'hd',style:'font-size:20px;font-weight:700'},g.name),h('div',{style:'color:var(--muted);font-size:12px;margin-top:2px'},g.phone?phoneReveal(g.phone,'guest header',g.name):'No phone',g.email?' · '+g.email:'')),
       h('button',{class:'btn p',onclick:function(){resForm({name:g.name,phone:g.phone})}},'Book table'));
     var kpis=h('div',{class:'grid g4',style:'margin-bottom:12px'},[[g.visits,'Visits'],[g.avg?'SAR '+g.avg:'—','Avg check'],[g.last,'Last visit'],[g.rating?'★'.repeat(g.rating):'—','Rating']].map(function(k){return h('div',{class:'card kpi'},h('div',{class:'v',style:k[1]==='Rating'?'color:var(--gold);font-size:16px':''},k[0]),h('div',{class:'k'},k[1]))}));
     var contact=h('div',{class:'card',style:'margin-bottom:12px'},h('h4',null,'Contact'),h('div',{class:'fg'},
-      h('div',null,h('div',{class:'lbl'},'Phone'),h('input',{class:'in',value:g.phone||'',placeholder:'+966 5x xxx xxxx',inputmode:'tel','aria-label':'Phone',onchange:function(){var v=this.value.trim();if(v&&v.replace(/\D/g,'').length<7){toast('Enter a valid phone number');this.value=g.phone||'';return}g.phone=v;toast('Contact saved')}})),
+      h('div',null,h('div',{class:'lbl'},'Phone'),phoneEditGate(h('input',{class:'in',value:g.phone||'',placeholder:'+966 5x xxx xxxx',inputmode:'tel','aria-label':'Phone',onchange:function(){var v=this.value.trim();if(v&&v.replace(/\D/g,'').length<7){toast('Enter a valid phone number');this.value=g.phone||'';return}g.phone=v;toast('Contact saved')}}),g.phone,'guest editor',g.name)),
       h('div',null,h('div',{class:'lbl'},'Email'),h('input',{class:'in',type:'email',value:g.email||'',placeholder:'name@email.com','aria-label':'Email',onchange:function(){var v=this.value.trim();if(v&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)){toast('Enter a valid email');this.value=g.email||'';return}g.email=v;toast('Contact saved')}}))));
     var allergyCard=allergyPicker(g);
     var tagCard=h('div',{class:'card',style:'margin-bottom:12px'},h('h4',null,'Tags'),tags,tagAdder(function(n){if(g.tags.indexOf(n)<0)g.tags.push(n);renderContent()}));
@@ -14292,7 +14323,7 @@ function etaModal(r){
     h('button',{class:'btn p',onclick:function(){
       var mins=+sel.value;r.lateEta=S.now+mins;rlog(r,'Running late, held until '+fmt(r.lateEta));log(r.name+' running late, held until '+fmt(r.lateEta));
       closeModal();
-      msgModal({res:r.id,name:r.name,phone:r.phone,party:r.party,time:fmt(r.lateEta)},function(k,t,ch){rlog(r,'Message sent by '+(ch||'?')+': '+k+' to '+(ch==='email'?(r.email||S.guests[r.name.toLowerCase()]&&S.guests[r.name.toLowerCase()].email||''):(r.phone||'')));renderContent()},'Running late?');
+      msgModal({res:r.id,name:r.name,phone:r.phone,party:r.party,time:fmt(r.lateEta)},function(k,t,ch){rlog(r,'Message sent by '+(ch||'?')+': '+k+' to the guest\'s '+(ch==='email'?'email':'phone')+' on file');renderContent()},'Running late?');
       renderContent();
     }},'Set ETA and message guest')]);
 }
@@ -14317,7 +14348,7 @@ function todayRow(r){
       stBadge(r),
       late?h('span',{class:'badge',style:'background:rgba(224,82,82,.15);color:var(--late)'},'Late '+(S.now-r.start)+'m'):null,
       !late&&r.lateEta?h('span',{class:'badge',style:'background:rgba(91,156,246,.15);color:var(--info)'},'ETA '+fmt(r.lateEta)):null),
-    tagsOfRes(r).length||r.request?h('div',{class:'qmeta'},tagsOfRes(r).map(tagChip),r.request?h('div',{style:'color:#8db6f7;margin-top:4px'},'✎ '+r.request):null):null,
+    tagsOfRes(r).length||r.request?h('div',{class:'qmeta'},tagsOfRes(r).map(tagChip),reqBrief(r)?h('div',{style:'color:#8db6f7;margin-top:4px'},'✎ '+reqBrief(r)):null):null,
     h('div',{class:'qact'},acts));
 }
 function renderToday(){
@@ -15233,7 +15264,7 @@ function renderQueue(){
       else if(r.status==='arrived')acts.push(h('button',{class:'btn sm p',onclick:function(e){e.stopPropagation();startSeating(r)}},'Seat'));
       if(r.status==='arrived'&&r.arrived<r.party)more.push(h('button',{class:'btn sm',onclick:function(e){e.stopPropagation();arrivalSheet(r,{desk:true})}},'Add arrivals'));
       else if(PENDING.indexOf(r.status)>=0||SEATED.indexOf(r.status)>=0)acts.push(h('button',{class:'btn sm p',onclick:function(e){e.stopPropagation();advance(r)}},pl));
-      if(live(r)&&r.status!=='completed')more.push(h('button',{class:'btn sm',onclick:function(e){e.stopPropagation();msgModal({res:r.id,name:r.name,phone:r.phone,party:r.party,time:fmt(r.start)},function(k,t,ch){rlog(r,'Message sent by '+(ch||'?')+': '+k+' to '+(ch==='email'?(r.email||S.guests[r.name.toLowerCase()]&&S.guests[r.name.toLowerCase()].email||''):(r.phone||'')));log('Message by '+(ch||'?')+' to '+r.name+': '+k);render()},'Running late?')}},'Message guest'));
+      if(live(r)&&r.status!=='completed')more.push(h('button',{class:'btn sm',onclick:function(e){e.stopPropagation();msgModal({res:r.id,name:r.name,phone:r.phone,party:r.party,time:fmt(r.start)},function(k,t,ch){rlog(r,'Message sent by '+(ch||'?')+': '+k+' to the guest\'s '+(ch==='email'?'email':'phone')+' on file');log('Message by '+(ch||'?')+' to '+r.name+': '+k);render()},'Running late?')}},'Message guest'));
       if(late)more.push(h('button',{class:'btn sm d',onclick:function(e){e.stopPropagation();confirmModal('Mark no-show','Mark '+r.name+' as a no-show?','Mark no-show',function(){cancelRes(r,'no_show','')},true)}},'No-show'));
       if(r.status==='completed'||!live(r))acts.push(h('button',{class:'btn sm',onclick:function(e){e.stopPropagation();openRes(r.id)}},'Details'));
       if(live(r)&&r.status!=='completed')more.push(h('button',{class:'btn sm',onclick:function(e){e.stopPropagation();resForm({res:r})}},'Edit'));
@@ -15243,7 +15274,7 @@ function renderQueue(){
         h('div',{class:'qrow'},h('span',{class:'qname'},r.name),h('span',{class:'qtime'},SEATED.indexOf(r.status)>=0&&r.seatedAt!=null?fmtD(Math.max(0,S.now-r.seatedAt)):fmtS(r.start))),
         h('div',{class:'qmeta'},r.party+' guests'+(r.arrived&&r.arrived<r.party&&live(r)?' · '+r.arrived+' of '+r.party+' here':'')+' · '+(r.tables.join('+')||'no table')+' · ',stBadge(r),late?h('span',{style:'color:var(--late);margin-left:6px'},'Late '+(S.now-r.start)+'m'):null),
         r.tags.length?h('div',{class:'qmeta'},r.tags.map(tagChip)):null,
-        r.request?h('div',{class:'qmeta',style:'color:#8db6f7;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden'},'✎ '+r.request):null,
+        r.request?h('div',{class:'qmeta',style:'color:#8db6f7;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden'},'✎ '+reqBrief(r)):null,
         reqFlagOpen(r)?h('div',{class:'qmeta'},h('span',{class:'chip al reqflag'},'! Request may mention an allergy')):null,
         healthOf(r).length?h('div',{class:'qmeta'},h('span',{class:'chip al'},'! '+healthOf(r).length+' allergy '+(healthOf(r).length>1?'entries':'entry')),healthToConfirm(r).length?h('span',{class:'badge relayed',style:'background:#E8B55A;color:#000;margin-left:6px'},'Relayed by booker – confirm at table'):null):null,
         r.notes?h('div',{class:'qmeta'},'Staff: '+r.notes):null,
