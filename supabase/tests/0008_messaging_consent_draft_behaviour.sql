@@ -38,11 +38,16 @@ raise notice 'M03 FAIL: expected an error, none raised'; exception when check_vi
   when others then raise notice 'M03 FAIL: unexpected error %', sqlstate; end $$;
 select case when v = 'deposit_refund/email,deposit_refund/whatsapp,deposit_topup/email,deposit_topup/whatsapp' then 'M04 PASS seeded D7 templates: ' || v
             else 'M04 FAIL seeded D7 templates: expected deposit_refund/email,deposit_refund/whatsapp,deposit_topup/email,deposit_topup/whatsapp, got ' || coalesce(v,'null') end
-  from (select (select string_agg(key || '/' || channel, ',' order by key, channel) from message_templates)::text v) x;
+  -- 0009a (lead decision 7 Dec) seeds the six MVP templates too; M04 checks the D7 deposit set only.
+  from (select (select string_agg(key || '/' || channel, ',' order by key, channel) from message_templates
+                 where key like 'deposit\_%')::text v) x;
 
 set role authenticated;
 do $$ begin perform queue_guest_message('60000000-0000-0000-0000-000000000001','deposit_topup','whatsapp');
-raise notice 'M05 FAIL: expected an error, none raised'; exception when insufficient_privilege then raise notice 'M05 PASS staff cannot call the send guard directly';
+raise notice 'M05 FAIL: expected an error, none raised';
+-- 0009a (Maya's contract): hosts may call queue_guest_message for their own restaurant; a caller with no role
+-- there gets reservation_not_found (P0002), never a row and never an existence signal.
+exception when insufficient_privilege or sqlstate 'P0002' then raise notice 'M05 PASS a caller without a role at the restaurant cannot queue';
   when others then raise notice 'M05 FAIL: unexpected error %', sqlstate; end $$;
 do $$ begin perform 1 from message_outbox; raise notice 'M06 FAIL: expected an error, none raised';
 exception when insufficient_privilege then raise notice 'M06 PASS staff cannot read the outbox';
