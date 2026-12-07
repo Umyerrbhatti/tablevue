@@ -78,7 +78,7 @@ set role authenticated; select set_config('request.jwt.claim.sub','00000000-0000
 insert into reservations (id,restaurant_id,party_size,starts_at,status) values   -- 0007o: walk-in = confirmed, then record_arrival
  ('60000000-0000-0000-0000-000000000004','20000000-0000-0000-0000-00000000000a',2,now()+interval '8 hours','confirmed');
 select record_arrival('60000000-0000-0000-0000-000000000004',2,'walkin-s17-0001') \g /dev/null
-insert into reservation_tables (reservation_id,table_id) values ('60000000-0000-0000-0000-000000000004','40000000-0000-0000-0000-000000000001');
+select assign_reservation_tables('60000000-0000-0000-0000-000000000004', array['40000000-0000-0000-0000-000000000001']::uuid[]) \g /dev/null   -- 0007t: staff assign tables through the RPC
 reset role;
 select 'S17 host assigns table to arrived walk-in: ' || pg_temp.jobs('60000000-0000-0000-0000-000000000004') || ' (expect open_table)';
 set role authenticated; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000a3',false);

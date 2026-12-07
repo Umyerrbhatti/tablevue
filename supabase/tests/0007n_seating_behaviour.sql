@@ -27,6 +27,9 @@ insert into tables (id,restaurant_id,label,seats_min,seats_max,config_status) va
  ('40000000-0000-0000-0000-000000000006','20000000-0000-0000-0000-00000000000a','T6',1,6,'active'),
  ('40000000-0000-0000-0000-000000000007','20000000-0000-0000-0000-00000000000a','T7',1,6,'active'),
  ('40000000-0000-0000-0000-000000000009','20000000-0000-0000-0000-00000000000b','C9',1,6,'active');
+-- 0007t: combined seating needs the tables joined (T2-T3 can be pushed together).
+insert into table_joins (restaurant_id,table_a,table_b) values
+ ('20000000-0000-0000-0000-00000000000a','40000000-0000-0000-0000-000000000002','40000000-0000-0000-0000-000000000003');
 insert into reservations (id,restaurant_id,party_size,starts_at,status) values
  ('60000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-00000000000a',4,now()+interval '10 minutes','confirmed'),
  ('60000000-0000-0000-0000-000000000002','20000000-0000-0000-0000-00000000000a',2,now()+interval '10 minutes','confirmed'),
