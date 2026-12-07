@@ -1,0 +1,111 @@
+// MVP 1–3 (Layla's plan, 7 Dec): floor move/combine + drag, dashboard + search, check-in. Additive screens.
+const { chromium } = require('playwright'); const fs = require('fs'); const path = require('path');
+const FILE = path.resolve(process.argv[2] || path.join(__dirname, 'ipad-host-full.html'));
+(async () => {
+  const src = fs.readFileSync(FILE, 'utf8'); const k = src.lastIndexOf('})();\n</script>');
+  const html = src.slice(0, k) + 'window.__T={S:S,R:R,tbl:tbl,HostAPI:HostAPI,TODAY:TODAY,render:render,openTable:openTable,searchRes:searchRes,maskPhone:maskPhone,newKey:newKey,tableAt:tableAt,occupiedBy:occupiedBy,applyStatus:applyStatus,conflict:conflict};\n' + src.slice(k);
+  const b = await chromium.launch(); const res = []; const ok = (n, c, d) => { res.push(c); console.log((c ? 'PASS ' : 'FAIL ') + n + (d && !c ? ' — ' + d : '')); };
+  const p = await (await b.newContext({ viewport: { width: 1180, height: 820 } })).newPage(); const errs = [];
+  p.on('pageerror', e => errs.push(e.message)); p.on('dialog', d => { errs.push('dialog'); d.dismiss(); });
+  await p.clock.install({ time: new Date('2026-11-28T17:00:00Z') });
+  await p.route(/fonts\./, r => r.abort()); await p.route('file://' + FILE, r => r.fulfill({ contentType: 'text/html', body: html }));
+  await p.goto('file://' + FILE); await p.waitForTimeout(300);
+  const close = () => p.evaluate(() => { const o = document.getElementById('overlay'); o.classList.remove('on'); o.replaceChildren(); });
+  // fixture: a seated party of 2 at a free 2–4 seat table, plus a free target table
+  const fx = await p.evaluate(() => { const { S, TODAY, R, tableAt, conflict } = __T; const free = S.tables.filter(t => (t.kind || 'table') === 'table' && (t.floor || 'ground') === S.curFloor && !t.blocked && !t.dirty && tableAt(t, S.now).st === 'free' && t.seats >= 2 && t.seats <= 4 && !conflict(t.id, TODAY, S.now - 30, 150, null));
+    const a = free[0], c = free.find(t => t.id !== a.id && t.seats >= 2), small = S.tables.find(t => (t.floor || 'ground') === S.curFloor && t.seats < 2);
+    const r = R(TODAY, S.now - 30, 'Mover Guest', '+966 55 123 4567', 2, [a.id], 'seated', { seatedAt: S.now - 25 }); r.arrived = 2; r.dur = 90;
+    const occ = S.res.find(x => x.date === TODAY && x.status === 'seated' && x.id !== r.id && x.tables.length);
+    S.view = 'floor'; __T.render(true); return { id: r.id, from: a.id, to: c.id, occ: occ && occ.tables[0] }; });
+  // ── 1. floor: select → move / combine
+  await p.evaluate(fx => __T.openTable(fx.from), fx); await p.waitForTimeout(60);
+  ok('1 tapping a seated table offers "Move party" and "Add table"', await p.isVisible('#tb-move') && await p.isVisible('#tb-combine'));
+  await p.click('#tb-move'); await p.waitForTimeout(80);
+  const marks = await p.evaluate(fx => { const g = id => document.querySelector('svg.fsvg g.tbl[data-tid="' + id + '"]'); return { to: g(fx.to).getAttribute('data-seat'), occ: fx.occ && g(fx.occ) ? g(fx.occ).getAttribute('opacity') : 'n/a', bar: document.querySelector('.seatbar').textContent }; }, fx);
+  ok('1 move mode: free target marked fit, occupied tables dimmed, banner names the party', marks.to === 'fit' && (marks.occ === '.22' || marks.occ === 'n/a') && /Tap a green table to move Mover Guest/.test(marks.bar), JSON.stringify(marks));
+  if (fx.occ) { await p.click(`svg.fsvg g.tbl[data-tid="${fx.occ}"]`); await p.waitForTimeout(40);
+    ok('1 tapping an occupied table explains why and does not select it', /is occupied/.test(await p.textContent('.seatbar')) && await p.locator('#move-go').count() === 0); }
+  await p.click(`svg.fsvg g.tbl[data-tid="${fx.to}"]`); await p.waitForTimeout(40);
+  ok('1 confirm strip "Move <guest> from A to B?"', (await p.textContent('.seatbar')).includes(`Move Mover Guest from ${fx.from} to ${fx.to}?`));
+  await p.click('#move-go'); await p.waitForTimeout(80);
+  let st = await p.evaluate(fx => { const r = __T.S.res.find(x => x.id === fx.id); return { t: r.tables.join('+'), dirty: __T.tbl(fx.from).dirty, log: r.log[0].txt, st: r.status }; }, fx);
+  ok('1 moved via move_table: tables updated, old table needs cleaning, status unchanged, logged', st.t === fx.to && st.dirty === true && st.st === 'seated' && /move_table/.test(st.log), JSON.stringify(st));
+  ok('1 undo bar after a move', /moved to/.test(await p.textContent('#undo')));
+  await p.click('#undo button'); await p.waitForTimeout(80);
+  st = await p.evaluate(fx => __T.S.res.find(x => x.id === fx.id).tables.join('+'), fx);
+  ok('1 undo moves the party back', st === fx.from, st);
+  await p.evaluate(fx => { __T.tbl(fx.from).dirty = false; __T.tbl(fx.to).dirty = false; __T.render(true); }, fx);
+  // combine
+  await p.evaluate(fx => __T.openTable(fx.from), fx); await p.waitForTimeout(40); await p.click('#tb-combine'); await p.waitForTimeout(60);
+  await p.click(`svg.fsvg g.tbl[data-tid="${fx.to}"]`); await p.waitForTimeout(40);
+  ok('1 combine: confirm strip "Seat <guest> at A+B?"', (await p.textContent('.seatbar')).includes(`Seat Mover Guest at ${fx.from}+${fx.to}?`));
+  await p.click('#move-go'); await p.waitForTimeout(60);
+  ok('1 combined tables saved', (await p.evaluate(fx => __T.S.res.find(x => x.id === fx.id).tables.join('+'), fx)) === fx.from + '+' + fx.to);
+  await p.evaluate(() => document.getElementById('undo').classList.remove('on'));
+  // server rules for move_table
+  const rules = await p.evaluate(async fx => { const { S, HostAPI, newKey, TODAY, R } = __T; const r = S.res.find(x => x.id === fx.id);
+    const k = newKey(); const a = await HostAPI.moveTable(r, [fx.from], k).then(x => x.result, e => e.message); const rep = await HostAPI.moveTable(r, [fx.from], k).then(x => x.result, e => e.message);
+    const cf = await HostAPI.moveTable(r, [fx.to], k).then(x => x.result, e => e.message);
+    const occ = fx.occ ? await HostAPI.moveTable(r, [fx.occ], newKey()).then(x => x.result, e => e.message) : 'table_occupied';
+    const c = R(TODAY, S.now + 60, 'Not Seated', '', 2, [], 'confirmed', {}); const ns = await HostAPI.moveTable(c, [fx.to], newKey()).then(x => x.result, e => e.message);
+    const big = R(TODAY, S.now - 10, 'Big Party', '', 12, [fx.from], 'seated', {}); big.arrived = 12; const tiny = await HostAPI.moveTable(big, [fx.to], newKey()).then(x => x.result, e => e.message); big.status = 'completed';
+    return { a, rep, cf, occ, ns, tiny }; }, fx);
+  ok('1 move_table rules: moves, replays same key, conflict on reuse, refuses occupied / not seated / too few seats',
+    rules.a === 'moved' && rules.rep === 'replay' && rules.cf === 'idempotency_conflict' && rules.occ === 'table_occupied' && /only a seated/.test(rules.ns) && rules.tiny === 'not_enough_seats', JSON.stringify(rules));
+  // drag
+  await p.evaluate(fx => { __T.S.moveFor = null; __T.S.seatFor = null; __T.tbl(fx.to).dirty = false; __T.render(true); }, fx); await p.waitForTimeout(60);
+  const box = async id => (await p.locator(`svg.fsvg g.tbl[data-tid="${id}"] circle.main`).boundingBox());
+  const A = await box(fx.from), B = await box(fx.to);
+  await p.mouse.move(A.x + A.width / 2, A.y + A.height / 2); await p.mouse.down(); await p.mouse.move(A.x + 40, A.y + 30, { steps: 4 }); await p.mouse.move(B.x + B.width / 2, B.y + B.height / 2, { steps: 6 }); await p.mouse.up(); await p.waitForTimeout(80);
+  ok('1 drag a seated table onto a free one → move confirm with that table chosen', (await p.locator('#move-go').count()) === 1 && (await p.textContent('.seatbar')).includes(`to ${fx.to}?`), await p.textContent('.seatbar').catch(() => ''));
+  ok('1 drag did not open the table popup', !(await p.isVisible('#tb-move')));
+  await p.click('#move-cancel').catch(() => p.click('.seatbar button:has-text("Choose another")')); await p.evaluate(() => { __T.S.moveFor = null; __T.render(true); });
+  // ── 2. dashboard + search
+  await p.click('#rail .rl[aria-label="Dashboard"]'); await p.waitForTimeout(80);
+  const tiles = await p.evaluate(() => { const { S, TODAY } = __T; const rs = S.res.filter(r => r.date === TODAY); const live = rs.filter(r => r.status !== 'cancelled' && r.status !== 'no_show');
+    const v = f => +document.querySelector('.dtile[data-f="' + f + '"] .v').textContent;
+    return { cov: v('all') === live.reduce((a, r) => a + r.party, 0), arr: v('arrived') === rs.filter(r => r.status === 'arrived').length, n: document.querySelectorAll('.dtile').length }; });
+  ok('2 dashboard tiles: covers today and arrived match the bookings', tiles.cov && tiles.arr && tiles.n === 8, JSON.stringify(tiles));
+  await p.click('.dtile[data-f="seated"]'); await p.waitForTimeout(40);
+  const seatedRows = await p.evaluate(() => [...document.querySelectorAll('#dash-list .resrow')].map(e => __T.S.res.find(r => r.id === e.dataset.id).status));
+  ok('2 tapping a tile filters the list (Seated)', seatedRows.length > 0 && seatedRows.every(s => s === 'seated'), seatedRows.join(','));
+  const sr = await p.evaluate(fx => { const { searchRes, S } = __T; const r = S.res.find(x => x.id === fx.id); r.token = 'MVPCODE77';
+    return { name: searchRes('mover')[0]?.why, phone: searchRes('4567')[0]?.r.id === r.id, code: searchRes('https://tablevue.app/r/mvpcode77')[0]?.why, table: searchRes(r.tables[0]).some(x => x.r.id === r.id && x.why === 'table'), mask: __T.maskPhone(r.phone), short: searchRes('45').filter(x => x.why === 'phone').length }; }, fx);
+  ok('2 search: by name, phone last digits (≥3), booking code or link, table; phone shown masked', sr.name === 'name' && sr.phone && sr.code === 'code' && sr.table && sr.mask === '•••• 4567' && sr.short === 0, JSON.stringify(sr));
+  await p.fill('#dash-q', '4567'); await p.waitForTimeout(40);
+  const sug = await p.textContent('#dash-sugg');
+  ok('2 search box shows suggestions with masked phone, never the full number', /Mover Guest/.test(sug) && /•••• 4567/.test(sug) && !/123 4567/.test(sug), sug.slice(0, 120));
+  await p.click('#dash-sugg .resrow'); await p.waitForTimeout(60);
+  ok('2 picking a suggestion opens the booking', await p.isVisible('#drawer') && (await p.textContent('#drawer')).includes('Mover Guest'));
+  await p.evaluate(() => { __T.S.drawer = null; __T.render(true); });
+  // ── 3. check-in
+  const ci = await p.evaluate(() => { const { S, TODAY, R } = __T; const c = R(TODAY, S.now + 15, 'Checkin Person', '+966 50 999 1212', 3, [], 'confirmed', {}); c.arrived = 0; c.token = 'CHKCODE55';
+    const bk = R(TODAY, S.now + 20, 'Booked Only', '+966 50 777 0000', 2, [], 'booked', {}); return { c: c.id, bk: bk.id }; });
+  await p.click('#rail .rl[aria-label="Check-in"]'); await p.waitForTimeout(80);
+  ok('3 check-in screen focuses the lookup box', await p.evaluate(() => document.activeElement && document.activeElement.id === 'ci-q'));
+  await p.fill('#ci-q', 'checkin pers'); await p.waitForTimeout(40);
+  ok('3 name lookup lists the booking with a "Check in" action and masked phone', /Checkin Person/.test(await p.textContent('#ci-res')) && /•••• 1212/.test(await p.textContent('#ci-res')) && /Check in/.test(await p.textContent('#ci-res')));
+  await p.click('#ci-res .resrow'); await p.waitForTimeout(80);
+  ok('3 picking it opens the counted arrival sheet (no status change yet)', await p.isVisible('#gs-arrive') && await p.evaluate(id => __T.S.res.find(x => x.id === id).status, ci.c) === 'confirmed');
+  await p.click('#overlay button[aria-label="Fewer arriving now"]'); await p.click('#gs-arrive'); await p.waitForTimeout(80);
+  const a1 = await p.evaluate(id => { const r = __T.S.res.find(x => x.id === id); return r.status + ':' + r.arrived; }, ci.c);
+  ok('3 record_arrival with a count (2 of 3) → arrived', a1 === 'arrived:2', a1);
+  await p.evaluate(() => { __T.S.seatFor = null; __T.S.view = 'checkin'; document.getElementById('undo').classList.remove('on'); __T.render(true); }); await p.waitForTimeout(40);
+  await p.fill('#ci-q', '1212'); await p.waitForTimeout(40);
+  ok('3 phone lookup finds the same booking and now offers "Add arrivals"', /Add arrivals/.test(await p.textContent('#ci-res')));
+  await p.fill('#ci-q', 'CHKCODE55'); await p.press('#ci-q', 'Enter'); await p.waitForTimeout(80);
+  ok('3 code + Enter goes through check_in_by_token (partial: 1 more expected)', await p.isVisible('#gs-arrive') && (await p.textContent('#arr-n')) === '1');
+  await close();
+  await p.fill('#ci-q', 'booked only'); await p.waitForTimeout(40); await p.click('#ci-res .resrow'); await p.waitForTimeout(40);
+  ok('3 a booking that is not confirmed is explained, not checked in', /not confirmed yet/.test(await p.textContent('#ci-msg')) && await p.evaluate(id => __T.S.res.find(x => x.id === id).status, ci.bk) === 'booked');
+  await p.fill('#ci-q', 'zzzz nobody'); await p.waitForTimeout(40);
+  ok('3 no match → guidance message', /No booking today matches/.test(await p.textContent('#ci-res')));
+  // a11y on new screens
+  for (const v of ['Dashboard', 'Check-in']) { await p.click(`#rail .rl[aria-label="${v}"]`); await p.waitForTimeout(60);
+    const small = await p.evaluate(() => [...document.querySelectorAll('#content button,#content input')].filter(e => e.offsetParent).filter(e => e.getBoundingClientRect().height < 44).map(e => e.textContent.slice(0, 12) || e.id));
+    ok('a11y ' + v + ': all controls ≥44px tall', small.length === 0, small.join(',')); }
+  await p.setViewportSize({ width: 768, height: 1024 }); await p.click('#rail .rl[aria-label="Dashboard"]'); await p.waitForTimeout(60);
+  ok('a11y Dashboard at 768px: no horizontal overflow', await p.evaluate(() => document.documentElement.scrollWidth - innerWidth) <= 1);
+  ok('0 no JS errors', !errs.length, errs[0]);
+  await b.close(); console.log('FAILS: ' + res.filter(x => !x).length + ' / ' + res.length);
+})();
