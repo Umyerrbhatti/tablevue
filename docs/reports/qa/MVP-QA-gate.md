@@ -31,3 +31,47 @@
 5. **MV2/MV3:** must moves go through a server function, with table sessions and the POS kept in sync? This needs an RPC plus revoking raw DML on `reservation_tables` and `table_sessions` for staff.
 6. **SR1:** masking format (last 4 digits?), which roles may see the full number (manager? owner?), and whether reveal is audited. Server-side masking is the PDPL-minimal option; client-only masking does not count.
 7. **Floor select:** what does selecting a table show (party, stage, allergies badge)? It's a UI-only item, gated by Maya's suites plus a selection test.
+
+## Lead decisions (7 Dec), now the acceptance criteria
+
+- **Owners:** Maya builds the iPad UI for floor, search and check-in. Idris builds the server RPCs and data model. Karim owns the check-in call.
+- **RPCs:** `create_staff_reservation`, `search_guests`, `combine_tables`, and the move RPC. **Naming conflict:** the lead's messages give both `move_seated_party` and `move_reservation_tables`. The UI stub is called `move_table`. One name is needed.
+- **AV1:** no overbooking by default. A manager may override with a reason, and the override is recorded.
+- **AV2:** late walk-ins may be back-dated up to 2 hours. Anything earlier is refused.
+- **MV2/MV3:** moves go only through the RPC. Raw DML on `reservation_tables` and `table_sessions` is revoked for staff.
+- **SR1:** all but the last 4 digits are masked. Only managers and owners see the full number, and every reveal is audited.
+- **Floor select** shows only the table label, status, guest first name, party size, time seated, and the allergy marker count.
+- **Request field (Tariq):** a flagged request shows only a stub outside the allergy panel and the kitchen slip. An unflagged request never appears in tooltips, search, activity, audit, messages or exports. A flagged request is purged after 30 days.
+
+## Results, 7 Dec (UTF8 cluster)
+
+### Server gate (`mvp_gate_behaviour.sql`)
+
+| Branch | run_all | MVP gate | Red |
+|---|---|---|---|
+| main 8cdf8f5 | 371/0 | 4/6 | AV1 AV2 AV3 MV2 MV3 SR1 |
+| idris-availability-0007s 61b02d5 | 394/0 | 4/6 | same |
+| idris-h1-0007p 1db2520 | 381/0 | 4/6 | same |
+| idris-notes-slip-0007r a1f5001 | 373/0 | 4/6 | same |
+| idris-waitlist-0007q 1bfd6e8 | 391/0 | 4/6 | same |
+
+`get_availability` (0007s) is correct on the read side: an over-cap slot isn't offered, there are no past slots, and no undersized tables. But staff INSERT is still unchecked, so AV1–AV3 stay red until `create_staff_reservation` exists and raw INSERT is closed.
+
+### UI gate: feat/mvp-floor-search-checkin @ 785a794 (maya/ only)
+
+Maya's suites all reproduce at 0 fail: test-mvp 29, PDPL 38, server-flow 44, embed 17, dismiss 6, print 8, servers-tab 0, parity 9/9. My rq-ipad 0/16 and rq-gate 0/9; the stepper holds.
+
+`rq-mvp.js`: **12 PASS / 5 FAIL**
+
+| ID | Rule | Result |
+|---|---|---|
+| P5a | Floor select shows the first name only | **FAIL**: full name "Leakcheck Surname" in the table popup |
+| P5c | Floor select shows the allergy marker count only | **FAIL**: popup shows the request text "✎ Severe sesame allergy, window seat" |
+| P2c | Phone search matches trailing digits only | **FAIL**: leading/middle digits ("55987", "9876") and the full number all match, so masked digits can be enumerated |
+| P1b | Host never sees a full phone | **FAIL**: details drawer shows `+966 55 987 6543` (`<dd class=mono>`) |
+| P6 | Flagged request shows only a stub outside the allergy panel | **FAIL**: details drawer shows the full allergy request text |
+| P3, P4 | Move onto a table booked within the stay / an occupied table is refused | PASS (`table_conflict`, `table_occupied`) |
+| P2a, P2b | Search by last 4 digits works; 2 digits match nothing | PASS |
+| P1a, P8a, P8b | Dashboard search and check-in screen are masked; 2-digit check-in lookup is empty | PASS |
+| P5b | Floor select shows no phone | PASS |
+| P7a–c | Unflagged request not in search, tooltips or activity log | PASS |
