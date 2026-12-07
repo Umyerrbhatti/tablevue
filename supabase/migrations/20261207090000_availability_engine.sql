@@ -13,21 +13,51 @@
 --     no open table_session;
 --   * available = pacing ok AND at least one free table.
 -- Staff only (host+ at the restaurant); the online lead-time rule does not apply here.
--- Not in this version: table combinations (a party larger than any single table shows no
--- free table), per-table turn times, and holding a slot while the host fills the form.
+-- Combinations (MVP, lead decision 7 Dec): when no single free table fits the party, the
+-- engine offers combinations of 2-4 free tables that are connected in the restaurant's
+-- join map (public.table_joins: pairs of tables that can be pushed together), with combined
+-- seats_max >= party, the same stay rule and no overlap. seats_min is not applied to a
+-- combination (decision 28 Nov, 0007n). Up to 3 options, fewest tables then fewest spare seats.
+-- Not in this version: per-table turn times, and holding a slot while the host fills the form.
 -- ============================================================================
 begin;
+
+-- Join map: which tables can be combined (undirected pair, stored once with table_a < table_b).
+create table if not exists public.table_joins (
+  restaurant_id uuid not null,
+  table_a       uuid not null,
+  table_b       uuid not null,
+  created_by    uuid default auth.uid(),
+  created_at    timestamptz not null default now(),
+  primary key (restaurant_id, table_a, table_b),
+  check (table_a < table_b),
+  foreign key (restaurant_id, table_a) references public.tables (restaurant_id, id) on delete cascade,
+  foreign key (restaurant_id, table_b) references public.tables (restaurant_id, id) on delete cascade
+);
+alter table public.table_joins enable row level security;
+revoke all on public.table_joins from public, anon, authenticated;
+grant select, insert, delete on public.table_joins to authenticated;
+drop policy if exists table_joins_select on public.table_joins;
+create policy table_joins_select on public.table_joins for select to authenticated
+  using (restaurant_id in (select app.accessible_restaurant_ids('host')));
+drop policy if exists table_joins_write on public.table_joins;
+create policy table_joins_write on public.table_joins for insert to authenticated
+  with check (restaurant_id in (select app.accessible_restaurant_ids('manager')));
+drop policy if exists table_joins_delete on public.table_joins;
+create policy table_joins_delete on public.table_joins for delete to authenticated
+  using (restaurant_id in (select app.accessible_restaurant_ids('manager')));
 
 create or replace function app.default_stay_minutes(p_party int) returns int
 language sql immutable set search_path = '' as $$
   select case when p_party <= 2 then 75 when p_party <= 4 then 90 else 120 end
 $$;
 
+drop function if exists public.get_availability(uuid, date, int, uuid);
 create or replace function public.get_availability(
   p_restaurant_id uuid, p_date date, p_party_size int, p_service_period_id uuid default null)
 returns table (starts_at timestamptz, local_time text, service_period_id uuid, service_name text,
                covers_booked int, covers_cap int, pacing_ok boolean,
-               free_table_ids uuid[], free_table_labels text[], available boolean)
+               free_table_ids uuid[], free_table_labels text[], combinations jsonb, available boolean)
 language plpgsql stable security definer set search_path = '' as $$
 declare rest public.restaurants; sp record; m int; v_end int; v_ts timestamptz; v_stay interval;
         v_hold interval;
@@ -74,7 +104,41 @@ begin
                               and rt.during && tstzrange(v_ts, v_ts + v_stay, '[)'))
            and not (v_ts < now() + v_stay
                     and exists (select 1 from public.table_sessions s where s.table_id = t.id and s.cleared_at is null));
-        available := pacing_ok and cardinality(free_table_ids) > 0;
+        -- Combinations only when no single free table fits.
+        combinations := '[]'::jsonb;
+        if cardinality(free_table_ids) = 0 then
+          with recursive free as (
+            select t.id, t.label, t.seats_max from public.tables t
+             where t.restaurant_id = p_restaurant_id and t.config_status = 'active'
+               and not exists (select 1 from public.reservation_tables rt
+                                where rt.table_id = t.id and rt.is_active
+                                  and rt.during && tstzrange(v_ts, v_ts + v_stay, '[)'))
+               and not (v_ts < now() + v_stay
+                        and exists (select 1 from public.table_sessions s where s.table_id = t.id and s.cleared_at is null))
+          ), adj as (
+            select j.table_a as x, j.table_b as y from public.table_joins j where j.restaurant_id = p_restaurant_id
+            union all
+            select j.table_b, j.table_a from public.table_joins j where j.restaurant_id = p_restaurant_id
+          ), grow (ids, seats) as (
+            select array[f.id], f.seats_max from free f
+            union
+            select (select array_agg(e order by e) from unnest(g.ids || f.id) e), g.seats + f.seats_max
+              from grow g
+              join adj a on a.x = any (g.ids)
+              join free f on f.id = a.y
+             where not (f.id = any (g.ids)) and cardinality(g.ids) < 4
+          ), opts as (
+            select distinct ids, seats from grow
+             where cardinality(ids) >= 2 and seats >= p_party_size
+          )
+          select coalesce(jsonb_agg(jsonb_build_object(
+                   'table_ids', to_jsonb(o.ids),
+                   'labels', (select to_jsonb(array_agg(t.label order by t.label)) from public.tables t where t.id = any (o.ids)),
+                   'seats', o.seats) order by cardinality(o.ids), o.seats, o.ids), '[]'::jsonb)
+            into combinations
+            from (select * from opts order by cardinality(ids), seats, ids limit 3) o;
+        end if;
+        available := pacing_ok and (cardinality(free_table_ids) > 0 or jsonb_array_length(combinations) > 0);
         return next;
       end if;
       m := m + sp.slot_minutes;

@@ -42,7 +42,7 @@ select pg_temp.chk('AV02 party 2 at 20:00: T4 still held by the 19:00 booking un
 select pg_temp.chk('AV03 party 2 at 18:00: T4 busy because the 75-min stay overlaps the 19:00 booking', pg_temp.av(2,'18:00'), 'T2|0|true|true');
 select pg_temp.chk('AV04 party 2 at 19:00: T4 held, pacing counts the 4 covers', pg_temp.av(2,'19:00'), 'T2|4|true|true');
 select pg_temp.chk('AV05 party 6 at 19:00: only T6 fits; 4+6 = cap 10 still ok', pg_temp.av(6,'19:00'), 'T6|4|true|true');
-select pg_temp.chk('AV06 party 7: no single table fits -> not available', pg_temp.av(7,'18:00'), '|0|true|false');
+select pg_temp.chk('AV06 party 7, no join map yet: no single table fits -> not available', pg_temp.av(7,'18:00'), '|0|true|false');
 select pg_temp.chk('AV07 blocked table T8 is never offered',
   (select count(*)::text from public.get_availability('20000000-0000-0000-0000-00000000000a', (select day from d), 3)
     where '40000000-0000-0000-0000-000000000008' = any (free_table_ids)), '0');
@@ -85,4 +85,32 @@ update service_periods set weekdays = '{0,1,2,3,4,5,6}';
 delete from reservation_tables; update reservations set status='cancelled' where status <> 'cancelled';
 set role authenticated; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000a3',false) \g /dev/null
 select pg_temp.chk('AV17 empty evening: party 2 gets T2 and T4 (smallest first)', pg_temp.av(2,'19:00'), 'T2,T4|0|true|true');
+reset role;
+
+update service_periods set covers_cap_per_30 = 40;   -- combination tests are about tables, not pacing
+-- Combinations (MVP). Join map: T2-T4, T4-T6, T6-T8 (T8 is blocked). T2 and T6 are not joinable.
+insert into table_joins (restaurant_id,table_a,table_b) values
+ ('20000000-0000-0000-0000-00000000000a','40000000-0000-0000-0000-000000000002','40000000-0000-0000-0000-000000000004'),
+ ('20000000-0000-0000-0000-00000000000a','40000000-0000-0000-0000-000000000004','40000000-0000-0000-0000-000000000006'),
+ ('20000000-0000-0000-0000-00000000000a','40000000-0000-0000-0000-000000000006','40000000-0000-0000-0000-000000000008');
+create or replace function pg_temp.combo(p_party int, p_time text) returns text language sql as $$
+  select coalesce((select coalesce((select string_agg(x->>'labels', ' ' order by ord) from jsonb_array_elements(combinations) with ordinality e(x, ord)), '')
+                          || '|' || available
+                     from public.get_availability('20000000-0000-0000-0000-00000000000a', (select day from d), p_party)
+                    where local_time = p_time), 'no-slot') $$;
+set role authenticated; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000a3',false) \g /dev/null
+select pg_temp.chk('AV18 party 8: T4+T6 offered (10 seats); a blocked table is never joined', pg_temp.combo(8,'19:00'), '["T4", "T6"] ["T2", "T4", "T6"]|true');
+select pg_temp.chk('AV19 party 11: needs three connected tables T2+T4+T6', pg_temp.combo(11,'19:00'), '["T2", "T4", "T6"]|true');
+select pg_temp.chk('AV20 party 13: more than every joinable set seats -> no option', pg_temp.combo(13,'19:00'), '|false');
+select pg_temp.chk('AV21 party 2: a fitting single table means no combination is offered', pg_temp.combo(2,'19:00'), '|true');
+do $$ begin insert into table_joins (restaurant_id,table_a,table_b) values
+  ('20000000-0000-0000-0000-00000000000a','40000000-0000-0000-0000-000000000002','40000000-0000-0000-0000-000000000006'); raise notice 'AV22 FAIL';
+exception when insufficient_privilege then raise notice 'AV22 PASS a host cannot edit the join map (managers only)'; end $$;
+reset role;
+-- T4 held again at 19:00: the only joins left are T6-T8 (blocked) -> party 8 has no option.
+insert into reservations (id,restaurant_id,party_size,starts_at,status)
+select '60000000-0000-0000-0000-000000000004','20000000-0000-0000-0000-00000000000a',3,(day + time '19:00') at time zone 'Asia/Riyadh','confirmed' from d;
+insert into reservation_tables (reservation_id,table_id) values ('60000000-0000-0000-0000-000000000004','40000000-0000-0000-0000-000000000004');
+set role authenticated; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000a3',false) \g /dev/null
+select pg_temp.chk('AV23 a busy middle table breaks the chain: T2 and T6 are not joinable -> no option', pg_temp.combo(8,'19:00'), '|false');
 reset role;
