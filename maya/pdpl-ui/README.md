@@ -36,8 +36,8 @@ Consent wording keys are placeholders pending counsel: `consent.health.{self,rel
 
 ## Files and tests
 - `booking-page.html` (full), `booking-page.body.html` (sha256 244d0146d297…), `booking-vs-live-1795609798.body.patch` (applies to the live base)
-- `ipad-pdpl.body.patch` (vs the previous branch head); iPad full/body/live patch in `../host-scan-seat/` (body sha256 5e52ed88c0ab…)
-- `test-booking-health.js` 23/23 · `../host-scan-seat/test-pdpl-health.js` 48/48 · `../portal-v4/tests/test-pdpl-portal.js` 22/22 (portal panel, ruling 4)
+- `ipad-pdpl.body.patch` (vs the previous branch head); iPad full/body/live patch in `../host-scan-seat/` (body sha256 2c285e256d2d…)
+- `test-booking-health.js` 23/23 · `../host-scan-seat/test-pdpl-health.js` 49/49 · `../portal-v4/tests/test-pdpl-portal.js` 22/22 (portal panel, ruling 4)
 - Regressions: portal core 110/0, test-v3-regression 0 fails (run with `PAGE=portal-v4.html`), test-v4 54/54, checkin-limit 9/9, parity 9/9, test-conf 10/97 fail = identical to baseline; booking test-guest-booking 12/12; iPad test-server-flow 35/35, embed 17/17, dismiss 6/6, print 8/8, servers-tab 0 fails, audits clean (the one 24px Services input was already there)
 
 ## Rami QA fixes (29 Nov)

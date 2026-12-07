@@ -4,7 +4,7 @@ const { chromium } = require('playwright'); const fs = require('fs'); const path
 const FILE = path.resolve(process.argv[2] || path.join(__dirname, 'ipad-host-full.html'));
 (async () => {
   const src = fs.readFileSync(FILE, 'utf8'); const k = src.lastIndexOf('})();\n</script>');
-  const html = src.slice(0, k) + 'window.startSeating=startSeating;window.MSG_TPL_T=MSG_TPL;window.MSG_ON=MESSAGING_ENABLED;window.kitchenTicket=kitchenTicket;window.reqFlagOpen=reqFlagOpen;window.__T={S:S,resForm:resForm,openRes:openRes,printCheck:printCheck,checkPayload:checkPayload,msgModal:msgModal,MSG_TEMPLATES:MSG_TEMPLATES,ALLERGY_RE:ALLERGY_RE,HostAPI:HostAPI,TODAY:TODAY,render:render,applyStatus:applyStatus,arrivalSheet:arrivalSheet};\n' + src.slice(k);
+  const html = src.slice(0, k) + 'window.startSeating=startSeating;window.openTableT=openTable;window.Rfn=R;window.MSG_TPL_T=MSG_TPL;window.MSG_ON=MESSAGING_ENABLED;window.kitchenTicket=kitchenTicket;window.reqFlagOpen=reqFlagOpen;window.__T={S:S,resForm:resForm,openRes:openRes,printCheck:printCheck,checkPayload:checkPayload,msgModal:msgModal,MSG_TEMPLATES:MSG_TEMPLATES,ALLERGY_RE:ALLERGY_RE,HostAPI:HostAPI,TODAY:TODAY,render:render,applyStatus:applyStatus,arrivalSheet:arrivalSheet};\n' + src.slice(k);
   const b = await chromium.launch(); const res = []; const ok = (n, c, d) => { res.push(c); console.log((c ? 'PASS ' : 'FAIL ') + n + (d && !c ? ' — ' + d : '')); };
   const p = await (await b.newContext({ viewport: { width: 1180, height: 820 } })).newPage(); const errs = [];
   p.on('pageerror', e => errs.push(e.message)); p.on('dialog', d => { errs.push('dialog'); d.dismiss(); });
@@ -140,6 +140,10 @@ const FILE = path.resolve(process.argv[2] || path.join(__dirname, 'ipad-host-ful
   ok('14 flagged: list shows only "Request flagged: may mention an allergy. Open allergy panel."', rf.flaggedCard, JSON.stringify(rf));
   ok('14 unflagged: not on list rows, only on the details card', rf.unflaggedHidden && rf.drawer, JSON.stringify(rf));
   ok('14 request text is never searchable', rf.hits === 0, JSON.stringify(rf));
+  const tv = await p.evaluate(id => { const { S, TODAY } = __T; const r = S.res.find(x => x.id === id); const u = S.res.find(x => x.date === TODAY && x.tables.length && x.id !== r.id && !(x.request || '').trim() && x.status === 'confirmed'); u.request = 'Corner booth for proposal';
+    let err = null, t1 = '', t2 = ''; try { const ft = S.tables.find(t => !t.blocked && !S.res.some(z => z.date === TODAY && z.tables.includes(t.id))); const pf = window.Rfn(TODAY, S.now, 'Popup Flag', '', 2, [ft.id], 'confirmed', { request: 'Nut allergy here' }); window.openTableT(ft.id); t1 = document.getElementById('overlay').textContent; window.openTableT(u.tables[0]); t2 = document.getElementById('overlay').textContent; } catch (e) { err = e.message; }
+    const o = document.getElementById('overlay'); o.classList.remove('on'); o.replaceChildren(); return { err, flagged: t1.includes('Request flagged: may mention an allergy. Open allergy panel.') && !t1.includes('Nut allergy here'), unflaggedHidden: !t2.includes('Corner booth') }; }, keep);
+  ok('14 table popup opens (no error) and follows the rule: flagged notice only, unflagged request hidden', !tv.err && tv.flagged && tv.unflaggedHidden, JSON.stringify(tv));
   // masked phones with logged reveal
   const ph = await p.evaluate(() => { const { S, TODAY, openRes } = __T; const r = S.res.find(x => x.date === TODAY && x.phone); openRes(r.id); const d = document.getElementById('drawer');
     const before = d.textContent.includes(r.phone); const masked = d.querySelector('.ph-val').textContent; d.querySelector('.ph-show').click(); const after = d.querySelector('.ph-val').textContent === r.phone;
