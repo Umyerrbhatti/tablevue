@@ -20,6 +20,10 @@ Status reports live in `docs/reports/`. Nothing in this repo has been applied to
    - `app.purge_rate_limits()`
    - `app.purge_booking_requests()` (PDPL: contact details of unconfirmed web requests after 30 days)
    - `app.purge_health_notes()` (PDPL: companion allergy notes 30 days after the visit)
+   - Messaging drafts (0009a/0009c, once applied; 0009c schedules them itself when pg_cron is present):
+     - `app.purge_message_outbox()` (message params and guest link cleared 30 days after queueing)
+     - `app.purge_message_override_log()` ("send anyway" / health-hit log kept 12 months)
+     - `app.purge_reservation_create_requests()` (create_reservation retry keys kept 7 days)
 3. Create the Vault secret `tv_rate_limit_pepper` (32+ random bytes). Without it, a locked in-database pepper is used.
 4. The Edge Function must pass `p_client_key` (the client IP) to `create_booking_request`, and the host app must retry on SQLSTATE `40001`.
 5. Run `supabase/run_all.sh` against the target only if it is a throwaway copy. On staging, run the catalogue checks (P09–P12, H27) instead.

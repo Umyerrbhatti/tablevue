@@ -48,12 +48,15 @@ create temp table o as select * from queue_guest_message('60000000-0000-0000-000
   '{"guest_first_name":"Mallory","party_size":"99","time":"20:30","restaurant_name":"Evil"}');
 select case when status='blocked' and block_reason='legal_signoff_pending' then 'Q05 PASS kill switch blocks every send'
             else 'Q05 FAIL ' || status || '/' || coalesce(block_reason,'') end from o;
-select case when params->>'restaurant_name'='Fish Market' and params->>'guest_first_name'='Sara' and params->>'party_size'='4' and params->>'time'='20:30'
-            then 'Q06 PASS names and party size come from the records, not the caller ("Fish Market" not refused)'
+-- 0009c C-c: time is the booking's start in the restaurant timezone, not the caller's 20:30
+select case when params->>'restaurant_name'='Fish Market' and params->>'guest_first_name'='Sara' and params->>'party_size'='4'
+             and params->>'time' = (select to_char(r.starts_at at time zone x.timezone, 'HH24:MI') from reservations r
+                                      join restaurants x on x.id = r.restaurant_id where r.id = '60000000-0000-0000-0000-000000000001')
+            then 'Q06 PASS names, party size and time come from the records, not the caller ("Fish Market" not refused)'
             else 'Q06 FAIL ' || params::text end from o;
-do $$ begin perform queue_guest_message('60000000-0000-0000-0000-000000000001','booking_confirmed','whatsapp','{"time":"8pm"}');
-  raise notice 'Q07 FAIL bad time shape accepted';
-exception when sqlstate '22023' then raise notice 'Q07 PASS time must be HH:MM'; end $$;
+-- 0009c C-c: a caller time (even malformed) is replaced by the server's, never sent
+select case when (queue_guest_message('60000000-0000-0000-0000-000000000001','booking_confirmed','whatsapp','{"time":"8pm"}')).params->>'time' ~ '^[0-2][0-9]:[0-5][0-9]$'
+            then 'Q07 PASS caller time replaced by the server''s HH:MM' else 'Q07 FAIL caller time kept' end;
 do $$ begin perform queue_guest_message('60000000-0000-0000-0000-000000000001','reservation_link','whatsapp','{"link":"https://x"}');
   raise notice 'Q08 FAIL link param accepted';
 exception when sqlstate '22023' then raise notice 'Q08 PASS link param refused (server builds the link)'; end $$;

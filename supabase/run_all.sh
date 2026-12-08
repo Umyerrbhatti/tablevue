@@ -50,10 +50,12 @@ psql "$PGURL/postgres" -qc "drop database $db"
 
 # UNREVIEWED DRAFT suites (messaging): run on the chain plus the draft migrations, each in a fresh database.
 DRAFT=(20261129100000_messaging_consent_draft 20261206090000_message_param_health_guard
-       20261207090000_message_templates_contract 20261207100000_checkin_lockout_create_reservation)
+       20261207090000_message_templates_contract 20261207100000_checkin_lockout_create_reservation
+       20261207110000_privacy_conditions_c8122eb)
 # 0007b/0007d re-run here as regression: the drafts redefine check_in_by_token (lockout).
 for suite in 0008_messaging_consent_draft_behaviour 0008c_message_param_health_guard_behaviour \
              0009a_message_templates_contract_behaviour 0009b_checkin_lockout_create_reservation_behaviour \
+             0009c_privacy_conditions_behaviour \
              0007b_partial_arrivals_behaviour 0007d_approval_checkin_behaviour; do
   db="tv_test_draft_${suite%%_*}_$$"
   psql "$PGURL/postgres" -qc "drop database if exists $db" -c "create database $db"
