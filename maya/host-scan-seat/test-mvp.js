@@ -3,7 +3,7 @@ const { chromium } = require('playwright'); const fs = require('fs'); const path
 const FILE = path.resolve(process.argv[2] || path.join(__dirname, 'ipad-host-full.html'));
 (async () => {
   const src = fs.readFileSync(FILE, 'utf8'); const k = src.lastIndexOf('})();\n</script>');
-  const html = src.slice(0, k) + 'window.__T={S:S,R:R,tbl:tbl,HostAPI:HostAPI,TODAY:TODAY,render:render,openTable:openTable,searchRes:searchRes,maskPhone:maskPhone,newKey:newKey,tableAt:tableAt,occupiedBy:occupiedBy,applyStatus:applyStatus,conflict:conflict};window.MOVE_LIVE=MOVE_RPC_LIVE;\n' + src.slice(k);
+  const html = src.slice(0, k) + 'window.__T={S:S,R:R,tbl:tbl,HostAPI:HostAPI,TODAY:TODAY,render:render,openTable:openTable,searchRes:searchRes,maskPhone:maskPhone,newKey:newKey,tableAt:tableAt,occupiedBy:occupiedBy,applyStatus:applyStatus,conflict:conflict,digitsOf:digitsOf};window.MOVE_LIVE=MOVE_RPC_LIVE;\n' + src.slice(k);
   const b = await chromium.launch(); const res = []; const ok = (n, c, d) => { res.push(c); console.log((c ? 'PASS ' : 'FAIL ') + n + (d && !c ? ' — ' + d : '')); };
   const p = await (await b.newContext({ viewport: { width: 1180, height: 820 } })).newPage(); const errs = [];
   p.on('pageerror', e => errs.push(e.message)); p.on('dialog', d => { errs.push('dialog'); d.dismiss(); });
@@ -73,9 +73,10 @@ const FILE = path.resolve(process.argv[2] || path.join(__dirname, 'ipad-host-ful
   await p.click('.dtile[data-f="seated"]'); await p.waitForTimeout(40);
   const seatedRows = await p.evaluate(() => [...document.querySelectorAll('#dash-list .resrow')].map(e => __T.S.res.find(r => r.id === e.dataset.id).status));
   ok('2 tapping a tile filters the list (Seated)', seatedRows.length > 0 && seatedRows.every(s => s === 'seated'), seatedRows.join(','));
-  const sr = await p.evaluate(fx => { const { searchRes, S } = __T; const r = S.res.find(x => x.id === fx.id); r.token = 'MVPCODE77';
-    return { name: searchRes('mover')[0]?.why, phone: searchRes('4567')[0]?.r.id === r.id, code: searchRes('https://tablevue.app/r/mvpcode77')[0]?.why, table: searchRes(r.tables[0]).some(x => x.r.id === r.id && x.why === 'table'), mask: __T.maskPhone(r.phone), short: searchRes('45').filter(x => x.why === 'phone').length }; }, fx);
+  const sr = await p.evaluate(fx => { const { searchRes, S, digitsOf } = __T; const r = S.res.find(x => x.id === fx.id); r.token = 'MVPCODE77';
+    return { name: searchRes('mover')[0]?.why, phone: searchRes('4567')[0]?.r.id === r.id, code: searchRes('https://tablevue.app/r/mvpcode77')[0]?.why, table: searchRes(r.tables[0]).some(x => x.r.id === r.id && x.why === 'table'), mask: __T.maskPhone(r.phone), short: searchRes('45').filter(x => x.why === 'phone').length, inner: ['1234', '23456', digitsOf(r.phone)].map(q => searchRes(q).filter(x => x.why === 'phone' && x.r.id === r.id).length).join('') }; }, fx);
   ok('2 search: by name, phone last digits (≥3), booking code or link, table; phone shown masked', sr.name === 'name' && sr.phone && sr.code === 'code' && sr.table && sr.mask === '•••• 4567' && sr.short === 0, JSON.stringify(sr));
+  ok('2 search: leading, middle or full digits never match (masked digits not searchable)', sr.inner === '000', JSON.stringify(sr));
   await p.fill('#dash-q', '4567'); await p.waitForTimeout(40);
   const sug = await p.textContent('#dash-sugg');
   ok('2 search box shows suggestions with masked phone, never the full number', /Mover Guest/.test(sug) && /•••• 4567/.test(sug) && !/123 4567/.test(sug), sug.slice(0, 120));

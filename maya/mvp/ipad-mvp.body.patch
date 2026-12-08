@@ -446,7 +446,7 @@
 +    var why=null,score=0;
 +    if(r.token&&code.length>=6&&r.token.toUpperCase()===code){why='code';score=100}
 +    else if(r.tables.some(function(t){return t.toLowerCase()===ql})){why='table';score=80}
-+    else if(qd.length>=3&&digitsOf(r.phone).indexOf(qd)>=0){why='phone';score=60+(digitsOf(r.phone).slice(-qd.length)===qd?10:0)}
++    else if(qd.length>=3&&qd.length<=4&&digitsOf(r.phone).slice(-qd.length)===qd){why='phone';score=70}   // trailing 3-4 digits only: the masked digits can't be found by searching
 +    else if(r.name.toLowerCase().indexOf(ql)>=0){why='name';score=(r.name.toLowerCase().indexOf(ql)===0?50:40)}
 +    return why?{r:r,why:why,score:score}:null;
 +  }).filter(Boolean).sort(function(a,b){return b.score-a.score||a.r.start-b.r.start});
@@ -470,7 +470,7 @@
 +function moveRequest(r,ids,key,reason){return {p_reservation:r.id,p_table_ids:ids.slice(),p_idempotency_key:key,p_reason_code:reason}}
 +HostAPI.moveTable=function(r,ids,key,reason){
 +  if(MOVE_RPC_LIVE)return Promise.reject(new Error('move_reservation_tables is not wired in this prototype'));   // production: supabase.rpc('move_reservation_tables', moveRequest(...))
-+  if(!reason)return Promise.reject(new Error('reason code required'));
++  reason=reason||MOVE_REASONS.move;   // a plain move is the default; combine/undo pass their own code
 +  (S.moveCalls=S.moveCalls||[]).push(moveRequest(r,ids,key,reason));
 +  if(!ids||!ids.length)return Promise.reject(new Error('no tables chosen'));
 +  if(!key||key.length<8)return Promise.reject(new Error('idempotency key required'));
