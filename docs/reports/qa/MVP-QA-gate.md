@@ -75,3 +75,39 @@ Maya's suites all reproduce at 0 fail: test-mvp 29, PDPL 38, server-flow 44, emb
 | P1a, P8a, P8b | Dashboard search and check-in screen are masked; 2-digit check-in lookup is empty | PASS |
 | P5b | Floor select shows no phone | PASS |
 | P7a–c | Unflagged request not in search, tooltips or activity log | PASS |
+
+## Results, 8 Dec (UTF8)
+
+### Move rules: workspace/idris-move-0007t @ 5fe4778 (`move_reservation_tables`, 0007t)
+
+run_all 419/0. MVP gate **20 PASS / 3 FAIL**. Still red: AV1 (cover cap), AV2 (past booking) and SR1 (masked phone); none is in this branch's scope.
+
+| ID | Rule | 5fe4778 |
+|---|---|---|
+| MR1 | Occupied table → `table_occupied` | PASS |
+| MR2 | Blocked table → `table_blocked` | PASS |
+| MR3 | Two tables not joined → `tables_not_joined` | PASS |
+| MR4 | Too few seats → `not_enough_seats` | PASS |
+| MR5 | Table booked within the stay → `table_conflict` | PASS |
+| MR6 | Party not seated → `not_seated` | PASS |
+| MR7 | Unknown reason code → `invalid_reason_code` | PASS |
+| MR8a–c | Refusals change nothing; a valid move to joined tables opens new sessions, closes the old one, marks it dirty and writes 3 events | PASS |
+| MR9a–b | Replay with the same key returns `replay` with no extra events; same key with different tables → `idempotency_conflict` | PASS |
+| MR10 | Another restaurant's table → refused | PASS |
+| AV3, MV2, MV3 | Raw DML on `reservation_tables` / `table_sessions` revoked for staff | now PASS |
+
+Mutation check: re-granting raw DML to staff turns AV3, MV2 and MV3 red again.
+
+Low findings for Idris:
+- The idempotency key (8–100 characters) is checked only by the table constraint at the end of the RPC, so a short key gives a raw constraint error instead of a clear refusal. The work rolls back, so the move stays atomic.
+- `v_old = p_table_ids` compares arrays in order. Moving to the same tables listed in a different order is not caught as "already at these tables".
+
+On main 8cdf8f5, as expected: 5/18 (every MR case is red: move RPC missing).
+
+### Messaging: karim/mvp-messaging-checkin-create (`supabase/tests/qa/messaging_pdpl_behaviour.sql`)
+
+| Head | run_all | Messaging suite |
+|---|---|---|
+| c8122eb | 536/0 | **53/0** |
+| 46e27a5 (branch moved on) | 536/0 | **53/0** |
+| d891238 (old draft, control) | 460/0 | 46/7 (MS60, MS71–76) |
