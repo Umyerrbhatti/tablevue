@@ -3,7 +3,7 @@ const { chromium } = require('playwright'); const fs = require('fs'); const path
 const FILE = path.resolve(process.argv[2] || path.join(__dirname, 'ipad-host-full.html'));
 (async () => {
   const src = fs.readFileSync(FILE, 'utf8'); const k = src.lastIndexOf('})();\n</script>');
-  const html = src.slice(0, k) + 'window.__T={S:S,R:R,tbl:tbl,HostAPI:HostAPI,TODAY:TODAY,render:render,openTable:openTable,searchRes:searchRes,maskPhone:maskPhone,newKey:newKey,tableAt:tableAt,occupiedBy:occupiedBy,applyStatus:applyStatus,conflict:conflict};\n' + src.slice(k);
+  const html = src.slice(0, k) + 'window.__T={S:S,R:R,tbl:tbl,HostAPI:HostAPI,TODAY:TODAY,render:render,openTable:openTable,searchRes:searchRes,maskPhone:maskPhone,newKey:newKey,tableAt:tableAt,occupiedBy:occupiedBy,applyStatus:applyStatus,conflict:conflict};window.MOVE_LIVE=MOVE_RPC_LIVE;\n' + src.slice(k);
   const b = await chromium.launch(); const res = []; const ok = (n, c, d) => { res.push(c); console.log((c ? 'PASS ' : 'FAIL ') + n + (d && !c ? ' — ' + d : '')); };
   const p = await (await b.newContext({ viewport: { width: 1180, height: 820 } })).newPage(); const errs = [];
   p.on('pageerror', e => errs.push(e.message)); p.on('dialog', d => { errs.push('dialog'); d.dismiss(); });
@@ -20,6 +20,8 @@ const FILE = path.resolve(process.argv[2] || path.join(__dirname, 'ipad-host-ful
   // ── 1. floor: select → move / combine
   await p.evaluate(fx => __T.openTable(fx.from), fx); await p.waitForTimeout(60);
   ok('1 tapping a seated table offers "Move party" and "Add table"', await p.isVisible('#tb-move') && await p.isVisible('#tb-combine'));
+  const pop = await p.textContent('#overlay');
+  ok('1 table popup shows first name, party, seated time only (no surname, no request, no tags)', /Mover · 2 guests/.test(pop) && /seated \d/.test(pop) && !pop.includes('Mover Guest'), pop.slice(0, 160));
   await p.click('#tb-move'); await p.waitForTimeout(80);
   const marks = await p.evaluate(fx => { const g = id => document.querySelector('svg.fsvg g.tbl[data-tid="' + id + '"]'); return { to: g(fx.to).getAttribute('data-seat'), occ: fx.occ && g(fx.occ) ? g(fx.occ).getAttribute('opacity') : 'n/a', bar: document.querySelector('.seatbar').textContent }; }, fx);
   ok('1 move mode: free target marked fit, occupied tables dimmed, banner names the party', marks.to === 'fit' && (marks.occ === '.22' || marks.occ === 'n/a') && /Tap a green table to move Mover Guest/.test(marks.bar), JSON.stringify(marks));
@@ -29,7 +31,9 @@ const FILE = path.resolve(process.argv[2] || path.join(__dirname, 'ipad-host-ful
   ok('1 confirm strip "Move <guest> from A to B?"', (await p.textContent('.seatbar')).includes(`Move Mover Guest from ${fx.from} to ${fx.to}?`));
   await p.click('#move-go'); await p.waitForTimeout(80);
   let st = await p.evaluate(fx => { const r = __T.S.res.find(x => x.id === fx.id); return { t: r.tables.join('+'), dirty: __T.tbl(fx.from).dirty, log: r.log[0].txt, st: r.status }; }, fx);
-  ok('1 moved via move_table: tables updated, old table needs cleaning, status unchanged, logged', st.t === fx.to && st.dirty === true && st.st === 'seated' && /move_table/.test(st.log), JSON.stringify(st));
+  ok('1 moved via move_reservation_tables: tables updated, old table needs cleaning, status unchanged, logged', st.t === fx.to && st.dirty === true && st.st === 'seated' && /move_reservation_tables/.test(st.log), JSON.stringify(st));
+  const call = await p.evaluate(() => (__T.S.moveCalls || []).slice(-1)[0]);
+  ok('1 request matches move_reservation_tables(p_reservation, p_table_ids, p_idempotency_key, p_reason_code); flag off = stub', call && Object.keys(call).join(',') === 'p_reservation,p_table_ids,p_idempotency_key,p_reason_code' && call.p_reason_code === 'host_move' && (await p.evaluate(() => window.MOVE_LIVE)) === false, JSON.stringify(call));
   ok('1 undo bar after a move', /moved to/.test(await p.textContent('#undo')));
   await p.click('#undo button'); await p.waitForTimeout(80);
   st = await p.evaluate(fx => __T.S.res.find(x => x.id === fx.id).tables.join('+'), fx);
@@ -44,13 +48,13 @@ const FILE = path.resolve(process.argv[2] || path.join(__dirname, 'ipad-host-ful
   await p.evaluate(() => document.getElementById('undo').classList.remove('on'));
   // server rules for move_table
   const rules = await p.evaluate(async fx => { const { S, HostAPI, newKey, TODAY, R } = __T; const r = S.res.find(x => x.id === fx.id);
-    const k = newKey(); const a = await HostAPI.moveTable(r, [fx.from], k).then(x => x.result, e => e.message); const rep = await HostAPI.moveTable(r, [fx.from], k).then(x => x.result, e => e.message);
-    const cf = await HostAPI.moveTable(r, [fx.to], k).then(x => x.result, e => e.message);
-    const occ = fx.occ ? await HostAPI.moveTable(r, [fx.occ], newKey()).then(x => x.result, e => e.message) : 'table_occupied';
-    const c = R(TODAY, S.now + 60, 'Not Seated', '', 2, [], 'confirmed', {}); const ns = await HostAPI.moveTable(c, [fx.to], newKey()).then(x => x.result, e => e.message);
-    const big = R(TODAY, S.now - 10, 'Big Party', '', 12, [fx.from], 'seated', {}); big.arrived = 12; const tiny = await HostAPI.moveTable(big, [fx.to], newKey()).then(x => x.result, e => e.message); big.status = 'completed';
+    const k = newKey(); const a = await HostAPI.moveTable(r, [fx.from], k, 'host_move').then(x => x.result, e => e.message); const rep = await HostAPI.moveTable(r, [fx.from], k, 'host_move').then(x => x.result, e => e.message);
+    const cf = await HostAPI.moveTable(r, [fx.to], k, 'host_move').then(x => x.result, e => e.message);
+    const occ = fx.occ ? await HostAPI.moveTable(r, [fx.occ], newKey(), 'host_move').then(x => x.result, e => e.message) : 'table_occupied';
+    const c = R(TODAY, S.now + 60, 'Not Seated', '', 2, [], 'confirmed', {}); const ns = await HostAPI.moveTable(c, [fx.to], newKey(), 'host_move').then(x => x.result, e => e.message);
+    const big = R(TODAY, S.now - 10, 'Big Party', '', 12, [fx.from], 'seated', {}); big.arrived = 12; const tiny = await HostAPI.moveTable(big, [fx.to], newKey(), 'host_move').then(x => x.result, e => e.message); big.status = 'completed';
     return { a, rep, cf, occ, ns, tiny }; }, fx);
-  ok('1 move_table rules: moves, replays same key, conflict on reuse, refuses occupied / not seated / too few seats',
+  ok('1 move_reservation_tables rules: moves, replays same key, conflict on reuse, refuses occupied / not seated / too few seats',
     rules.a === 'moved' && rules.rep === 'replay' && rules.cf === 'idempotency_conflict' && rules.occ === 'table_occupied' && /only a seated/.test(rules.ns) && rules.tiny === 'not_enough_seats', JSON.stringify(rules));
   // drag
   await p.evaluate(fx => { __T.S.moveFor = null; __T.S.seatFor = null; __T.tbl(fx.to).dirty = false; __T.render(true); }, fx); await p.waitForTimeout(60);
