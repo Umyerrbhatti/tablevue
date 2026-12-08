@@ -12,6 +12,7 @@ Run with `NODE_PATH=$(npm root -g) node qa/ui/<script>.js <page.html>`:
 | rq-freetext.js | same | Free-text allergy: tag, check slip, kitchen ticket |
 | rq-gate.js | same | F-2 seating choice cannot be bypassed (stepper, move/cancel, kitchen ticket) |
 | rq-stepper.js | same | Status stepper never skips a server flow (prints STEP lines) |
+| rq-colour.js | same | Colour never the only signal: glyph and word per table, aria-label, legend, one glyph per status |
 | rq-mvp.js | same | MVP gate: floor select fields, move conflicts, masked phone everywhere, search enumeration, request-field rule, check-in |
 
 `rq-fp.js` and `rq-freetext.js` were written for earlier builds. Their F2/F5 checks assume the older design; see the gate doc.

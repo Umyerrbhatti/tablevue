@@ -144,3 +144,12 @@ Maya's suites: test-mvp 39, PDPL 52, server-flow 44, embed 17, dismiss 6, print 
 ### Messaging: karim/mvp-messaging-checkin-create @ 0073161 (C-a..C-e)
 
 run_all 550/0. Messaging suite **54/0** with the new MS78 (queued time = booking start in the restaurant time zone, caller's value ignored; 21:19 Riyadh vs a caller-supplied "20:00"). MS78 is red on 46e27a5 (it stored "20:00"), so the case catches the regression.
+
+### UI: feat/mvp-floor-search-checkin @ 431ab26 (gap 1, colour never the only signal)
+
+Maya's suites: test-mvp 40, PDPL 52, server-flow 44, embed 17, dismiss 6, print 8, servers-tab 0, booking 23, parity 9/9, all 0 fail. qa/ui: rq-mvp 19/19, rq-ipad 16/16, rq-gate 9/9, rq-booking 11/11; the stepper holds.
+
+- **New `rq-colour.js`: 8/8 PASS.** Every table shows a glyph and a status word; every aria-label names the status; the legend keys all six glyphs; each status has exactly one glyph, so they stay distinguishable in greyscale. d6a4731 fails 4 of the 8 cases, so the probe tells the two heads apart.
+- **Move-reason mapping: NOT on this head.** `MOVE_REASONS` still sends `host_move` / `combine_tables` / `host_undo_move`, which are outside the server list (MR7 → `invalid_reason_code`). Still open.
+- **Stale `ipad-host.body.html`: still present** (sha 82939f572e73, unchanged). Still open.
+- Pre-existing, not new: rq-fp F2 and rq-freetext F2 (old-design checks); both fail identically on d6a4731.
