@@ -950,9 +950,13 @@ function reqShown(r){return r&&r.request?(reqFlagOpen(r)?REQ_FLAGGED_TXT:r.reque
 function reqBrief(r){return r&&r.request&&reqFlagOpen(r)?REQ_FLAGGED_TXT:''}
 function phoneMasked(p){var d=String(p||'').replace(/\D/g,'');return d.length<4?(d?'••••':'—'):'•••• '+d.slice(-4)}
 function logReveal(ctx,ref){(S.phoneReveals=S.phoneReveals||[]).push({by:PORTAL_USER,at:new Date().toISOString(),ctx:ctx,ref:ref||null})}
+/* Lead (P1b, option B, 8 Dec): manager/owner only. The portal is signed in as a manager; PORTAL_ROLE comes from auth in production. */
+var PORTAL_ROLE='manager';
+function canRevealPhone(){return PORTAL_ROLE==='manager'||PORTAL_ROLE==='owner'}
 function phoneReveal(p,ctx,ref){
   if(!p)return h('span',null,'—');
   var v=h('span',{class:'ph-val',style:'font-family:JetBrains Mono,monospace'},phoneMasked(p)),b;
+  if(!canRevealPhone())return h('span',{class:'ph'},v,h('span',{class:'ph-note',style:'margin-left:8px;font-size:12px;color:var(--muted)'},'Manager can show'));
   b=h('button',{type:'button',class:'tb-btn secondary btn-sm ph-show','aria-label':'Show full phone number',style:'min-height:32px;margin-left:8px',onclick:function(e){e.stopPropagation();logReveal(ctx,ref);v.textContent=p;b.remove()}},'Show');
   return h('span',{class:'ph'},v,b);
 }

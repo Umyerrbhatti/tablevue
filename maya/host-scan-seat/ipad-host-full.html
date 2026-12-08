@@ -13862,9 +13862,13 @@ function reqShown(r){return r&&r.request?(reqFlagOpen(r)?REQ_FLAGGED_TXT:r.reque
 function reqBrief(r){return r&&r.request&&reqFlagOpen(r)?REQ_FLAGGED_TXT:''}                       // every other surface
 function phoneMasked(p){var d=String(p||'').replace(/\D/g,'');return d.length<4?(d?'••••':'—'):'•••• '+d.slice(-4)}
 function logReveal(ctx,ref){(S.phoneReveals=S.phoneReveals||[]).push({by:S.user.id,at:new Date().toISOString(),ctx:ctx,ref:ref||null});log('Phone shown ('+ctx+') by '+S.user.id)}
+/* Lead (P1b, option B, 8 Dec): only a manager or owner can reveal the full number; hosts see it masked and ask a manager. */
+function canRevealPhone(){return !!S.user&&(S.user.role==='manager'||S.user.role==='owner')}
+var PH_MGR_TXT='Manager can show';
 function phoneReveal(p,ctx,ref){
   if(!p)return h('span',{class:'mono'},'—');
   var v=h('span',{class:'mono ph-val'},phoneMasked(p)),b;
+  if(!canRevealPhone())return h('span',{class:'ph',style:'display:inline-flex;gap:8px;align-items:center'},v,h('span',{class:'ph-note',style:'font-size:12px;color:var(--muted)'},PH_MGR_TXT));
   b=h('button',{type:'button',class:'btn sm ph-show','aria-label':'Show full phone number',onclick:function(e){e.stopPropagation();logReveal(ctx,ref);v.textContent=p;b.remove()}},'Show');
   return h('span',{class:'ph',style:'display:inline-flex;gap:8px;align-items:center'},v,b);
 }
@@ -13872,6 +13876,7 @@ function phoneReveal(p,ctx,ref){
 function phoneEditGate(inp,p,ctx,ref){
   if(!p)return inp;
   inp.value=phoneMasked(p);inp.readOnly=true;inp.setAttribute('data-masked','1');
+  if(!canRevealPhone())return h('div',{style:'display:flex;gap:8px;align-items:center'},inp,h('span',{class:'ph-note',style:'font-size:12px;color:var(--muted)'},PH_MGR_TXT));
   var b=h('button',{type:'button',class:'btn sm ph-edit',onclick:function(){logReveal(ctx,ref);inp.value=p;inp.readOnly=false;inp.removeAttribute('data-masked');b.remove();inp.focus()}},'Show to edit');
   return h('div',{style:'display:flex;gap:8px;align-items:center'},inp,b);
 }
