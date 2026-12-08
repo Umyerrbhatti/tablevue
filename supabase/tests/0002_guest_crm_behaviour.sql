@@ -99,7 +99,9 @@ select 'T18 hostA sees reservations: ' || count(*) || ' (expect 4, all at A)' fr
 select 'T19 hostA sees Cielo reservation: ' || count(*) from reservations where restaurant_id='20000000-0000-0000-0000-00000000000b';
 select 'T20 hostA sees guest Leilani: ' || count(*) from guests;
 update reservations set guest_request='Severe lactose intolerance. No butter.' where id='60000000-0000-0000-0000-000000000001';
+reset role;   -- 0007ab (P-2): guest_request columns are not client-readable; check as owner
 select 'T21 original frozen: ' || (guest_request_original = 'Severe lactose intolerance, please check all sauces.') || ', edited_by set: ' || (guest_request_edited_by is not null) from reservations where id='60000000-0000-0000-0000-000000000001';
+set role authenticated; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000a3',false);
 select 'T22 hostA reads audit_log rows: ' || count(*) || ' (expect 0, manager+)' from audit_log;
 with d as (delete from guest_tags where guest_id='50000000-0000-0000-0000-000000000001' returning 1) select 'T23 hostA removed Allergy guest tag rows: ' || count(*) || ' (expect 0)' from d;
 do $$ begin
