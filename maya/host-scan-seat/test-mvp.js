@@ -33,7 +33,7 @@ const FILE = path.resolve(process.argv[2] || path.join(__dirname, 'ipad-host-ful
   let st = await p.evaluate(fx => { const r = __T.S.res.find(x => x.id === fx.id); return { t: r.tables.join('+'), dirty: __T.tbl(fx.from).dirty, log: r.log[0].txt, st: r.status }; }, fx);
   ok('1 moved via move_reservation_tables: tables updated, old table needs cleaning, status unchanged, logged', st.t === fx.to && st.dirty === true && st.st === 'seated' && /move_reservation_tables/.test(st.log), JSON.stringify(st));
   const call = await p.evaluate(() => (__T.S.moveCalls || []).slice(-1)[0]);
-  ok('1 request matches move_reservation_tables(p_reservation, p_table_ids, p_idempotency_key, p_reason_code); flag off = stub', call && Object.keys(call).join(',') === 'p_reservation,p_table_ids,p_idempotency_key,p_reason_code' && call.p_reason_code === 'host_move' && (await p.evaluate(() => window.MOVE_LIVE)) === false, JSON.stringify(call));
+  ok('1 request matches move_reservation_tables(p_reservation, p_table_ids, p_idempotency_key, p_reason_code); flag off = stub', call && Object.keys(call).join(',') === 'p_reservation,p_table_ids,p_idempotency_key,p_reason_code' && call.p_reason_code === 'service_flow' && (await p.evaluate(() => window.MOVE_LIVE)) === false, JSON.stringify(call));
   ok('1 undo bar after a move', /moved to/.test(await p.textContent('#undo')));
   await p.click('#undo button'); await p.waitForTimeout(80);
   st = await p.evaluate(fx => __T.S.res.find(x => x.id === fx.id).tables.join('+'), fx);
@@ -45,14 +45,19 @@ const FILE = path.resolve(process.argv[2] || path.join(__dirname, 'ipad-host-ful
   ok('1 combine: confirm strip "Seat <guest> at A+B?"', (await p.textContent('.seatbar')).includes(`Seat Mover Guest at ${fx.from}+${fx.to}?`));
   await p.click('#move-go'); await p.waitForTimeout(60);
   ok('1 combined tables saved', (await p.evaluate(fx => __T.S.res.find(x => x.id === fx.id).tables.join('+'), fx)) === fx.from + '+' + fx.to);
+  const rc = await p.evaluate(async fx => { const { S, HostAPI, newKey } = __T; const r = S.res.find(x => x.id === fx.id); const comb = (S.moveCalls || []).slice(-1)[0].p_reason_code;
+    const undo = S.moveCalls.find(c => c.p_reason_code === 'staff_error') ? 'staff_error' : null;
+    const old = await Promise.all(['host_move', 'combine_tables', 'host_undo_move'].map(c => HostAPI.moveTable(r, r.tables.slice(), newKey(), c).then(() => 'ok', e => e.message)));
+    return { comb, undo, old }; }, fx);
+  ok('1 reason codes from the server list: move service_flow, combine combine_party, undo staff_error; old codes refused', rc.comb === 'combine_party' && rc.undo === 'staff_error' && rc.old.every(x => x === 'invalid_reason_code'), JSON.stringify(rc));
   await p.evaluate(() => document.getElementById('undo').classList.remove('on'));
   // server rules for move_table
   const rules = await p.evaluate(async fx => { const { S, HostAPI, newKey, TODAY, R } = __T; const r = S.res.find(x => x.id === fx.id);
-    const k = newKey(); const a = await HostAPI.moveTable(r, [fx.from], k, 'host_move').then(x => x.result, e => e.message); const rep = await HostAPI.moveTable(r, [fx.from], k, 'host_move').then(x => x.result, e => e.message);
-    const cf = await HostAPI.moveTable(r, [fx.to], k, 'host_move').then(x => x.result, e => e.message);
-    const occ = fx.occ ? await HostAPI.moveTable(r, [fx.occ], newKey(), 'host_move').then(x => x.result, e => e.message) : 'table_occupied';
-    const c = R(TODAY, S.now + 60, 'Not Seated', '', 2, [], 'confirmed', {}); const ns = await HostAPI.moveTable(c, [fx.to], newKey(), 'host_move').then(x => x.result, e => e.message);
-    const big = R(TODAY, S.now - 10, 'Big Party', '', 12, [fx.from], 'seated', {}); big.arrived = 12; const tiny = await HostAPI.moveTable(big, [fx.to], newKey(), 'host_move').then(x => x.result, e => e.message); big.status = 'completed';
+    const k = newKey(); const a = await HostAPI.moveTable(r, [fx.from], k, 'service_flow').then(x => x.result, e => e.message); const rep = await HostAPI.moveTable(r, [fx.from], k, 'service_flow').then(x => x.result, e => e.message);
+    const cf = await HostAPI.moveTable(r, [fx.to], k, 'service_flow').then(x => x.result, e => e.message);
+    const occ = fx.occ ? await HostAPI.moveTable(r, [fx.occ], newKey(), 'service_flow').then(x => x.result, e => e.message) : 'table_occupied';
+    const c = R(TODAY, S.now + 60, 'Not Seated', '', 2, [], 'confirmed', {}); const ns = await HostAPI.moveTable(c, [fx.to], newKey(), 'service_flow').then(x => x.result, e => e.message);
+    const big = R(TODAY, S.now - 10, 'Big Party', '', 12, [fx.from], 'seated', {}); big.arrived = 12; const tiny = await HostAPI.moveTable(big, [fx.to], newKey(), 'service_flow').then(x => x.result, e => e.message); big.status = 'completed';
     return { a, rep, cf, occ, ns, tiny }; }, fx);
   ok('1 move_reservation_tables rules: moves, replays same key, conflict on reuse, refuses occupied / not seated / too few seats',
     rules.a === 'moved' && rules.rep === 'replay' && rules.cf === 'idempotency_conflict' && rules.occ === 'table_occupied' && /only a seated/.test(rules.ns) && rules.tiny === 'not_enough_seats', JSON.stringify(rules));

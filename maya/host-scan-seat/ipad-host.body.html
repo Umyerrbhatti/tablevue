@@ -12946,13 +12946,42 @@ function applyArrivedCount(r,delta,method,reason){
   else if(r.arrived===0&&before>0&&r.status==='arrived')applyStatus(r,'confirmed');
   else render();
 }
+/* stable per-iPad id for the check-in lockout (p_device_id, ≤64 chars) */
+function deviceId(){
+  if(S.deviceId)return S.deviceId;var id=null;
+  try{id=localStorage.getItem('tv_device_id')}catch(e){}
+  if(!id){id='ipad-'+newKey().slice(0,16);try{localStorage.setItem('tv_device_id',id)}catch(e){}}
+  return S.deviceId=id;
+}
+function checkInRequest(token,count,key){
+  var q={p_restaurant_id:S.restaurantId||'kilo-jeddah',p_token:token};
+  if(count!=null){q.p_count=count;q.p_idempotency_key=key;q.p_device_id=deviceId()}
+  return q;
+}
+function ciFail(){var now=Date.now();S.ciFails=(S.ciFails||[]).filter(function(f){return now-f.t<60000});S.ciFails.push({t:now,by:S.user.id,dev:deviceId()});
+  var mine=S.ciFails.filter(function(f){return f.by===S.user.id||f.dev===deviceId()});if(mine.length>=5)S.ciLockUntil=now+30000}
+function ciLockLeft(){return S.ciLockUntil&&Date.now()<S.ciLockUntil?Math.ceil((S.ciLockUntil-Date.now())/1000):0}
+/* locked UI: countdown, controls disabled, no early retry */
+function ciLockUI(sec,msgEl,els){
+  els=(els||[]).filter(Boolean);els.forEach(function(e){e.disabled=true});clearInterval(S.ciLockTimer);
+  var until=Date.now()+Math.max(1,+sec||30)*1000;   // server's retry_after_s is the authority; never retry early
+  function tick(){var left=Math.ceil((until-Date.now())/1000);
+    if(left<=0){clearInterval(S.ciLockTimer);els.forEach(function(e){e.disabled=false});if(msgEl){msgEl.textContent='You can try a code again.';msgEl.style.color='var(--ok)'}return}
+    if(msgEl){msgEl.textContent='Too many codes that did not match. Check-in is paused for '+left+' s, or find the booking by name.';msgEl.style.color='var(--bad)'}}
+  tick();S.ciLockTimer=setInterval(tick,1000);
+}
 var HostAPI={
   // rpc('check_in_by_token',{p_restaurant_id,p_token}) → payload (lookup only)
   // rpc('check_in_by_token',{p_restaurant_id,p_token,p_count,p_idempotency_key,p_device_id}) → arrived|partial|over_party…
+  /* Karim's contract (docs/checkin/CHECKIN_CONTRACT.md @ 46e27a5): lookup {p_restaurant_id,p_token};
+     confirm adds p_count (arriving now), p_idempotency_key (new per Confirm tap, reused on retry), p_device_id.
+     Server lockout: 5 not_found within 60 s by the same user or device → {result:'locked',retry_after_s} for 30 s. */
   checkInByToken:function(token,count,key){
     var code=String(token||'').trim().toUpperCase();
+    (S.ciCalls=S.ciCalls||[]).push(checkInRequest(code,count,key));
+    var lk=ciLockLeft();if(lk>0)return Promise.resolve({result:'locked',retry_after_s:lk});
     var r=S.res.filter(function(x){return x.token&&x.token.toUpperCase()===code})[0];
-    if(!r||r.status==='cancelled'||r.status==='no_show')return Promise.resolve({result:'not_found'});
+    if(!r||r.status==='cancelled'||r.status==='no_show'){ciFail();return Promise.resolve({result:'not_found'})}
     if(r.arrived===0&&r.date!==TODAY)return Promise.resolve({result:'wrong_day',booking_date:r.date});
     var st=checkinState(r);
     if(count==null)return Promise.resolve(checkinPayload(r,st));
@@ -13073,21 +13102,23 @@ function arrivalSheet(r,o){
   var cnt=h('b',{id:'arr-n',style:'min-width:30px;text-align:center;font-size:18px'},String(n));
   var go=h('button',{class:'btn p',id:'gs-arrive'},'');
   function sync(){cnt.textContent=String(n);go.textContent=n===remaining?(r.arrived?'Mark remaining '+n+' arrived':'Mark all '+n+' arrived'):'Mark '+n+' of '+remaining+' arrived'}
-  var minus=h('button',{type:'button','aria-label':'Fewer arriving now',onclick:function(){if(n>1){n--;sync()}}},'−');
-  var plus=h('button',{type:'button','aria-label':'More arriving now',onclick:function(){if(n<remaining){n++;sync()}}},'+');
+  var minus=h('button',{type:'button','aria-label':'Fewer arriving now',onclick:function(){if(n>1){n--;key=newKey();sync()}}},'−');   // new key only when the count changes
+  var plus=h('button',{type:'button','aria-label':'More arriving now',onclick:function(){if(n<remaining){n++;key=newKey();sync()}}},'+');
   var err=h('div',{class:'ferr',role:'alert'});
   go.addEventListener('click',function(){
     go.disabled=true;
     var p=o.token?HostAPI.checkInByToken(o.token,n,key):HostAPI.recordArrival(r,n,key);
     p.then(function(res){
+      if(res&&res.result==='locked'){ciLockUI(res.retry_after_s,err,[go]);return}
       if(res&&['arrived','partial','already_arrived','seated'].indexOf(res.result)<0&&res.result!=='ready'){go.disabled=false;err.textContent=arrivalMsg(res,r);return}
       closeModal();afterArrival(r,n);
     },function(e){go.disabled=false;err.textContent=e.message});
   });
   sync();
-  openModal('Guest · '+r.name,[
+  var shownName=o.token?r.name.split(' ')[0]:r.name;   // contract: first name only on the code path
+  openModal('Guest · '+shownName,[
     h('div',{class:'gsheet'},h('dl',{class:'kv'},
-      h('dt',null,'Name'),h('dd',null,r.name),
+      h('dt',null,'Name'),h('dd',null,shownName),
       h('dt',null,'Party'),h('dd',null,r.party+' guests'+(r.arrived?' · '+r.arrived+' of '+r.party+' already here':'')),
       h('dt',null,'Time'),h('dd',null,fmt(r.start)+(r.date!==TODAY?' · '+dlabel(r.date):'')),
       h('dt',null,'Status'),h('dd',null,stBadge(r)),
@@ -13102,7 +13133,8 @@ function arrivalSheet(r,o){
 function arrivalMsg(res,r){
   return {not_found:'No booking matches this code.',wrong_day:'This booking is for '+dlabel(res.booking_date||'')+', not today.',not_confirmed:'This booking is not confirmed yet. Confirm it first.',
     completed:'This visit is already completed.',over_party:'That is more guests than the booking ('+(r?r.party:'')+').',idempotency_conflict:'This check-in was already sent with a different count. Reopen the guest and try again.',
-    already_arrived:'All guests have already arrived.',seated:(r?r.name:'Guest')+' is already seated.'}[res.result]||res.result;
+    already_arrived:'All guests have already arrived.',seated:(r?r.name.split(' ')[0]:'Guest')+' is already seated.',
+    locked:'Too many codes that did not match. Check-in is paused for '+(res.retry_after_s||30)+' s.'}[res.result]||res.result;
 }
 function afterArrival(r,n){
   S.qtab='arrived';startSeating(r);
@@ -13516,12 +13548,12 @@ function openTable(id){
     h('div',{class:'row',style:'align-items:center'},
       h('span',{class:'badge',style:'background:'+stColor(a.st)+'22;color:'+stColor(a.st)},stLabel(a.st)),
       h('span',{style:'color:var(--muted)'},t.seats+' seats · '+SECT[t.section]+' · '+t.view)),
-    cur?h('div',{class:'card'},h('div',{class:'lbl'},'Current / next'),
-      h('b',null,cur.name+' · '+cur.party),
-      h('div',{style:'color:var(--muted);font-size:12px;margin-top:2px'},fmt(cur.start)+' · '+ST[cur.status].l+(cur.tables.length>1?' · combined '+cur.tables.join('+'):'')),
-      reqBrief(cur)?h('div',{style:'margin-top:6px;color:#8db6f7;font-size:12px'},'✎ '+reqBrief(cur)):null,cur.tags.length?h('div',{style:'margin-top:6px'},cur.tags.map(tagChip)):null,
+    cur?h('div',{class:'card tp-cur'},h('div',{class:'lbl'},'Current / next'),
+      h('b',null,cur.name.split(' ')[0]+' · '+cur.party+' guests'),
+      h('div',{style:'color:var(--muted);font-size:12px;margin-top:2px'},ST[cur.status].l+(cur.seatedAt!=null&&cur.status==='seated'?' · seated '+fmt(cur.seatedAt):' · '+fmt(cur.start))+(cur.tables.length>1?' · combined '+cur.tables.join('+'):'')),
+      allergyCount(cur)?h('div',{style:'margin-top:6px'},h('span',{class:'chip al'},'! '+allergyCount(cur)+' allergy '+(allergyCount(cur)>1?'markers':'marker')+(reqFlagOpen(cur)?' · request flagged':''))):null,
       h('div',{class:'row',style:'margin-top:8px'},h('button',{class:'btn sm p',onclick:function(){closeModal();openRes(cur.id)}},'Open reservation'))):null,
-    rs.length?h('div',null,h('div',{class:'lbl'},'Today on this table'),rs.map(function(r){return h('div',{class:'logi',style:'cursor:pointer',onclick:function(){closeModal();openRes(r.id)}},h('span',null,fmt(r.start)),h('span',null,r.name+' · '+r.party+' · '+ST[r.status].l))})):h('div',{style:'color:var(--muted);font-size:12px'},'No reservations on this table.'),
+    rs.length?h('div',null,h('div',{class:'lbl'},'Today on this table'),rs.map(function(r){return h('div',{class:'logi',style:'cursor:pointer',onclick:function(){closeModal();openRes(r.id)}},h('span',null,fmt(r.start)),h('span',null,r.name.split(' ')[0]+' · '+r.party+' · '+ST[r.status].l+(allergyCount(r)?' · ! '+allergyCount(r):'')))})):h('div',{style:'color:var(--muted);font-size:12px'},'No reservations on this table.'),
     h('div',null,h('div',{class:'lbl'},'Server'),h('select',{class:'in',onchange:function(){t.server=this.value;log(t.id+' assigned to '+srv(t.server).name);toast(t.id+' → '+srv(t.server).name);render()}},SERVERS.map(function(s){return h('option',{value:s.id,selected:s.id===t.server},s.name)})))
   ];
   var foot=[];
@@ -13546,6 +13578,11 @@ function assignRes(t){
 }
 function stColor(s){return {free:'#3DB87A',reserved:'#E8773F',seated:'#5B9CF6',dirty:'#C7B33D',blocked:'#77716B'}[s]}
 function stLabel(s){return {free:'Available',reserved:'Reserved',seated:'Occupied',dirty:'Needs cleaning',blocked:'Out of service'}[s]}
+/* Colour is never the only signal (Layla's prototype, gap 1): every table state has a glyph + word, on the tile, legend and aria-label. */
+var ST_GLYPH={free:'○',reserved:'◐',arrived:'▲',seated:'●',dirty:'◍',blocked:'✕'};
+function stKey(a){return a.st==='reserved'&&a.res&&a.res.status==='arrived'?'arrived':a.st}
+function stGlyph(a){return ST_GLYPH[stKey(a)]}
+function stWord(a){return stKey(a)==='arrived'?'Arrived, waiting':stLabel(a.st)}
 function srv(id){return SERVERS.filter(function(s){return s.id===id})[0]}
 
 /* ───────── drawer ───────── */
@@ -13829,17 +13866,56 @@ function reqShown(r){return r&&r.request?(reqFlagOpen(r)?REQ_FLAGGED_TXT:r.reque
 function reqBrief(r){return r&&r.request&&reqFlagOpen(r)?REQ_FLAGGED_TXT:''}                       // every other surface
 function phoneMasked(p){var d=String(p||'').replace(/\D/g,'');return d.length<4?(d?'••••':'—'):'•••• '+d.slice(-4)}
 function logReveal(ctx,ref){(S.phoneReveals=S.phoneReveals||[]).push({by:S.user.id,at:new Date().toISOString(),ctx:ctx,ref:ref||null});log('Phone shown ('+ctx+') by '+S.user.id)}
-function phoneReveal(p,ctx,ref){
+/* Lead (P1b, option B, 8 Dec): only a manager or owner can reveal the full number; hosts see it masked and ask a manager. */
+function canRevealPhone(){return !!S.user&&(S.user.role==='manager'||S.user.role==='owner')}
+var PH_MGR_TXT='Manager can show';
+/* Reveal contract (Idris 0007aa @701b530; lead approved 8 Dec). Production never holds the full number client-side:
+   display uses phone_last4 / has_email; the full number comes only from the server, which audits it.
+     booking:  rpc('reveal_guest_phone',  {p_reservation_id})            — no reason
+     guest:    rpc('reveal_guest_contact',{p_guest_id, p_reason})        — reason from REVEAL_REASONS
+   → {result:'ok', phone, email} for a manager/owner; {result:'not_found'} (HTTP 200) otherwise → "not available".
+   Bad reason → 22023 invalid_reason_code. REVEAL_RPC_LIVE stays false until 0007aa is pushed and approved. */
+var REVEAL_RPC_LIVE=false;
+var REVEAL_REASONS=[['call_guest','Call the guest'],['confirm_booking','Confirm the booking'],['service_recovery','Service recovery'],['guest_request','Guest asked'],['data_request','Data request']];
+function revealRequest(t){return t.res?{fn:'reveal_guest_phone',args:{p_reservation_id:t.res}}:{fn:'reveal_guest_contact',args:{p_guest_id:t.guest,p_reason:t.reason}}}
+HostAPI.revealContact=function(t,stubPhone){   // stubPhone: prototype data only; production ignores it
+  var q=revealRequest(t);(S.revealCalls=S.revealCalls||[]).push(q);
+  if(REVEAL_RPC_LIVE)return Promise.reject(new Error(q.fn+' is not wired in this prototype'));   // production: supabase.rpc(q.fn, q.args)
+  if(q.fn==='reveal_guest_contact'&&!REVEAL_REASONS.some(function(x){return x[0]===t.reason}))return Promise.reject(new Error('invalid_reason_code'));
+  if(!canRevealPhone()||!stubPhone)return Promise.resolve({result:'not_found'});
+  return Promise.resolve({result:'ok',phone:stubPhone,email:null});
+};
+/* target: {res:reservationId} or {guest:guestId}. A guest-level reveal asks for a reason first. */
+function revealFlow(target,p,ctx,ref,anchor,done){
+  function go(reason){
+    var t=target.res?{res:target.res}:{guest:target.guest,reason:reason};
+    HostAPI.revealContact(t,p).then(function(x){
+      if(x&&x.result==='ok'&&x.phone){logReveal(ctx,ref);done(x.phone)}
+      else{anchor.replaceWith(h('span',{class:'ph-note',role:'status',style:'font-size:12px;color:var(--muted)'},'Not available'))}
+    },function(e){toast('Could not show the number: '+e.message)});
+  }
+  if(target.res)return go();
+  var sel=h('select',{class:'in ph-reason','aria-label':'Reason for showing the number',style:'max-width:180px;padding:5px 8px;font-size:12px'},
+    [h('option',{value:''},'Reason…')].concat(REVEAL_REASONS.map(function(x){return h('option',{value:x[0]},x[1])})));
+  var ok=h('button',{type:'button',class:'btn sm ph-go',disabled:true,onclick:function(e){e.stopPropagation();go(sel.value)}},'Show');
+  sel.onchange=function(){ok.disabled=!sel.value};
+  var box=h('span',{class:'ph-ask',style:'display:inline-flex;gap:6px;align-items:center'},sel,ok);anchor.replaceWith(box);anchor=box;sel.focus();
+}
+function phoneReveal(p,ctx,ref,target){
   if(!p)return h('span',{class:'mono'},'—');
+  target=target||{res:ref};
   var v=h('span',{class:'mono ph-val'},phoneMasked(p)),b;
-  b=h('button',{type:'button',class:'btn sm ph-show','aria-label':'Show full phone number',onclick:function(e){e.stopPropagation();logReveal(ctx,ref);v.textContent=p;b.remove()}},'Show');
+  if(!canRevealPhone())return h('span',{class:'ph',style:'display:inline-flex;gap:8px;align-items:center'},v,h('span',{class:'ph-note',style:'font-size:12px;color:var(--muted)'},PH_MGR_TXT));
+  b=h('button',{type:'button',class:'btn sm ph-show','aria-label':'Show full phone number',onclick:function(e){e.stopPropagation();revealFlow(target,p,ctx,ref,b,function(full){v.textContent=full;var a=document.querySelector('.ph-ask');if(a&&a.parentNode===v.parentNode)a.remove();if(b.parentNode)b.remove()})}},'Show');
   return h('span',{class:'ph',style:'display:inline-flex;gap:8px;align-items:center'},v,b);
 }
-/* editor: masked read-only until "Show to edit" (logged) */
-function phoneEditGate(inp,p,ctx,ref){
+/* editor: masked read-only until "Show to edit" (server reveal, logged) */
+function phoneEditGate(inp,p,ctx,ref,target){
   if(!p)return inp;
+  target=target||{res:ref};
   inp.value=phoneMasked(p);inp.readOnly=true;inp.setAttribute('data-masked','1');
-  var b=h('button',{type:'button',class:'btn sm ph-edit',onclick:function(){logReveal(ctx,ref);inp.value=p;inp.readOnly=false;inp.removeAttribute('data-masked');b.remove();inp.focus()}},'Show to edit');
+  if(!canRevealPhone())return h('div',{style:'display:flex;gap:8px;align-items:center'},inp,h('span',{class:'ph-note',style:'font-size:12px;color:var(--muted)'},PH_MGR_TXT));
+  var b=h('button',{type:'button',class:'btn sm ph-edit',onclick:function(){revealFlow(target,p,ctx,ref,b,function(full){inp.value=full;inp.readOnly=false;inp.removeAttribute('data-masked');var a=inp.parentNode&&inp.parentNode.querySelector('.ph-ask');if(a)a.remove();if(b.parentNode)b.remove();inp.focus()})}},'Show to edit');
   return h('div',{style:'display:flex;gap:8px;align-items:center'},inp,b);
 }
 function tagChip(t){return h('span',{class:'chip'+(t==='VIP'?' vip':t==='Allergy'?' al':'')},t)}
@@ -13957,7 +14033,7 @@ function floorSVG(o){
     var sc=o.seatClass?o.seatClass(t):null,fitOk=sc==='fit'||sc==='small',picked=o.seatSel&&o.seatSel.indexOf(t.id)>=0;
     if(sc==='fit')stroke='#3DB87A';else if(sc==='small')stroke='#E8B55A';
     if(picked)stroke='#F0EBE0';
-    var g=sv('g',{class:'tbl','data-tid':t.id,opacity:dim?'.22':'1',onclick:function(){if(S.suppressClick)return;o.onTable(t)},role:'button',tabindex:'0','aria-label':'Table '+t.id+', '+t.seats+' seats'+(o.seatFor?(picked?', selected':sc==='fit'?', available for this party':sc==='small'?', too small alone, can combine':', not available'):''),'data-seat':sc||'',
+    var g=sv('g',{class:'tbl','data-tid':t.id,opacity:dim?'.22':'1',onclick:function(){if(S.suppressClick)return;o.onTable(t)},role:'button',tabindex:'0','aria-label':'Table '+t.id+', '+stWord(a)+(a.res&&a.st!=='blocked'?' ('+a.res.name.split(' ')[0]+')':'')+', '+t.seats+' seats'+(o.seatFor?(picked?', selected':sc==='fit'?', available for this party':sc==='small'?', too small alone, can combine':', not available'):''),'data-seat':sc||'',
       onkeydown:function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();o.onTable(t)}}});
     g.appendChild(sv('circle',{cx:t.x,cy:t.y,r:Math.max(t.r+9,24),fill:'transparent','pointer-events':'all'}));   // ≥44px touch target on iPad
     for(var i=0;i<t.seats;i++){var ang=Math.PI*2*i/t.seats-Math.PI/2;g.appendChild(sv('circle',{cx:t.x+(t.r+6)*Math.cos(ang),cy:t.y+(t.r+6)*Math.sin(ang),r:2.6,fill:'#4a4642'}))}
@@ -13969,6 +14045,7 @@ function floorSVG(o){
     else if(a.st==='reserved')sub=fmtS(a.res.start);
     else if(a.st==='free')sub=t.seats+'';
     else if(a.st==='dirty')sub='clean';else sub='✕';
+    if(o.mode!=='server'&&a.st!=='blocked'){sub=stGlyph(a)+' '+sub;if(sub.length>11&&a.st==='seated')sub=sub.replace(/ \S+$/,'')}   // long names: keep glyph + first name; seated time stays in the popup
     var t2=sv('text',{x:t.x,y:t.y+9,'text-anchor':'middle',fill:'#bdb6ab','font-size':'7.5','font-family':'JetBrains Mono'});t2.textContent=sub;g.appendChild(t2);
     if(a.res&&isLate(a.res)&&o.mode!=='server')g.appendChild(sv('circle',{cx:t.x+t.r-3,cy:t.y-t.r+3,r:4,fill:'#E05252'}));
     if(a.res&&o.mode!=='server'&&a.st!=='blocked'&&occasionOf(a.res)){
@@ -13998,7 +14075,7 @@ function renderFloor(){
     h('div',{class:'tabs'},secs.map(function(s){return h('button',{class:'tab'+(S.section===s?' on':''),onclick:function(){S.section=s;renderContent()}},s==='all'?'All':SECT[s])})),
     h('div',{class:'tabs'},[['status','Status'],['server','Servers']].map(function(s){return h('button',{class:'tab'+(S.overlay===s[0]?' on':''),onclick:function(){S.overlay=s[0];renderContent()}},s[1])})),
     h('div',{class:'sp'}),
-    h('div',{class:'legend'},[['free','Available'],['reserved','Reserved'],['seated','Occupied'],['dirty','Cleaning'],['blocked','Closed']].map(function(l){return h('span',null,h('i',{class:'dot',style:'background:'+stColor(l[0])}),l[1])}),['A','V','R'].map(function(f){return h('span',null,h('i',{class:'dot',style:'background:'+FLAG[f].c}),FLAG[f].g+' '+FLAG[f].l)})));
+    h('div',{class:'legend',role:'list','aria-label':'Table status key'},[['free','Available'],['reserved','Reserved'],['arrived','Arrived'],['seated','Occupied'],['dirty','Cleaning'],['blocked','Out of service']].map(function(l){return h('span',{role:'listitem'},h('i',{class:'dot','aria-hidden':'true',style:'background:'+stColor(l[0]==='arrived'?'reserved':l[0])}),ST_GLYPH[l[0]]+' '+l[1])}),['A','V','R'].map(function(f){return h('span',null,h('i',{class:'dot',style:'background:'+FLAG[f].c}),FLAG[f].g+' '+FLAG[f].l)})));
   var q=S.q.trim().toLowerCase(),sr=seatTarget(),mv=!sr&&moveTarget();
   if(sr||mv){T=S.viewT=S.now}
   var svg=floorSVG({T:T,mode:S.overlay,seatFor:sr||mv||null,seatClass:sr?function(t){return seatClass(t,sr).c}:mv?function(t){var c=moveClass(t,mv).c;return c==='cur'?null:c}:null,seatSel:sr?(S.seatSel||[]):mv?S.moveFor.sel:null,dim:function(t){
@@ -14092,11 +14169,11 @@ function renderGuests(){
     var tags=h('div',{class:'row'},TAGS.map(function(t){return h('button',{class:'fchip'+(g.tags.indexOf(t)>=0?' on':''),onclick:function(){var i=g.tags.indexOf(t);if(i>=0)g.tags.splice(i,1);else g.tags.push(t);renderContent()}},t)}));
     var notes=h('textarea',{class:'in',rows:2,placeholder:'Seating, drinks, occasions, service notes…',onchange:function(){g.notes=this.value;toast('Preferences saved')}},g.notes);
     var header=h('div',{class:'row',style:'justify-content:space-between;align-items:center;margin-bottom:12px'},
-      h('div',null,h('div',{class:'hd',style:'font-size:20px;font-weight:700'},g.name),h('div',{style:'color:var(--muted);font-size:12px;margin-top:2px'},g.phone?phoneReveal(g.phone,'guest header',g.name):'No phone',g.email?' · '+g.email:'')),
+      h('div',null,h('div',{class:'hd',style:'font-size:20px;font-weight:700'},g.name),h('div',{style:'color:var(--muted);font-size:12px;margin-top:2px'},g.phone?phoneReveal(g.phone,'guest header',g.name,{guest:g.id||g.name.toLowerCase()}):'No phone',g.email?' · '+g.email:'')),
       h('button',{class:'btn p',onclick:function(){resForm({name:g.name,phone:g.phone})}},'Book table'));
     var kpis=h('div',{class:'grid g4',style:'margin-bottom:12px'},[[g.visits,'Visits'],[g.avg?'SAR '+g.avg:'—','Avg check'],[g.last,'Last visit'],[g.rating?'★'.repeat(g.rating):'—','Rating']].map(function(k){return h('div',{class:'card kpi'},h('div',{class:'v',style:k[1]==='Rating'?'color:var(--gold);font-size:16px':''},k[0]),h('div',{class:'k'},k[1]))}));
     var contact=h('div',{class:'card',style:'margin-bottom:12px'},h('h4',null,'Contact'),h('div',{class:'fg'},
-      h('div',null,h('div',{class:'lbl'},'Phone'),phoneEditGate(h('input',{class:'in',value:g.phone||'',placeholder:'+966 5x xxx xxxx',inputmode:'tel','aria-label':'Phone',onchange:function(){var v=this.value.trim();if(v&&v.replace(/\D/g,'').length<7){toast('Enter a valid phone number');this.value=g.phone||'';return}g.phone=v;toast('Contact saved')}}),g.phone,'guest editor',g.name)),
+      h('div',null,h('div',{class:'lbl'},'Phone'),phoneEditGate(h('input',{class:'in',value:g.phone||'',placeholder:'+966 5x xxx xxxx',inputmode:'tel','aria-label':'Phone',onchange:function(){var v=this.value.trim();if(v&&v.replace(/\D/g,'').length<7){toast('Enter a valid phone number');this.value=g.phone||'';return}g.phone=v;toast('Contact saved')}}),g.phone,'guest editor',g.name,{guest:g.id||g.name.toLowerCase()})),
       h('div',null,h('div',{class:'lbl'},'Email'),h('input',{class:'in',type:'email',value:g.email||'',placeholder:'name@email.com','aria-label':'Email',onchange:function(){var v=this.value.trim();if(v&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)){toast('Enter a valid email');this.value=g.email||'';return}g.email=v;toast('Contact saved')}}))));
     var allergyCard=allergyPicker(g);
     var tagCard=h('div',{class:'card',style:'margin-bottom:12px'},h('h4',null,'Tags'),tags,tagAdder(function(n){if(g.tags.indexOf(n)<0)g.tags.push(n);renderContent()}));
@@ -14506,12 +14583,13 @@ function findByCode(code){
   hit.sort(function(a,b){return (a.date===TODAY?0:1)-(b.date===TODAY?0:1)});
   return hit[0]||null;
 }
-function lookupCode(text,msgEl){
+function lookupCode(text,msgEl,ctl){
   var code=codeFromText(text);
   function say(t,ok){if(msgEl){msgEl.textContent=t;msgEl.style.color=ok?'var(--ok)':'var(--bad)'}}
   if(!code){say('No booking matches this code.',false);return}
   HostAPI.checkInByToken(code).then(function(res){
     var r=res.reservation_id&&S.res.filter(function(x){return x.id===res.reservation_id})[0];
+    if(res.result==='locked'){ciLockUI(res.retry_after_s,msgEl,ctl);return}
     if(res.result==='ready'||res.result==='partial'){stopScan();closeModal();arrivalSheet(r,{token:code});return}
     if(res.result==='already_arrived'){say(arrivalMsg(res,r),true);stopScan();closeModal();if(r&&r.status==='arrived')startSeating(r);else openRes(r.id);return}
     if(res.result==='seated'){say(arrivalMsg(res,r),true);stopScan();closeModal();openRes(r.id);return}
@@ -14522,7 +14600,7 @@ function openScan(){
   var msg=h('div',{class:'avail wn',role:'status',style:'margin-top:8px'},'Point the camera at the guest\'s QR code, or type the code.');
   var video=h('video',{playsinline:'',muted:'',style:'width:100%;max-height:300px;background:#000;border-radius:10px;display:none'});
   var canvas=h('canvas',{style:'display:none'});
-  var input=h('input',{class:'in',placeholder:'Code from the QR (e.g. TV7K2Q9M)','aria-label':'Guest code',maxlength:60,onkeydown:function(e){if(e.key==='Enter')lookupCode(input.value,msg)}});
+  var lkBtn,input=h('input',{class:'in',placeholder:'Code from the QR (e.g. TV7K2Q9M)','aria-label':'Guest code',maxlength:60,onkeydown:function(e){if(e.key==='Enter'&&!input.disabled)lookupCode(input.value,msg,[input,lkBtn])}});
   function tick(){
     if(!SCAN.stream)return;
     if(video.readyState===video.HAVE_ENOUGH_DATA){
@@ -14530,12 +14608,12 @@ function openScan(){
       var ctx=canvas.getContext('2d',{willReadFrequently:true});ctx.drawImage(video,0,0);
       var img=ctx.getImageData(0,0,canvas.width,canvas.height);
       var code=jsQR(img.data,img.width,img.height,{inversionAttempts:'dontInvert'});
-      if(code&&code.data&&!SCAN.busy){SCAN.busy=true;lookupCode(code.data,msg);setTimeout(function(){SCAN.busy=false},1500)}
+      if(code&&code.data&&!SCAN.busy&&!ciLockLeft()){SCAN.busy=true;lookupCode(code.data,msg,[input,lkBtn]);setTimeout(function(){SCAN.busy=false},1500)}
     }
     SCAN.raf=requestAnimationFrame(tick);
   }
   openModal('Scan guest QR',[video,canvas,msg,
-    h('div',{class:'lbl'},'Or type the code'),h('div',{class:'row'},input,h('button',{class:'btn sm p',onclick:function(){lookupCode(input.value,msg)}},'Look up'))],
+    h('div',{class:'lbl'},'Or type the code'),h('div',{class:'row'},input,lkBtn=h('button',{class:'btn sm p',id:'scan-go',onclick:function(){lookupCode(input.value,msg,[input,lkBtn])}},'Look up'))],
     [h('button',{class:'btn',onclick:closeModal},'Close')]);
   if(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia){
     navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'},audio:false}).then(function(stream){
@@ -15056,7 +15134,9 @@ function renderServers(){
 
 /* ── shared search: name, phone (digits, ≥3), booking code, table ── */
 function digitsOf(s){return String(s||'').replace(/\D/g,'')}
-function maskPhone(p){var d=digitsOf(p);return d.length<4?(d?'••••':'—'):'•••• '+d.slice(-4)}
+function maskPhone(p){return phoneMasked(p)}
+/* allergy marker count for the floor/table view: never the text (Rami gate) */
+function allergyCount(r){return healthOf(r).length+(reqFlagOpen(r)?1:0)+(flagsOf(r).indexOf('A')>=0&&!healthOf(r).length&&!reqFlagOpen(r)?1:0)}
 function searchRes(q,list){
   q=String(q||'').trim();if(!q)return [];
   var ql=q.toLowerCase(),qd=digitsOf(q),code=codeFromText(q);
@@ -15064,7 +15144,7 @@ function searchRes(q,list){
     var why=null,score=0;
     if(r.token&&code.length>=6&&r.token.toUpperCase()===code){why='code';score=100}
     else if(r.tables.some(function(t){return t.toLowerCase()===ql})){why='table';score=80}
-    else if(qd.length>=3&&digitsOf(r.phone).indexOf(qd)>=0){why='phone';score=60+(digitsOf(r.phone).slice(-qd.length)===qd?10:0)}
+    else if(qd.length>=3&&qd.length<=4&&digitsOf(r.phone).slice(-qd.length)===qd){why='phone';score=70}   // trailing 3-4 digits only: the masked digits can't be found by searching
     else if(r.name.toLowerCase().indexOf(ql)>=0){why='name';score=(r.name.toLowerCase().indexOf(ql)===0?50:40)}
     return why?{r:r,why:why,score:score}:null;
   }).filter(Boolean).sort(function(a,b){return b.score-a.score||a.r.start-b.r.start});
@@ -15079,9 +15159,20 @@ function resRow(x,onPick,extra){
 }
 
 /* ── 1. floor: move / combine a seated party ──
-   Server: proposed rpc('move_table',{p_reservation,p_table_ids,p_idempotency_key}) (Idris) — not on main yet.
-   Rules mirror seat_reservation: booking seated; target tables free, not blocked, not occupied, no conflict; enough seats. */
-HostAPI.moveTable=function(r,ids,key){
+   Server (settled by the lead, 7 Dec): rpc('move_reservation_tables',{p_reservation,p_table_ids,p_idempotency_key,p_reason_code}),
+   Idris is building it with this rule order. Until it lands, MOVE_RPC_LIVE=false and the stub below answers with the same rules:
+   seated only → blocked → occupied → not_enough_seats → table_conflict; same key = replay, other tables = idempotency_conflict.
+   Combine = the same call with the current tables plus the added ones. */
+var MOVE_RPC_LIVE=false;
+/* Server list is authoritative (Idris; lead ruling 8 Dec): guest_request | table_issue | combine_party | staff_error | service_flow */
+var MOVE_REASON_CODES=['guest_request','table_issue','combine_party','staff_error','service_flow'];
+var MOVE_REASONS={move:'service_flow',combine:'combine_party',undo:'staff_error'};
+function moveRequest(r,ids,key,reason){return {p_reservation:r.id,p_table_ids:ids.slice(),p_idempotency_key:key,p_reason_code:reason}}
+HostAPI.moveTable=function(r,ids,key,reason){
+  if(MOVE_RPC_LIVE)return Promise.reject(new Error('move_reservation_tables is not wired in this prototype'));   // production: supabase.rpc('move_reservation_tables', moveRequest(...))
+  reason=reason||MOVE_REASONS.move;   // a plain move is the default; combine/undo pass their own code
+  (S.moveCalls=S.moveCalls||[]).push(moveRequest(r,ids,key,reason));
+  if(MOVE_REASON_CODES.indexOf(reason)<0)return Promise.reject(new Error('invalid_reason_code'));
   if(!ids||!ids.length)return Promise.reject(new Error('no tables chosen'));
   if(!key||key.length<8)return Promise.reject(new Error('idempotency key required'));
   var sig=r.id+'|'+ids.slice().sort().join(','),prev=(S.moveKeys=S.moveKeys||{})[key];
@@ -15096,7 +15187,7 @@ HostAPI.moveTable=function(r,ids,key){
   S.moveKeys[key]=sig;
   var from=r.tables.slice();r.tables=ids.slice();
   from.forEach(function(id){if(ids.indexOf(id)<0)tbl(id).dirty=true});
-  rlog(r,'Moved '+(from.join('+')||'—')+' → '+ids.join('+')+' (move_table)');log(r.name+' moved to '+ids.join('+'));
+  rlog(r,'Moved '+(from.join('+')||'—')+' → '+ids.join('+')+' (move_reservation_tables, '+reason+')');log(r.name+' moved to '+ids.join('+'));
   render();return Promise.resolve({result:'moved',from:from,tables:ids.slice()});
 };
 function moveTarget(){var m=S.moveFor;var r=m&&resById(m.id);return r&&r.status==='seated'?r:null}
@@ -15122,9 +15213,9 @@ function moveReady(r){var ids=moveIds(r);if(!S.moveFor.sel.length)return false;r
 function moveConfirm(){
   var r=moveTarget();if(!r)return;var ids=moveIds(r),from=r.tables.slice();var wasDirty=from.filter(function(id){return tbl(id).dirty});
   if(!S.moveFor.key)S.moveFor.key=newKey();
-  HostAPI.moveTable(r,ids,S.moveFor.key).then(function(res){
+  HostAPI.moveTable(r,ids,S.moveFor.key,MOVE_REASONS[S.moveFor.mode]).then(function(res){
     stopMove();render(true);if(res.result==='replay')return;
-    showUndo(r.name+' moved to '+ids.join('+'),function(){from.forEach(function(id){if(wasDirty.indexOf(id)<0&&ids.indexOf(id)<0)tbl(id).dirty=false});HostAPI.moveTable(r,from,newKey()).then(function(){toast('Move undone · '+r.name+' back at '+from.join('+'))},function(e){toast('Undo not possible: '+e.message)})});
+    showUndo(r.name+' moved to '+ids.join('+'),function(){from.forEach(function(id){if(wasDirty.indexOf(id)<0&&ids.indexOf(id)<0)tbl(id).dirty=false});HostAPI.moveTable(r,from,newKey(),MOVE_REASONS.undo).then(function(){toast('Move undone · '+r.name+' back at '+from.join('+'))},function(e){toast('Undo not possible: '+e.message)})});
   },function(e){S.moveFor.why=e.message;S.moveFor.sel=[];S.moveFor.key=null;renderContent()});
 }
 function moveBar(){
@@ -15209,7 +15300,7 @@ function renderCheckin(){
     if(r.status==='booked'||r.status==='pending'){msg.textContent=r.name+'\'s booking is not confirmed yet. Confirm it first, then check in.';msg.style.color='var(--bad)';return}
     if(r.status==='seated'||r.status==='completed'){openRes(r.id);return}
     if(r.status==='arrived'&&r.arrived>=r.party){startSeating(r);return}
-    if(code)return HostAPI.checkInByToken(code).then(function(x){if(x.result==='ready'||x.result==='partial')arrivalSheet(r,{token:code});else{msg.textContent=arrivalMsg(x,r);msg.style.color='var(--bad)'}});
+    if(code)return HostAPI.checkInByToken(code).then(function(x){if(x.result==='locked')return ciLockUI(x.retry_after_s,msg,[inp]);if(x.result==='ready'||x.result==='partial')arrivalSheet(r,{token:code});else{msg.textContent=arrivalMsg(x,r);msg.style.color='var(--bad)'}});
     arrivalSheet(r,{desk:true});
   }
   function draw(){
