@@ -33,14 +33,17 @@ select pg_temp.chk('GC06 host reads the safe columns: name, last 4, has_email',
   (select full_name || '/' || phone_last4 || '/' || has_email from guests), 'Layla Haddad/4321/true');
 update guests set phone_e164 = '+966500009999';
 select pg_temp.chk('GC07 host can still correct a phone number (column UPDATE kept)', (select phone_last4 from guests), '9999');
-select pg_temp.chk('GC08 host cannot reveal contact', public.reveal_guest_contact((select id from guests))->>'result', 'not_found');
+select pg_temp.chk('GC08 host cannot reveal contact', public.reveal_guest_contact((select id from guests), 'call_guest')->>'result', 'not_found');
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000a4',false) \g /dev/null
 select pg_temp.chk('GC09 manager of an unrelated restaurant cannot reveal',
-  public.reveal_guest_contact((select id from guests where full_name = 'Layla Haddad' limit 1))->>'result', 'not_found');
+  public.reveal_guest_contact((select id from guests where full_name = 'Layla Haddad' limit 1), 'call_guest')->>'result', 'not_found');
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000a6',false) \g /dev/null
 select pg_temp.chk('GC10 manager reveals phone and email',
-  (select (j->>'phone') || '/' || (j->>'email') from public.reveal_guest_contact((select id from guests)) j), '+966500009999/layla@example.com');
+  (select (j->>'phone') || '/' || (j->>'email') from public.reveal_guest_contact((select id from guests), 'call_guest') j), '+966500009999/layla@example.com');
+do $$ begin perform public.reveal_guest_contact((select id from guests), 'curious'); raise notice 'GC13 FAIL';
+exception when sqlstate '22023' then raise notice 'GC13 PASS reveal needs a valid reason code'; end $$;
 reset role;
+select pg_temp.chk('GC14 audit rows carry the reason code', (select string_agg(distinct changes->>'reason_code', ',') from audit_log where table_name='contact_reveal'), 'call_guest');
 select pg_temp.chk('GC11 reveals audited (ACCESS 1, DENIED 2) without the values',
   (select count(*) filter (where action='ACCESS') || '/' || count(*) filter (where action='DENIED') || '/' || bool_or(changes::text ~ '96650|layla@')::text
      from audit_log where table_name='contact_reveal'), '1/2/false');
