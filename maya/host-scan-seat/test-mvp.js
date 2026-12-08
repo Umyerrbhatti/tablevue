@@ -141,6 +141,17 @@ const FILE = path.resolve(process.argv[2] || path.join(__dirname, 'ipad-host-ful
     ok('a11y ' + v + ': all controls ≥44px tall', small.length === 0, small.join(',')); }
   await p.setViewportSize({ width: 768, height: 1024 }); await p.click('#rail .rl[aria-label="Dashboard"]'); await p.waitForTimeout(60);
   ok('a11y Dashboard at 768px: no horizontal overflow', await p.evaluate(() => document.documentElement.scrollWidth - innerWidth) <= 1);
+  // gap 1 (Layla prototype): colour is never the only table-status signal
+  const g1 = await p.evaluate(() => { const { S, render } = __T; document.getElementById('overlay').classList.remove('on'); S.view = 'floor'; S.moveFor = null; render(true);
+    const G = { free: '○', reserved: '◐', arrived: '▲', seated: '●', dirty: '◍' }, W = { free: 'Available', reserved: 'Reserved', arrived: 'Arrived', seated: 'Occupied', dirty: 'Needs cleaning', blocked: 'Out of service' };
+    const seen = {}, bad = [];
+    document.querySelectorAll('g.tbl').forEach(g => { const al = g.getAttribute('aria-label'); const sub = g.querySelectorAll('text')[1].textContent;
+      const k = Object.keys(W).find(k => al.includes(', ' + W[k])); if (!k) { bad.push(al); return; } seen[k] = 1;
+      if (k !== 'blocked' && !sub.startsWith(G[k] + ' ')) bad.push(al + ' / ' + sub); if (k === 'blocked' && sub !== '✕') bad.push(al + ' / ' + sub); });
+    const leg = [...document.querySelectorAll('.legend [role=listitem]')].map(e => e.textContent);
+    const legOk = ['○ Available', '◐ Reserved', '▲ Arrived', '● Occupied', '◍ Cleaning', '✕ Out of service'].every(x => leg.includes(x));
+    return { bad: bad.slice(0, 3), seen: Object.keys(seen).sort().join(','), legOk, leg }; });
+  ok('gap1 every table tile has glyph + status word in aria-label (free/reserved/seated/dirty/blocked seen), legend has glyphs', !g1.bad.length && g1.legOk && /blocked/.test(g1.seen) && /dirty/.test(g1.seen) && /free/.test(g1.seen) && /seated/.test(g1.seen) && /reserved|arrived/.test(g1.seen), JSON.stringify(g1));
   ok('0 no JS errors', !errs.length, errs[0]);
   await b.close(); console.log('FAILS: ' + res.filter(x => !x).length + ' / ' + res.length);
 })();

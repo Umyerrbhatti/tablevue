@@ -34,7 +34,10 @@ Layla's detailed spec isn't published yet, so this is aligned with her plan and 
 ## Phone reveal (lead, P1b option B, 8 Dec)
 - Only a manager or owner can reveal the full number (Show / Show to edit), and every reveal is logged. Hosts see the masked number with "Manager can show". Gated on `S.user.role`; the portal uses `PORTAL_ROLE` from auth.
 
+## Floor status (Layla prototype, gap 1)
+- Colour is never the only signal: each table shows a glyph + word (○ Available, ◐ Reserved, ▲ Arrived, ● Occupied, ◍ Cleaning, ✕ Out of service) on the tile, in the legend, and in the aria-label (with the first name when booked). On small tables with long names, the seated time moves to the popup.
+
 ## Tests
-- `host-scan-seat/test-mvp.js` 39/39 (adds contract checks: request shape, first name, key reuse on retry, new key on count change, device_id, lockout and unlock; phone search matches trailing 3–4 digits only). Rami's qa/ui/rq-mvp.js 17/17.
+- `host-scan-seat/test-mvp.js` 40/40 (adds contract checks: request shape, first name, key reuse on retry, new key on count change, device_id, lockout and unlock; phone search matches trailing 3–4 digits only). Rami's qa/ui/rq-mvp.js 17/17.
 - Existing suites: test-server-flow 44/44, test-pdpl-health 52/52, embed 17/17, dismiss 6/6, print 8/8, servers-tab 0, parity 9/9, portal pdpl 22/22, v3-regression 0 fails; audits clean (the one 24px Services input was already there).
-- Body sha256 1395d53752e8…; `ipad-mvp.body.patch` is against c96711f, and the live-base patch applies cleanly.
+- Body sha256 282621817de0…; `ipad-mvp.body.patch` is against c96711f, and the live-base patch applies cleanly.

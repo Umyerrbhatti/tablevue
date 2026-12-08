@@ -13579,6 +13579,11 @@ function assignRes(t){
 }
 function stColor(s){return {free:'#3DB87A',reserved:'#E8773F',seated:'#5B9CF6',dirty:'#C7B33D',blocked:'#77716B'}[s]}
 function stLabel(s){return {free:'Available',reserved:'Reserved',seated:'Occupied',dirty:'Needs cleaning',blocked:'Out of service'}[s]}
+/* Colour is never the only signal (Layla's prototype, gap 1): every table state has a glyph + word, on the tile, legend and aria-label. */
+var ST_GLYPH={free:'○',reserved:'◐',arrived:'▲',seated:'●',dirty:'◍',blocked:'✕'};
+function stKey(a){return a.st==='reserved'&&a.res&&a.res.status==='arrived'?'arrived':a.st}
+function stGlyph(a){return ST_GLYPH[stKey(a)]}
+function stWord(a){return stKey(a)==='arrived'?'Arrived, waiting':stLabel(a.st)}
 function srv(id){return SERVERS.filter(function(s){return s.id===id})[0]}
 
 /* ───────── drawer ───────── */
@@ -13995,7 +14000,7 @@ function floorSVG(o){
     var sc=o.seatClass?o.seatClass(t):null,fitOk=sc==='fit'||sc==='small',picked=o.seatSel&&o.seatSel.indexOf(t.id)>=0;
     if(sc==='fit')stroke='#3DB87A';else if(sc==='small')stroke='#E8B55A';
     if(picked)stroke='#F0EBE0';
-    var g=sv('g',{class:'tbl','data-tid':t.id,opacity:dim?'.22':'1',onclick:function(){if(S.suppressClick)return;o.onTable(t)},role:'button',tabindex:'0','aria-label':'Table '+t.id+', '+t.seats+' seats'+(o.seatFor?(picked?', selected':sc==='fit'?', available for this party':sc==='small'?', too small alone, can combine':', not available'):''),'data-seat':sc||'',
+    var g=sv('g',{class:'tbl','data-tid':t.id,opacity:dim?'.22':'1',onclick:function(){if(S.suppressClick)return;o.onTable(t)},role:'button',tabindex:'0','aria-label':'Table '+t.id+', '+stWord(a)+(a.res&&a.st!=='blocked'?' ('+a.res.name.split(' ')[0]+')':'')+', '+t.seats+' seats'+(o.seatFor?(picked?', selected':sc==='fit'?', available for this party':sc==='small'?', too small alone, can combine':', not available'):''),'data-seat':sc||'',
       onkeydown:function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();o.onTable(t)}}});
     g.appendChild(sv('circle',{cx:t.x,cy:t.y,r:Math.max(t.r+9,24),fill:'transparent','pointer-events':'all'}));   // ≥44px touch target on iPad
     for(var i=0;i<t.seats;i++){var ang=Math.PI*2*i/t.seats-Math.PI/2;g.appendChild(sv('circle',{cx:t.x+(t.r+6)*Math.cos(ang),cy:t.y+(t.r+6)*Math.sin(ang),r:2.6,fill:'#4a4642'}))}
@@ -14007,6 +14012,7 @@ function floorSVG(o){
     else if(a.st==='reserved')sub=fmtS(a.res.start);
     else if(a.st==='free')sub=t.seats+'';
     else if(a.st==='dirty')sub='clean';else sub='✕';
+    if(o.mode!=='server'&&a.st!=='blocked'){sub=stGlyph(a)+' '+sub;if(sub.length>11&&a.st==='seated')sub=sub.replace(/ \S+$/,'')}   // long names: keep glyph + first name; seated time stays in the popup
     var t2=sv('text',{x:t.x,y:t.y+9,'text-anchor':'middle',fill:'#bdb6ab','font-size':'7.5','font-family':'JetBrains Mono'});t2.textContent=sub;g.appendChild(t2);
     if(a.res&&isLate(a.res)&&o.mode!=='server')g.appendChild(sv('circle',{cx:t.x+t.r-3,cy:t.y-t.r+3,r:4,fill:'#E05252'}));
     if(a.res&&o.mode!=='server'&&a.st!=='blocked'&&occasionOf(a.res)){
@@ -14036,7 +14042,7 @@ function renderFloor(){
     h('div',{class:'tabs'},secs.map(function(s){return h('button',{class:'tab'+(S.section===s?' on':''),onclick:function(){S.section=s;renderContent()}},s==='all'?'All':SECT[s])})),
     h('div',{class:'tabs'},[['status','Status'],['server','Servers']].map(function(s){return h('button',{class:'tab'+(S.overlay===s[0]?' on':''),onclick:function(){S.overlay=s[0];renderContent()}},s[1])})),
     h('div',{class:'sp'}),
-    h('div',{class:'legend'},[['free','Available'],['reserved','Reserved'],['seated','Occupied'],['dirty','Cleaning'],['blocked','Closed']].map(function(l){return h('span',null,h('i',{class:'dot',style:'background:'+stColor(l[0])}),l[1])}),['A','V','R'].map(function(f){return h('span',null,h('i',{class:'dot',style:'background:'+FLAG[f].c}),FLAG[f].g+' '+FLAG[f].l)})));
+    h('div',{class:'legend',role:'list','aria-label':'Table status key'},[['free','Available'],['reserved','Reserved'],['arrived','Arrived'],['seated','Occupied'],['dirty','Cleaning'],['blocked','Out of service']].map(function(l){return h('span',{role:'listitem'},h('i',{class:'dot','aria-hidden':'true',style:'background:'+stColor(l[0]==='arrived'?'reserved':l[0])}),ST_GLYPH[l[0]]+' '+l[1])}),['A','V','R'].map(function(f){return h('span',null,h('i',{class:'dot',style:'background:'+FLAG[f].c}),FLAG[f].g+' '+FLAG[f].l)})));
   var q=S.q.trim().toLowerCase(),sr=seatTarget(),mv=!sr&&moveTarget();
   if(sr||mv){T=S.viewT=S.now}
   var svg=floorSVG({T:T,mode:S.overlay,seatFor:sr||mv||null,seatClass:sr?function(t){return seatClass(t,sr).c}:mv?function(t){var c=moveClass(t,mv).c;return c==='cur'?null:c}:null,seatSel:sr?(S.seatSel||[]):mv?S.moveFor.sel:null,dim:function(t){
