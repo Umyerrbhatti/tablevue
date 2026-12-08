@@ -845,7 +845,7 @@ function drawSlide(){
     var gg=S.guests[S.slide.key];if(!gg){closeSlide();return}
     var hist=histOf(gg);
     var gnotes=h('textarea',{class:'form-input',rows:3,maxlength:500,placeholder:'Preferences and service notes (allergies are recorded per booking by seat)…'},gg.notes);
-    openSlide([flagEls(guestFlags(gg)),gg.name],h('span',null,gg.phone?phoneReveal(gg.phone,'guest header',gg.name):'No phone',gg.email?' · '+gg.email:''),[
+    openSlide([flagEls(guestFlags(gg)),gg.name],h('span',null,gg.phone?phoneReveal(gg.phone,'guest header',gg.name,{guest:gg.id||gg.name.toLowerCase()},gg.email):'No phone',gg.email?' · Email on file':''),[
       h('div',{class:'mini-stats',style:'margin:0'},[[gg.visits,'Visits'],[gg.avg?'SAR '+gg.avg:'—','Avg spend'],[gg.last,'Last visit'],[gg.ratingN?gg.rating.toFixed(1)+' ★':'—','Rating ('+(gg.ratingN||0)+')']].map(function(k){return h('div',{class:'mstat'},h('div',{class:'mstat-v',style:'font-size:15px'},k[0]),h('div',{class:'mstat-l'},k[1]))})),
       (function(){var p=patternOf(gg),fl=TVCore.derivedFlags(p,rest().rules);return h('div',{class:'card2',id:'visit-pattern'},h('h4',null,'Visit pattern · '+rest().name+' · last 12 months'),
         h('div',{class:'mini-stats',style:'margin:0'},[[p.visits,'Visits'],[p.cancels,'Cancellations'],[p.noshows,'No-shows'],[p.closed?Math.round(p.cancelRate*100)+'%':'—','Cancel rate']].map(function(k){return h('div',{class:'mstat'},h('div',{class:'mstat-v',style:'font-size:15px'},k[0]),h('div',{class:'mstat-l'},k[1]))})),
@@ -953,12 +953,39 @@ function logReveal(ctx,ref){(S.phoneReveals=S.phoneReveals||[]).push({by:PORTAL_
 /* Lead (P1b, option B, 8 Dec): manager/owner only. The portal is signed in as a manager; PORTAL_ROLE comes from auth in production. */
 var PORTAL_ROLE='manager';
 function canRevealPhone(){return PORTAL_ROLE==='manager'||PORTAL_ROLE==='owner'}
-function phoneReveal(p,ctx,ref){
+/* Reveal contract (Idris 0007aa @701b530), same as the iPad. Production: display from phone_last4 / has_email only; the full
+   number/email comes from the server, which audits it. Booking: reveal_guest_phone(p_reservation_id). Guest: reveal_guest_contact
+   (p_guest_id, p_reason). → {result:'ok',phone,email} for manager/owner, else {result:'not_found'} → "Not available".
+   REVEAL_RPC_LIVE stays false until 0007aa is approved. */
+var REVEAL_RPC_LIVE=false;
+var REVEAL_REASONS=[['call_guest','Call the guest'],['confirm_booking','Confirm the booking'],['service_recovery','Service recovery'],['guest_request','Guest asked'],['data_request','Data request']];
+function revealRequest(t){return t.res?{fn:'reveal_guest_phone',args:{p_reservation_id:t.res}}:{fn:'reveal_guest_contact',args:{p_guest_id:t.guest,p_reason:t.reason}}}
+var PortalAPI={revealContact:function(t,stub){   // stub: prototype data only ({phone,email}); production ignores it
+  var q=revealRequest(t);(S.revealCalls=S.revealCalls||[]).push(q);
+  if(REVEAL_RPC_LIVE)return Promise.reject(new Error(q.fn+' is not wired in this prototype'));   // production: supabase.rpc(q.fn, q.args)
+  if(q.fn==='reveal_guest_contact'&&!REVEAL_REASONS.some(function(x){return x[0]===t.reason}))return Promise.reject(new Error('invalid_reason_code'));
+  if(!canRevealPhone()||!stub||!stub.phone)return Promise.resolve({result:'not_found'});
+  return Promise.resolve({result:'ok',phone:stub.phone,email:q.fn==='reveal_guest_contact'?(stub.email||null):null});
+}};
+function phoneReveal(p,ctx,ref,target,email){
   if(!p)return h('span',null,'—');
-  var v=h('span',{class:'ph-val',style:'font-family:JetBrains Mono,monospace'},phoneMasked(p)),b;
-  if(!canRevealPhone())return h('span',{class:'ph'},v,h('span',{class:'ph-note',style:'margin-left:8px;font-size:12px;color:var(--muted)'},'Manager can show'));
-  b=h('button',{type:'button',class:'tb-btn secondary btn-sm ph-show','aria-label':'Show full phone number',style:'min-height:32px;margin-left:8px',onclick:function(e){e.stopPropagation();logReveal(ctx,ref);v.textContent=p;b.remove()}},'Show');
-  return h('span',{class:'ph'},v,b);
+  target=target||{res:ref};
+  var v=h('span',{class:'ph-val',style:'font-family:JetBrains Mono,monospace'},phoneMasked(p)),b,box=h('span',{class:'ph'},v);
+  if(!canRevealPhone()){box.appendChild(h('span',{class:'ph-note',style:'margin-left:8px;font-size:12px;color:var(--muted)'},'Manager can show'));return box}
+  function go(reason){
+    var t=target.res?{res:target.res}:{guest:target.guest,reason:reason};
+    PortalAPI.revealContact(t,{phone:p,email:email}).then(function(x){
+      var ask=box.querySelector('.ph-ask');if(ask)ask.remove();
+      if(x&&x.result==='ok'&&x.phone){logReveal(ctx,ref);v.textContent=x.phone+(x.email?' · '+x.email:'')}
+      else box.appendChild(h('span',{class:'ph-note',role:'status',style:'margin-left:8px;font-size:12px;color:var(--muted)'},'Not available'));
+    },function(e){toast('Could not show the number: '+e.message)});
+  }
+  b=h('button',{type:'button',class:'tb-btn secondary btn-sm ph-show','aria-label':'Show full phone number',style:'min-height:32px;margin-left:8px',onclick:function(e){e.stopPropagation();b.remove();
+    if(target.res)return go();
+    var sel=h('select',{class:'form-input ph-reason','aria-label':'Reason for showing the number',style:'max-width:180px;margin-left:8px;display:inline-block;width:auto'},[h('option',{value:''},'Reason…')].concat(REVEAL_REASONS.map(function(x){return h('option',{value:x[0]},x[1])})));
+    var ok=h('button',{type:'button',class:'tb-btn secondary btn-sm ph-go',disabled:true,style:'min-height:32px;margin-left:6px',onclick:function(ev){ev.stopPropagation();go(sel.value)}},'Show');
+    sel.onchange=function(){ok.disabled=!sel.value};box.appendChild(h('span',{class:'ph-ask'},sel,ok));sel.focus()}},'Show');
+  box.appendChild(b);return box;
 }
 function healthCard(r,after){
   var list=healthOf(r);if(!list.length)return null;var atTable=r.status==='arrived'||r.status==='seated';
@@ -1359,17 +1386,17 @@ function textLinkModal(r,link){
   function phoneOk(){return !!(r.phone&&r.phone.replace(/\D/g,'').length>=7)}
   var msg=R0.name+': '+r.name.split(' ')[0]+', your table for '+r.party+' is confirmed for '+dlabel(r.date)+' at '+fmt(r.start)+'. Show this link at the host stand: '+link;
   var ch=h('select',{class:'form-input',id:'link-channel','aria-label':'Channel'},[['whatsapp','WhatsApp'],['email','Email']].map(function(x){return h('option',{value:x[0]},x[1])}));
-  var em=h('input',{class:'form-input',id:'link-email',type:'email',autocomplete:'off',maxlength:'254',placeholder:'guest@example.com','aria-label':'Guest email',value:r.email||''});
+  var em=h('input',{class:'form-input',id:'link-email',type:'email',autocomplete:'off',maxlength:'254',placeholder:r.email?'Email on file (or type a new one)':'guest@example.com','aria-label':'Guest email',value:''});   // has_email only: the address on file is never loaded
   var to=h('div',{class:'form-row'});
   var ta=h('textarea',{class:'form-input',rows:4,maxlength:480,'aria-label':'Message'},msg);
   var e=h('div',{class:'ferr',id:'text-err',role:'alert'});
   var send=h('button',{class:'tb-btn primary',type:'button',id:'btn-send-link',onclick:function(){
-    var c=ch.value,addr=c==='email'?em.value.trim():r.phone;
+    var c=ch.value,typed=em.value.trim(),onFile=c==='email'&&!typed&&!!r.email,addr=c==='email'?typed:r.phone;
     if(c==='whatsapp'&&!phoneOk()){e.textContent='No valid phone number on this booking. Add one, or send by email.';return}
-    if(c==='email'&&!EMAIL.test(addr)){e.textContent='Enter a valid email address.';em.classList.add('err');em.focus();return}
+    if(c==='email'&&!onFile&&!EMAIL.test(addr)){e.textContent='Enter a valid email address.';em.classList.add('err');em.focus();return}
     if(ta.value.indexOf(link)<0){e.textContent='Keep the booking link in the message.';return}
     if(!C.confirmationAllowed(r)){e.textContent='This booking is no longer confirmed.';return}
-    if(c==='email'&&addr!==r.email){r.email=addr;rlog(r,'Guest email updated')}
+    if(c==='email'&&!onFile){r.email=addr;rlog(r,'Guest email updated')}
     var lbl=c==='email'?'email':'WhatsApp';
     rlog(r,'Guest link queued by '+lbl+' to the guest\'s '+(c==='email'?'email':'phone')+' on file (demo, not sent)');closeModal();toast('Link queued by '+lbl+' (demo)');render()}},'Queue message');
   function sync(){
