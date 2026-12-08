@@ -136,6 +136,10 @@ select qa.ok('MS76','reservation_link seeded and declares no link/url/token para
   (select count(*)||'/'||count(*) filter (where allowed_params && array['link','url','token','guest_link']) from message_templates where key='reservation_link'), '2/0');
 select qa.ok('MS77','no outbox row stores a link/url/token param',
   (select count(*)::text from message_outbox where params ?| array['link','url','token','guest_link']), '0');
+-- MS78 C-c (Karim 0073161): time is server-derived from starts_at in the restaurant's time zone; a caller-supplied time is ignored
+select qa.ok('MS78','queued time = booking start in the restaurant time zone, never the caller''s value',
+  (select coalesce(string_agg(distinct params->>'time',','),'none') from message_outbox where status='queued' and reservation_id='70000000-0000-0000-0000-0000000000c1'),
+  (select to_char(r.starts_at at time zone coalesce(x.timezone,'Asia/Riyadh'),'HH24:MI') from reservations r join restaurants x on x.id=r.restaurant_id where r.id='70000000-0000-0000-0000-0000000000c1'));
 -- MS40 invariant over everything queued in this run
 select qa.ok('MS40','no queued outbox row carries health text in any param',
   (select count(*)::text from message_outbox where status='queued'

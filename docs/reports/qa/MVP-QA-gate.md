@@ -130,3 +130,17 @@ run_all 466/0. MVP gate **33 PASS / 3 FAIL**. Red: AV1 and AV2 (`create_staff_re
 On main, PG2 and PG3 pass without any purge, so they guard against over-purging only; PG1 is the real check.
 
 Retracted from 8 Dec: the "order-sensitive tables" Low against `move_reservation_tables`. `p_table_ids` is sorted and de-duplicated first, as Idris said.
+
+## Results, 8 Dec (later)
+
+### UI: feat/mvp-floor-search-checkin @ d6a4731 (supersedes 916c97f)
+
+Maya's suites: test-mvp 39, PDPL 52, server-flow 44, embed 17, dismiss 6, print 8, servers-tab 0, booking 23, parity 9/9, all 0 fail. qa/ui: rq-mvp **19/19** (P5a, P5c, P1b, P6, P2c fixed), rq-ipad 16/16, rq-gate 9/9, rq-booking 11/11. Stepper: no skipped server flow.
+
+- New P1c/P1d (role gate, lead option B): a host has no Show and no full number; a manager's Show reveals once, logged without the number. P1c fails on 916c97f, where a host could press Show, so the check catches it.
+- **Low, release artifact:** `ipad-host.body.html` has not been updated since 340a93c. It lacks the 5c0402b check-in contract, the 916c97f search/move fixes and the d6a4731 role gate. `ipad-host-full.html` and the live patch (`ipad-host-vs-live-1795674870.body.patch`) do carry them. The README and PUSH notes still quote the body file and its sha as the build. Regenerate the body or remove it, so that no reviewer or deploy picks up the stale file.
+- **Medium, contract mismatch:** `MOVE_REASONS={move:'host_move', combine:'combine_tables', undo:'host_undo_move'}`. Idris's `move_reservation_tables` accepts only guest_request, table_issue, combine_party, staff_error and service_flow; anything else → `invalid_reason_code` (MR7). Every live move, combine and undo would be refused once the flag is on. Align the codes, or have Idris extend the list.
+
+### Messaging: karim/mvp-messaging-checkin-create @ 0073161 (C-a..C-e)
+
+run_all 550/0. Messaging suite **54/0** with the new MS78 (queued time = booking start in the restaurant time zone, caller's value ignored; 21:19 Riyadh vs a caller-supplied "20:00"). MS78 is red on 46e27a5 (it stored "20:00"), so the case catches the regression.

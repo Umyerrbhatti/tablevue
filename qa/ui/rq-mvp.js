@@ -68,5 +68,16 @@ const FILE = path.resolve(process.argv[2]);
     const ci = await p.evaluate(() => { const c = document.getElementById('ci-q').closest('section,main,.screen,.view,[id]') || document.body; return c.textContent + ' ' + [...c.querySelectorAll('input')].map(e => e.value).join(' '); });
     ok('P8b check-in screen never shows the full phone', !DIG.test(ci), ci.slice(0, 200)); }
   else ok('P8 check-in screen reachable', false, 'no #ci-q');
+  // P1c/P1d role gate (lead 8 Dec, option B): host has no Show; manager/owner Show is logged without the number
+  const roleCheck = async role => p.evaluate(async ([role, id]) => { const S = __T.S; S.user = Object.assign({}, S.user, { role });
+    const o = document.getElementById('overlay'); o.classList.remove('on'); o.replaceChildren(); __T.openRes(id); await new Promise(r => setTimeout(r, 80));
+    const d = document.getElementById('drawer'); const btn = d && d.querySelector('.ph-show'); const before = (S.phoneReveals || []).length;
+    let shown = ''; if (btn) { btn.click(); await new Promise(r => setTimeout(r, 40)); shown = (d.querySelector('.ph-val') || {}).textContent || ''; }
+    const rev = (S.phoneReveals || []).slice(before); const logTxt = JSON.stringify(rev) + ' ' + JSON.stringify((S.log || []).slice(-3));
+    return { hasShow: !!btn, shown, revealed: rev.length, numberInLog: /9876543|987 6543/.test(logTxt), drawer: d ? d.textContent.slice(0, 120) : '' }; }, [role, fx.id]);
+  const hr = await roleCheck('host');
+  ok('P1c host: no "Show" control, no full number in the details drawer', !hr.hasShow && !/9876543|987 6543/.test(hr.drawer), JSON.stringify(hr));
+  const mr = await roleCheck('manager');
+  ok('P1d manager: "Show" reveals the full number once and logs the reveal without the number', mr.hasShow && /987 6543|9876543/.test(mr.shown) && mr.revealed === 1 && !mr.numberInLog, JSON.stringify(mr));
   ok('0 no JS errors', !errs.length, errs[0]); await b.close(); console.log('FAILS: ' + res.filter(x => !x).length + ' / ' + res.length);
 })();
