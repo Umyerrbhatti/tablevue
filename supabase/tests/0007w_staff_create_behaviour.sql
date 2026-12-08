@@ -76,6 +76,10 @@ exception when sqlstate '22023' then raise notice 'CS19 PASS unjoined tables ref
 do $$ begin perform public.create_staff_reservation('20000000-0000-0000-0000-00000000000a', (select v from t0) + interval '8 hours', 2, 'cs-key-00015',
   '50000000-0000-0000-0000-000000000009'); raise notice 'CS20 FAIL';
 exception when sqlstate 'P0002' then raise notice 'CS20 PASS a guest of another org is refused'; end $$;
+do $$ begin perform pg_temp.mk('short', 2); raise notice 'CS26 FAIL';
+exception when sqlstate '22023' then raise notice 'CS26 PASS short idempotency key refused up front'; end $$;
+do $$ begin perform public.move_reservation_tables((select id from reservations where party_size = 6), array['40000000-0000-0000-0000-000000000002']::uuid[], 'short', 'guest_request'); raise notice 'CS27 FAIL';
+exception when sqlstate '22023' then raise notice 'CS27 %', case when sqlerrm = 'invalid_idempotency_key' then 'PASS move refuses a short key first' else 'FAIL got: ' || sqlerrm end; end $$;
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000a4',false) \g /dev/null
 do $$ begin perform pg_temp.mk('cs-key-00016', 2); raise notice 'CS21 FAIL';
 exception when sqlstate 'P0002' then raise notice 'CS21 PASS host of another restaurant gets not_found'; end $$;

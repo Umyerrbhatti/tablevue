@@ -60,6 +60,9 @@ begin
     raise exception 'party_size must be 1-50' using errcode = '22023';
   end if;
   if p_starts_at is null then raise exception 'starts_at required' using errcode = '22023'; end if;
+  if p_idempotency_key is null or length(p_idempotency_key) not between 8 and 100 then
+    raise exception 'invalid_idempotency_key' using errcode = '22023';
+  end if;
   if p_override_reason is not null and p_override_reason not in
      ('vip_guest','private_event','kitchen_agreed','large_party_agreed','service_recovery') then
     raise exception 'invalid_reason_code' using errcode = '22023';
