@@ -111,3 +111,22 @@ On main 8cdf8f5, as expected: 5/18 (every MR case is red: move RPC missing).
 | c8122eb | 536/0 | **53/0** |
 | 46e27a5 (branch moved on) | 536/0 | **53/0** |
 | d891238 (old draft, control) | 460/0 | 46/7 (MS60, MS71–76) |
+
+### Search, details and purge: workspace/idris-details-0007v @ 1a92eef (contains 0007s/t/u)
+
+run_all 466/0. MVP gate **33 PASS / 3 FAIL**. Red: AV1 and AV2 (`create_staff_reservation` is built but not pushed, waiting on Umair) and SR1.
+
+| ID | Rule | 1a92eef |
+|---|---|---|
+| SR3 | `search_reservations` finds by the last 4 digits; every returned phone is masked | PASS |
+| SR4 | Leading/middle digits don't match (no enumeration) | PASS |
+| SR5 | A 2-digit phone query matches nothing | PASS |
+| SR6 | Request text is not searchable | PASS |
+| SR7a–c | Host reveal refused (`not_found`, no number); manager reveal returns the full number; every reveal and refusal audited without the number | PASS |
+| DT1–DT3 | Details: no full phone for a host; flagged request text never returned; unflagged request shown | PASS |
+| PG1–PG3 | Purge: flagged request >30 days after the booking → stub; <30 days → kept; unflagged → kept | PASS |
+| **SR1** | Host never receives a full phone from the server | **FAIL**: hosts can still `select phone_e164 from guests` directly (RLS SELECT on the column). The RPCs are masked; the table is not. Closing it needs a column-level revoke (or a masked view) for staff below manager, then a check of every reader of `guests.phone_e164`. |
+
+On main, PG2 and PG3 pass without any purge, so they guard against over-purging only; PG1 is the real check.
+
+Retracted from 8 Dec: the "order-sensitive tables" Low against `move_reservation_tables`. `p_table_ids` is sorted and de-duplicated first, as Idris said.

@@ -157,6 +157,66 @@ select qa.ok('SR1','[DECISION] a host never receives a full guest phone number f
 select qa.ok('SR2','host can find a visible guest by the last 4 digits of the phone (search works on masked data)',
   qa.host_val($q$select (count(*) > 0)::text from guests where right(phone_e164,4) = (select right(phone_e164,4) from guests where phone_e164 is not null limit 1)$q$), 'true');
 
+
+-- ---------- SR3+ · server search, reveal, details, flagged-request purge (0007u / 0007v) ----------
+-- Adapters run as a given user; any missing function → 'missing'. Uses fixture guests/phones from the 0007 suite.
+create or replace function qa.as_user_val(p_user text, p_sql text) returns text language plpgsql as $$
+declare v text; begin
+  perform set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000'||p_user, true);
+  execute 'set local role authenticated';
+  begin execute p_sql into v;
+  exception when undefined_function then reset role; return 'missing';
+            when others then reset role; return 'refused: '||left(sqlerrm,70); end;
+  reset role; return v;
+end $$;
+grant execute on all functions in schema qa to authenticated;
+reset role;
+-- fixture: a Kilo guest with a known phone, a booking today with a flagged request; an unflagged booking; old bookings for the purge
+do $$ declare g uuid := '50000000-0000-0000-0000-0000000000e1'; begin
+  insert into guests (id,org_id,full_name,phone_e164,created_at_restaurant_id) values (g,'10000000-0000-0000-0000-000000000001','Searchy Target','+966559876543','20000000-0000-0000-0000-00000000000a') on conflict do nothing;
+  insert into guest_restaurant_links (guest_id,restaurant_id,org_id) values (g,'20000000-0000-0000-0000-00000000000a','10000000-0000-0000-0000-000000000001') on conflict do nothing;
+  insert into reservations (id,restaurant_id,guest_id,party_size,starts_at,status,source,guest_request) values
+   ('70000000-0000-0000-0000-0000000000e1','20000000-0000-0000-0000-00000000000a',g,2,now()+interval '3 hours','confirmed','phone','Severe sesame allergy, carries EpiPen'),
+   ('70000000-0000-0000-0000-0000000000e2','20000000-0000-0000-0000-00000000000a',g,2,now()+interval '4 hours','confirmed','phone','Birthday cake surprise'),
+   ('70000000-0000-0000-0000-0000000000e3','20000000-0000-0000-0000-00000000000a',g,2,now()-interval '32 days','confirmed','phone','Coeliac, no gluten please'),
+   ('70000000-0000-0000-0000-0000000000e4','20000000-0000-0000-0000-00000000000a',g,2,now()-interval '28 days','confirmed','phone','Nut allergy at table'),
+   ('70000000-0000-0000-0000-0000000000e5','20000000-0000-0000-0000-00000000000a',g,2,now()-interval '32 days','confirmed','phone','Window seat please')
+  on conflict do nothing;
+exception when others then raise notice 'SR-fix FAIL fixture: %', sqlerrm; end $$;
+select qa.ok('SR3','search_reservations by last 4 digits finds the booking; every phone it returns is masked',
+  qa.as_user_val('a3', $q$select count(*) filter (where reservation_id in ('70000000-0000-0000-0000-0000000000e1','70000000-0000-0000-0000-0000000000e2'))||'/'||count(*) filter (where phone_masked ~ '[0-9]{5,}' or phone_masked ~ '\+966')
+     from public.search_reservations('20000000-0000-0000-0000-00000000000a','6543', current_date - 1, current_date + 2)$q$), '2/0');
+select qa.ok('SR4','search by leading/middle digits does not match (no enumeration of masked digits)',
+  qa.as_user_val('a3', $q$select count(*)::text from public.search_reservations('20000000-0000-0000-0000-00000000000a','9876', current_date - 1, current_date + 2) where matched_on ~* 'phone'$q$), '0');
+select qa.ok('SR5','a 2-digit phone query matches nothing (≥3 digits, lead 7 Dec)',
+  (select case when x like 'refused%' or x = '0' then 'nothing' else x end from (select qa.as_user_val('a3', $q$select count(*)::text from public.search_reservations('20000000-0000-0000-0000-00000000000a','43', current_date - 1, current_date + 2) where matched_on ~* 'phone'$q$) x) t), 'nothing');
+select qa.ok('SR6','search never matches on request text (unflagged request not searchable)',
+  qa.as_user_val('a3', $q$select count(*)::text from public.search_reservations('20000000-0000-0000-0000-00000000000a','cake surprise', current_date - 1, current_date + 2)$q$), '0');
+select qa.ok('SR7a','host cannot reveal the full phone (raised refusal, or a result with no number)',
+  (select case when x like 'refused%' or (x ~ '"result"' and x !~ '[0-9]{6,}' and x !~* '"phone"\s*:\s*"\+') then 'refused' else x end
+     from (select qa.as_user_val('a3', $q$select public.reveal_guest_phone('70000000-0000-0000-0000-0000000000e1')::text$q$) x) t), 'refused');
+select qa.ok('SR7b','manager reveal returns the full number',
+  (select case when x like '%+966559876543%' or x like '%966559876543%' then 'full' else x end from (select qa.as_user_val('a6', $q$select public.reveal_guest_phone('70000000-0000-0000-0000-0000000000e1')::text$q$) x) t), 'full');
+select qa.ok('SR7c','every reveal and refusal is audited, without the number',
+  (select case when to_regclass('public.audit_log') is null then 'no audit_log' else (select count(*)||'/'||count(*) filter (where changes::text ~ '9876543') from audit_log where row_key='70000000-0000-0000-0000-0000000000e1' and table_name ~* 'phone|reveal') end), '2/0');
+select qa.ok('DT1','reservation details for a host carry no full phone',
+  (select case when x ~ '9876543' then 'full phone present' when x like 'refused%' or x='missing' then x else 'masked' end from (select qa.as_user_val('a3', $q$select public.get_reservation_details('70000000-0000-0000-0000-0000000000e1')::text$q$) x) t), 'masked');
+select qa.ok('DT2','reservation details never return flagged request text',
+  (select case when x ~* 'sesame|epipen' then 'allergy text present' when x like 'refused%' or x='missing' then x else 'stub only' end from (select qa.as_user_val('a3', $q$select public.get_reservation_details('70000000-0000-0000-0000-0000000000e1')::text$q$) x) t), 'stub only');
+select qa.ok('DT3','reservation details still show an unflagged request',
+  (select case when x ~ 'Birthday cake' then 'shown' else left(x,40) end from (select qa.as_user_val('a3', $q$select public.get_reservation_details('70000000-0000-0000-0000-0000000000e2')::text$q$) x) t), 'shown');
+-- flagged-request purge: >30 days after the booking ends → stub; ≤30 days kept; unflagged kept
+do $$ begin
+  if to_regprocedure('app.purge_flagged_requests()') is null then raise notice 'PG0 FAIL purge function missing'; return; end if;
+  perform app.purge_flagged_requests();
+exception when others then raise notice 'PG0 FAIL purge raised: %', sqlerrm; end $$;
+select qa.ok('PG1','flagged request ended >30 days ago is replaced by the stub',
+  (select guest_request from reservations where id='70000000-0000-0000-0000-0000000000e3'), 'request removed: health retention');
+select qa.ok('PG2','flagged request ended <30 days ago is kept',
+  (select guest_request from reservations where id='70000000-0000-0000-0000-0000000000e4'), 'Nut allergy at table');
+select qa.ok('PG3','unflagged request ended >30 days ago is kept',
+  (select guest_request from reservations where id='70000000-0000-0000-0000-0000000000e5'), 'Window seat please');
+
 -- ---------- CI · check-in: covered by tests/qa/0007_partial_arrivals_behaviour.sql and 0007_concurrency.sh ----------
 reset role;
 drop table if exists qa_mv; drop table if exists qa_mr;
