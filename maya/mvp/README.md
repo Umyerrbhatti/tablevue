@@ -26,7 +26,12 @@ Layla's detailed spec isn't published yet, so this is aligned with her plan and 
   - Booked → "confirm first", with no status change.
 - Enter picks the booking when there's exactly one match.
 
+## Check-in contract (Karim, docs/checkin/CHECKIN_CONTRACT.md @46e27a5)
+- Lookup sends `p_restaurant_id, p_token`; confirm adds `p_count`, `p_idempotency_key` (new per tap, reused on retry) and `p_device_id` (persisted per iPad).
+- `locked {retry_after_s}`: the code box and Look up are disabled with a live countdown taken from the server's retry time; find-by-name stays available.
+- Host stand shows the first name only.
+
 ## Tests
-- `host-scan-seat/test-mvp.js` 29/29, including touch targets ≥44px and no overflow at 768 px.
-- Existing suites unchanged: test-server-flow 44/44, test-pdpl-health 38/38, embed 17/17, dismiss 6/6, print 8/8, servers-tab 0, parity 9/9, audits clean (the one 24px Services input was already there).
-- Body sha256 3bc04f876fb6…; `ipad-mvp.body.patch` is against c96711f, and the live-base patch applies cleanly.
+- `host-scan-seat/test-mvp.js` 38/38 (adds contract checks: request shape, first name, key reuse on retry, new key on count change, device_id, lockout and unlock).
+- Existing suites: test-server-flow 44/44, test-pdpl-health 51/51, embed 17/17, dismiss 6/6, print 8/8, servers-tab 0, parity 9/9, portal pdpl 22/22, v3-regression 0 fails; audits clean (the one 24px Services input was already there).
+- Body sha256 1c1790a97ad0…; `ipad-mvp.body.patch` is against c96711f, and the live-base patch applies cleanly.

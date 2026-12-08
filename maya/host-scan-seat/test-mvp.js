@@ -104,6 +104,36 @@ const FILE = path.resolve(process.argv[2] || path.join(__dirname, 'ipad-host-ful
   ok('3 a booking that is not confirmed is explained, not checked in', /not confirmed yet/.test(await p.textContent('#ci-msg')) && await p.evaluate(id => __T.S.res.find(x => x.id === id).status, ci.bk) === 'booked');
   await p.fill('#ci-q', 'zzzz nobody'); await p.waitForTimeout(40);
   ok('3 no match → guidance message', /No booking today matches/.test(await p.textContent('#ci-res')));
+  // ── 3b. Karim's check-in contract: request shapes, device id, key per tap reused on retry, lockout
+  await close();
+  const cc = await p.evaluate(async () => { const { S, TODAY, R, HostAPI } = __T; const c = R(TODAY, S.now + 10, 'Contract Guest', '+966 50 111 2222', 4, [], 'confirmed', {}); c.arrived = 0; c.token = 'CONTRACT99';
+    S.ciCalls = []; await HostAPI.checkInByToken('CONTRACT99'); return { look: S.ciCalls[0], id: c.id }; });
+  ok('3b lookup sends only p_restaurant_id + p_token', Object.keys(cc.look).join(',') === 'p_restaurant_id,p_token', JSON.stringify(cc.look));
+  await p.evaluate(() => { __T.S.view = 'checkin'; __T.render(true); }); await p.fill('#ci-q', 'CONTRACT99'); await p.press('#ci-q', 'Enter'); await p.waitForTimeout(80);
+  ok('3b code path shows the first name only', /Guest · Contract$/.test((await p.textContent('#overlay .mh, #overlay h2, #overlay .modal-title').catch(() => '')) || '') || ((await p.textContent('#overlay')).includes('Contract') && !(await p.textContent('#overlay')).includes('Contract Guest')));
+  await p.evaluate(() => { const H = __T.HostAPI, real = H.checkInByToken; let n = 0; window.__keys = []; H.checkInByToken = function (t, c, k) { if (c != null) window.__keys.push(k); if (c != null && n++ === 0) return Promise.reject(new Error('network error')); return real.apply(H, arguments); }; window.__realCI = real; });
+  await p.click('#gs-arrive'); await p.waitForTimeout(60); await p.click('#gs-arrive'); await p.waitForTimeout(80);
+  const keys = await p.evaluate(() => window.__keys.slice());
+  const conf = await p.evaluate(() => { const c = __T.S.ciCalls.filter(q => q.p_count != null); return c[c.length - 1]; });
+  ok('3b retry of the same Confirm tap reuses the idempotency key', keys.length === 2 && keys[0] === keys[1] && keys[0].length >= 8, keys.join(','));
+  ok('3b confirm sends p_count, p_idempotency_key and a stable p_device_id', conf && conf.p_count === 4 && conf.p_idempotency_key === keys[1] && /^ipad-/.test(conf.p_device_id) && conf.p_device_id.length <= 64 && (await p.evaluate(() => __T.S.deviceId)) === conf.p_device_id, JSON.stringify(conf));
+  await p.evaluate(() => { __T.HostAPI.checkInByToken = window.__realCI; }); await close();
+  const ck = await p.evaluate(() => { const { S, TODAY, R } = __T; const c = R(TODAY, S.now + 10, 'Count Change', '', 3, [], 'confirmed', {}); c.arrived = 0; c.token = 'COUNTCHG1'; window.__k2 = []; const H = __T.HostAPI, real = window.__realCI; H.checkInByToken = function (t, cnt, k) { if (cnt == null) return real.apply(H, arguments); window.__k2.push(k); return Promise.reject(new Error('network error')); }; return c.id; });
+  await p.evaluate(() => { __T.S.seatFor = null; __T.S.view = 'checkin'; document.getElementById('undo').classList.remove('on'); __T.render(true); }); await p.waitForTimeout(40);
+  await p.fill('#ci-q', 'COUNTCHG1'); await p.press('#ci-q', 'Enter'); await p.waitForTimeout(60);
+  await p.click('#gs-arrive'); await p.waitForTimeout(40); await p.click('#overlay button[aria-label="Fewer arriving now"]'); await p.click('#gs-arrive'); await p.waitForTimeout(40);
+  const k2 = await p.evaluate(() => window.__k2.slice());
+  ok('3b changing the count creates a new key (no idempotency_conflict)', k2.length === 2 && k2[0] !== k2[1], k2.join(','));
+  await p.evaluate(() => { __T.HostAPI.checkInByToken = window.__realCI; }); await close();
+  // lockout: 5 failures in 60 s → locked for 30 s, controls disabled, countdown; unlocks after
+  await p.evaluate(() => { __T.S.view = 'today'; __T.render(true); }); await p.click('#q-scan'); await p.waitForTimeout(60);
+  for (let i = 0; i < 5; i++) { await p.fill('#overlay input[aria-label="Guest code"]', 'WRONG' + i + 'XX'); await p.click('#scan-go'); await p.waitForTimeout(30); }
+  await p.fill('#overlay input[aria-label="Guest code"]', 'CONTRACT99'); await p.click('#scan-go'); await p.waitForTimeout(60);
+  const lk = await p.evaluate(() => ({ dis: document.querySelector('#overlay input[aria-label="Guest code"]').disabled && document.getElementById('scan-go').disabled, msg: document.querySelector('#overlay .avail').textContent }));
+  ok('3b after 5 failed codes even a valid code returns locked: box disabled with a countdown', lk.dis && /paused for \d+ s/.test(lk.msg), JSON.stringify(lk));
+  await p.clock.fastForward(31000); await p.waitForTimeout(80);
+  ok('3b unlocks after 30 s', !(await p.isDisabled('#overlay input[aria-label="Guest code"]')) && /try a code again/.test(await p.textContent('#overlay .avail')));
+  await close();
   // a11y on new screens
   for (const v of ['Dashboard', 'Check-in']) { await p.click(`#rail .rl[aria-label="${v}"]`); await p.waitForTimeout(60);
     const small = await p.evaluate(() => [...document.querySelectorAll('#content button,#content input')].filter(e => e.offsetParent).filter(e => e.getBoundingClientRect().height < 44).map(e => e.textContent.slice(0, 12) || e.id));
