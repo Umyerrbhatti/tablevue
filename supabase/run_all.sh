@@ -2,6 +2,13 @@
 # Usage: PGURL=postgres://postgres@localhost:5432 ./run_all.sh   (isolated PG15/16 instance only)
 set -euo pipefail
 cd "$(dirname "$0")"
+# The health matcher uses normalize(), which needs a UTF8 server (Supabase always is). Fail early and clearly.
+enc=$(psql "$PGURL/postgres" -qAtc "show server_encoding")
+if [ "$enc" != "UTF8" ]; then
+  echo "run_all: the test server encoding is $enc; it must be UTF8." >&2
+  echo "  e.g. initdb -E UTF8 --locale=C.UTF-8, or create databases with -T template0 -E UTF8 --lc-collate=C.UTF-8 --lc-ctype=C.UTF-8" >&2
+  exit 2
+fi
 MIG=(20261124120000_guest_crm_tags_feedback 20261125080000_fine_dining_p1 20261125085000_terms_and_guest_flags
      20261125090000_print_agents 20261126070000_fix_erasure_append_only
      20261126080000_harden_privileges
@@ -51,11 +58,11 @@ psql "$PGURL/postgres" -qc "drop database $db"
 # UNREVIEWED DRAFT suites (messaging): run on the chain plus the draft migrations, each in a fresh database.
 DRAFT=(20261129100000_messaging_consent_draft 20261206090000_message_param_health_guard
        20261207090000_message_templates_contract 20261207100000_checkin_lockout_create_reservation
-       20261207110000_privacy_conditions_c8122eb)
+       20261207110000_privacy_conditions_c8122eb 20261208090000_health_matcher_allergy_terms)
 # 0007b/0007d re-run here as regression: the drafts redefine check_in_by_token (lockout).
 for suite in 0008_messaging_consent_draft_behaviour 0008c_message_param_health_guard_behaviour \
              0009a_message_templates_contract_behaviour 0009b_checkin_lockout_create_reservation_behaviour \
-             0009c_privacy_conditions_behaviour \
+             0009c_privacy_conditions_behaviour 0009d_health_matcher_allergy_terms_behaviour \
              0007b_partial_arrivals_behaviour 0007d_approval_checkin_behaviour; do
   db="tv_test_draft_${suite%%_*}_$$"
   psql "$PGURL/postgres" -qc "drop database if exists $db" -c "create database $db"

@@ -26,7 +26,7 @@ Status reports live in `docs/reports/`. Nothing in this repo has been applied to
      - `app.purge_reservation_create_requests()` (create_reservation retry keys kept 7 days)
 3. Create the Vault secret `tv_rate_limit_pepper` (32+ random bytes). Without it, a locked in-database pepper is used.
 4. The Edge Function must pass `p_client_key` (the client IP) to `create_booking_request`, and the host app must retry on SQLSTATE `40001`.
-5. Run `supabase/run_all.sh` against the target only if it is a throwaway copy. On staging, run the catalogue checks (P09–P12, H27) instead.
+5. Run `supabase/run_all.sh` against the target only if it is a throwaway copy. The test server must use UTF8 encoding (the health matcher uses `normalize()`; Supabase is always UTF8); `run_all.sh` stops early otherwise. On staging, run the catalogue checks (P09–P12, H27) instead.
 
 6. Backups and point-in-time recovery taken before 0007e may still hold free text that the audit log has since redacted. Let them age out within the agreed retention, and record this in the erasure runbook.
 7. Data fixes on bookings with a finalized invoice: covers are frozen for every role (0007h). The only way to correct them is a reviewed migration that drops and re-creates `reservations_invoice_lock` in one transaction and writes an `audit_log` row explaining why. Otherwise, issue a credit note.
