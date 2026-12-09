@@ -1,5 +1,29 @@
 # TableVue — Open Decision Register
 
+## Refresh: 2026-12-09 23:55 UTC: decisions of 8–9 Dec
+
+**Source:** the coordinator's message of 9 Dec 23:54 UTC, attributed to Umair. Recorded as **decided (reported via coordinator)**. Umair hasn't restated them in this session.
+
+| # | Decision (8–9 Dec) | Maps to | Effect on the register |
+|---|---|---|---|
+| N1 | Phone reveal: managers and owners only, logged, with no number in the log. Hosts see masked digits | New (PDPL / privacy) | Closed |
+| N2 | Staff can't insert reservations directly. Walk-ins go through `create_staff_reservation` | New (data integrity) | Closed |
+| N3 | Guest QR expires once every party scan is used. Fallback is the end of the restaurant's business day, using the 04:00 cutoff. Added guests get a fresh code for the same booking | **D6** link lifetime | **Closes D6** for the check-in QR. *Open check:* does the guest page or feedback link still use the 0006 `guest_link_ttl_hours` setting (default 24 h)? Idris to confirm which expiry applies to which link |
+| N4 | Notes slips: managers and floor managers can view past slip records. The stored slip keeps a **summary only**, not the full allergy text, until counsel decides. Counsel reviews the EN/AR consent wording before any slip goes live | **D10 / #29**, and **D2** | **Supersedes the 28 Nov report** ("all staff roles"). Resolves my PDPL concern. D2 stays gated on counsel |
+| N5 | Staff notes stay outside the 30-day purge for the MVP | **D15 / D16** retention | Closed for the MVP. Revisit before scale-up; counsel should confirm |
+| N6 | Flagged requests use one matcher: the built-in list plus the `allergy_terms` table, failing closed | New (guest safety) | Closed |
+| N7 | Waitlist: hosts can reveal a walk-in's phone with reason `table_ready`, logged. Walk-in phones are cleared after 24 h | Exception to N1 | Closed. The N1 rule and the N7 exception must both be enforced and tested on the server (Tariq) |
+| N8 | Merges to main happen only on Umair's direct instruction in the owning session | Process rule | Closed. It applies to this register branch too: I'll never merge `workspace/nour-register` to main myself |
+
+**Still open after reconciliation (from my list):** I still don't have the coordinator's numbered list.
+- **D1 / staging owner:** no Supabase or staging owner has been reported as named.
+- **D2:** counsel and Arabic reviewer not named (N4 confirms counsel is required).
+- **D18:** Arabic template review.
+- **D4 / D9:** status of the live page publishes not reported.
+- **D7:** floor layout migration.
+- **Payments / POS owners:** raised by Idris on 27 Nov.
+- **D17:** portal v4 publish.
+
 ## Refresh: 2026-11-28 10:35 UTC: decisions reported by the coordinator
 
 **Source:** the coordinator's message at 10:34 UTC, attributed to Umair. Umair hasn't confirmed these directly in this session, so each is marked "reported".
