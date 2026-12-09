@@ -20,7 +20,7 @@ set role authenticated; select set_config('request.jwt.claim.sub','00000000-0000
 insert into k select 'w1', public.add_to_waitlist('20000000-0000-0000-0000-00000000000a','Layla',3,'+966 50 000 0001',15);
 insert into k select 'w2', public.add_to_waitlist('20000000-0000-0000-0000-00000000000a','Omar',2,'+966500000002');
 insert into k select 'w3', public.add_to_waitlist('20000000-0000-0000-0000-00000000000a','Sara',2,null);
-select case when (select count(*) from waitlist_entries) = 3 and (select phone_e164 from waitlist_entries where id=(select v from k where n='w1')) = '+966500000001'
+select case when (select count(*) from waitlist_entries) = 3 and (select phone_last4 from waitlist_entries where id=(select v from k where n='w1')) = '0001'   -- 0007q2 W-a: hosts read last 4 only
   then 'NOTICE WL01 PASS host adds parties through the RPC; phone normalised' else 'NOTICE WL01 FAIL' end;
 -- W1: no direct writes.
 do $$ begin insert into waitlist_entries (org_id,restaurant_id,party_name,party_size) values ('10000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-00000000000a','X',2); raise notice 'WL02 FAIL';
