@@ -3,8 +3,8 @@
 -- Runs after 0007q. Idempotent. READY FOR QA, NOT LIVE. 0007q (1bfd6e8) is unchanged.
 --   W-a Clients no longer read waitlist_entries.phone_e164: SELECT becomes column-level for
 --       authenticated (every column except phone_e164). They read phone_last4 (generated). The
---       full number is revealed only by reveal_waitlist_phone(entry, reason): managers of the
---       restaurant, audited ACCESS / DENIED with the reason code, never the number.
+--       full number is revealed only by reveal_waitlist_phone(entry, reason): hosts with reason
+--       table_ready, managers with any reason (call_guest, table_ready, service_recovery), audited ACCESS / DENIED with the reason code, never the number.
 --   W-b The 24 h job also clears the party name: after 24 h party_name becomes 'Walk-in' and
 --       the phone is cleared (open or closed entries). party_name_purged_at records it.
 --       Lead answer to the 0007q open question: yes, clear it.
@@ -33,7 +33,9 @@ begin
     raise exception 'invalid_reason_code' using errcode = '22023';
   end if;
   select * into w from public.waitlist_entries where id = p_entry_id;
-  if w.id is null or not app.has_role(w.restaurant_id, 'manager') then
+  -- Lead (9 Dec): hosts may reveal with reason table_ready (to call the party); other reasons are managers only.
+  if w.id is null or not (app.has_role(w.restaurant_id, 'manager')
+                          or (p_reason = 'table_ready' and app.has_role(w.restaurant_id, 'host'))) then
     insert into public.audit_log (org_id, restaurant_id, table_name, row_key, action, changes, actor_user_id)
     values (w.org_id, w.restaurant_id, 'waitlist_phone_reveal', coalesce(p_entry_id::text, 'null'), 'DENIED',
             jsonb_build_object('reason', case when w.id is null then 'no_such_entry' else 'not_permitted' end,

@@ -25,7 +25,8 @@ exception when insufficient_privilege then raise notice 'WP02 PASS select * refu
 do $$ begin perform 1 from waitlist_entries where phone_e164 like '+9665%'; raise notice 'WP03 FAIL';
 exception when insufficient_privilege then raise notice 'WP03 PASS host cannot filter on the phone'; end $$;
 select pg_temp.chk('WP04 host reads name and last 4', (select party_name || '/' || phone_last4 from waitlist_entries where id=(select v from k where n='w1')), 'Layla Haddad/4321');
-select pg_temp.chk('WP05 host reveal refused (not_found)', public.reveal_waitlist_phone((select v from k where n='w1'), 'table_ready')->>'result', 'not_found');
+select pg_temp.chk('WP05 host reveal with call_guest refused (not_found)', public.reveal_waitlist_phone((select v from k where n='w1'), 'call_guest')->>'result', 'not_found');
+select pg_temp.chk('WP05b host reveals with table_ready', public.reveal_waitlist_phone((select v from k where n='w2'), 'table_ready')->>'phone', '+966500009876');
 do $$ begin perform public.reveal_waitlist_phone((select v from k where n='w1'), 'curious'); raise notice 'WP06 FAIL';
 exception when sqlstate '22023' then raise notice 'WP06 PASS reveal needs a reason code'; end $$;
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000a6',false) \g /dev/null
@@ -33,7 +34,7 @@ select pg_temp.chk('WP07 manager reveals the full number', public.reveal_waitlis
 reset role;
 select pg_temp.chk('WP08 reveals audited ACCESS/DENIED with reason, never the number',
   (select count(*) filter (where action='ACCESS') || '/' || count(*) filter (where action='DENIED') || '/' || bool_or(changes::text ~ '96650')::text
-     || '/' || string_agg(distinct changes->>'reason_code', ',') from audit_log where table_name='waitlist_phone_reveal'), '1/1/false/table_ready');
+     || '/' || string_agg(distinct changes->>'reason_code', ',') from audit_log where table_name='waitlist_phone_reveal'), '2/1/false/call_guest,table_ready');
 -- W-b: 24 h purge clears the phone and the name.
 update waitlist_entries set created_at = now() - interval '25 hours' where id=(select v from k where n='w1');
 select pg_temp.chk('WP09 purge touches only entries older than 24 h', app.purge_waitlist_phones()::text, '1');
