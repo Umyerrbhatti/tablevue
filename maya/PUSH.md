@@ -12,7 +12,7 @@ git switch workspace/maya-host-scan-seat
 Contents
 - maya/portal-v4/ — portal v4 build (index.html, tablevue-core.js 1.5.0, qrcode.js), tests, PRODUCTION-NOTES.md
 - maya/host-patches/ — patched iPad/guest/booking pages + body patches against live artifacts, test scripts
-- maya/host-scan-seat/ — iPad scan→arrive→seat build, now server-aligned (ipad-host.body.html, body sha256 1e41d1ef6e61… at the feat/mvp-floor-search-checkin head; regenerated from ipad-host-full.html with `tail -n +2`), patches, test-server-flow.js (44 checks), test-mvp.js, test-pdpl-health.js, screenshots
+- maya/host-scan-seat/ — iPad scan→arrive→seat build, now server-aligned (ipad-host.body.html, body sha256 a7d4981ef799… at the feat/mvp-floor-search-checkin head; regenerated from ipad-host-full.html with `tail -n +2`), patches, test-server-flow.js (44 checks), test-mvp.js, test-pdpl-health.js, screenshots
 
 Nothing here is deployed.
 

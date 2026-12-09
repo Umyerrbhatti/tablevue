@@ -42,7 +42,13 @@ Layla's detailed spec isn't published yet, so this is aligned with her plan and 
 - Phone reveal (Idris 0007aa @701b530): from a booking, `reveal_guest_phone(p_reservation_id)`; from a guest profile, `reveal_guest_contact(p_guest_id, p_reason)`, where the manager picks a reason (call_guest, confirm_booking, service_recovery, guest_request, data_request). `not_found` shows "Not available". `REVEAL_RPC_LIVE=false` until 0007aa is approved. In production the display reads `phone_last4` / `has_email` only.
 - Portal uses the same reveal contract (PortalAPI.revealContact, REVEAL_RPC_LIVE=false). The guest header shows "Email on file" and never loads the address. The send-link dialog no longer pre-fills the email: blank sends to the address on file, and a typed address replaces it. In the prototype the guest-name key stands in for `guests.id`; production passes `guests.id`.
 
+## Floor and dashboard (Layla prototype, gaps 2–5)
+- Gap 2: a seated table's popup has "Complete and free table". It needs two taps (there is no undo for completion), uses the same server rule (refused with no arrivals), and marks the table for cleaning.
+- Gap 3: chips under the dashboard tiles for Completed, Cancelled and Walk-ins, with counts; tapping again returns to All.
+- Gap 4: result rows show "Deposit: <status>" and up to 3 tags (the Allergy tag is left out because the ! glyph covers it; never request text).
+- Gap 5: Add table shows a live "<tables>: N seats for P · add M more" while short; confirm appears only once there are enough seats.
+
 ## Tests
-- `host-scan-seat/test-mvp.js` 41/41 (adds contract checks: request shape, first name, key reuse on retry, new key on count change, device_id, lockout and unlock; phone search matches trailing 3–4 digits only). Rami's qa/ui/rq-mvp.js 19/19, rq-ipad 16/16, rq-gate 9/9.
+- `host-scan-seat/test-mvp.js` 45/45 (adds contract checks: request shape, first name, key reuse on retry, new key on count change, device_id, lockout and unlock; phone search matches trailing 3–4 digits only). Rami's qa/ui/rq-mvp.js 19/19, rq-ipad 16/16, rq-gate 9/9.
 - Existing suites: test-server-flow 44/44, test-pdpl-health 55/55, embed 17/17, dismiss 6/6, print 8/8, servers-tab 0, parity 9/9, portal pdpl 24/24, test-conf 97/97 (with GUEST=host-patches/guest-patched.html), test-v4 54/54, checkin-limit 9/9, core 110, v3-regression 0 fails; audits clean (the one 24px Services input was already there).
-- `host-scan-seat/ipad-host.body.html` = `tail -n +2 ipad-host-full.html`, sha256 1e41d1ef6e61…; `ipad-mvp.body.patch` is against c96711f, and the live-base patch applies cleanly.
+- `host-scan-seat/ipad-host.body.html` = `tail -n +2 ipad-host-full.html`, sha256 a7d4981ef799…; `ipad-mvp.body.patch` is against c96711f, and the live-base patch applies cleanly.

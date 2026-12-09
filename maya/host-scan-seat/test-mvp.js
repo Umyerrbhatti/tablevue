@@ -146,6 +146,44 @@ const FILE = path.resolve(process.argv[2] || path.join(__dirname, 'ipad-host-ful
     ok('a11y ' + v + ': all controls ≥44px tall', small.length === 0, small.join(',')); }
   await p.setViewportSize({ width: 768, height: 1024 }); await p.click('#rail .rl[aria-label="Dashboard"]'); await p.waitForTimeout(60);
   ok('a11y Dashboard at 768px: no horizontal overflow', await p.evaluate(() => document.documentElement.scrollWidth - innerWidth) <= 1);
+  // gap 2: seated table popup → "Complete and free table" (two taps, server rule kept)
+  const g2 = await p.evaluate(async () => { const { S, openTable, render } = __T; S.view = 'floor'; render(true);
+    const r = S.res.find(x => x.status === 'seated' && x.tables.length && x.arrived > 0); const tid = r.tables[0];
+    openTable(tid); const b = document.getElementById('tb-complete'); if (!b) return { nob: true };
+    b.click(); const armed = /Tap again/.test(b.textContent) && r.status === 'seated'; b.click(); await new Promise(z => setTimeout(z, 20));
+    const done = r.status === 'completed' && __T.tbl(tid).dirty === true;
+    const z = S.res.find(x => x.status === 'seated' && x.tables.length && x.id !== r.id); const za = z.arrived; z.arrived = 0; openTable(z.tables[0]);
+    const b2 = document.getElementById('tb-complete'); b2.click(); b2.click(); await new Promise(q => setTimeout(q, 20)); const kept = z.status === 'seated'; z.arrived = za;
+    const o = document.getElementById('overlay'); o.classList.remove('on'); o.replaceChildren(); return { armed, done, kept }; });
+  ok('gap2 seated popup: "Complete and free table" needs a second tap, completes and marks the table for cleaning; refused with no arrivals', g2.armed && g2.done && g2.kept, JSON.stringify(g2));
+  // gap 3: Completed / Cancelled / Walk-ins views on the dashboard
+  const g3 = await p.evaluate(() => { const { S, R, TODAY, render } = __T; R(TODAY, S.now + 30, 'Chip Walkin', '', 2, [], 'confirmed', { source: 'Walk-in' });
+    const c = S.res.find(x => x.date === TODAY && x.status === 'confirmed' && x.name !== 'Chip Walkin'); c.status = 'cancelled';
+    S.view = 'dash'; S.dashF = 'all'; render(true); const out = {};
+    for (const [k, test] of [['completed', r => r.status === 'completed'], ['cancelled', r => r.status === 'cancelled'], ['walkin', r => r.source === 'Walk-in']]) {
+      document.querySelector('#dash-more [data-f="' + k + '"]').click();
+      const ids = [...document.querySelectorAll('#dash-list [data-id]')].map(e => e.getAttribute('data-id'));
+      const want = S.res.filter(r => r.date === TODAY && test(r)).map(r => r.id);
+      out[k] = ids.length === want.length && want.every(i => ids.includes(i)) && ids.length > 0 && document.querySelector('#dash-more [data-f="' + k + '"]').getAttribute('aria-pressed') === 'true'; }
+    document.querySelector('#dash-more [data-f="walkin"]').click(); out.toggleOff = S.dashF === 'all'; return out; });
+  ok('gap3 dashboard chips: Completed, Cancelled, Walk-ins list exactly those bookings; tapping again returns to All', g3.completed && g3.cancelled && g3.walkin && g3.toggleOff, JSON.stringify(g3));
+  // gap 4: deposit status + tags on result rows, no request text
+  const g4 = await p.evaluate(() => { const { S, R, TODAY, render } = __T; const r = R(TODAY, S.now + 45, 'Chip Deposit', '', 8, [], 'confirmed', {});
+    r.dep = { status: 'collected', amount: 250 }; r.tags = ['VIP', 'Birthday', 'Allergy']; r.request = 'Quiet corner please';
+    S.view = 'dash'; S.dashF = 'all'; render(true); const row = document.querySelector('#dash-list [data-id="' + r.id + '"]'); const t = row ? row.textContent : '';
+    return { dep: /Deposit: Collected/.test(t), vip: /VIP/.test(t), bday: /Birthday/.test(t), noAllergyTag: !/Allergy/.test(t), noReq: !/Quiet corner/.test(t), h: row && row.getBoundingClientRect().height }; });
+  ok('gap4 result row shows "Deposit: <status>" and tags (not the Allergy tag, never request text)', g4.dep && g4.vip && g4.bday && g4.noAllergyTag && g4.noReq, JSON.stringify(g4));
+  // gap 5: combine shows a live seat count and how many more seats are needed
+  const g5 = await p.evaluate(async () => { const { S, openTable, render, tbl, tableAt, conflict, TODAY } = __T; S.view = 'floor'; render(true);
+    const r = S.res.find(x => x.status === 'seated' && x.tables.length === 1); const cur = tbl(r.tables[0]).seats;
+    const free = S.tables.filter(t => !t.blocked && !t.dirty && tableAt(t, S.now).st === 'free' && !conflict(t.id, TODAY, S.now, 120, r.id)).sort((a, b) => a.seats - b.seats)[0];
+    const keep = [r.party, r.arrived]; r.party = r.arrived = cur + free.seats + 2;
+    openTable(r.tables[0]); document.getElementById('tb-combine').click(); await new Promise(z => setTimeout(z, 30));
+    document.querySelector('svg.fsvg g.tbl[data-tid="' + free.id + '"]').dispatchEvent(new MouseEvent('click', { bubbles: true })); await new Promise(z => setTimeout(z, 30));
+    const need = (document.getElementById('move-need') || {}).textContent || ''; const go = !!document.getElementById('move-go');
+    document.getElementById('move-cancel') && document.getElementById('move-cancel').click(); [r.party, r.arrived] = keep; render(true);
+    return { need, go, want: 'add 2 more' }; });
+  ok('gap5 combine: live "<tables>: N seats for P · add M more" while short, and no confirm until enough', /seats for \d+ · add 2 more/.test(g5.need) && !g5.go, JSON.stringify(g5));
   // gap 1 (Layla prototype): colour is never the only table-status signal
   const g1 = await p.evaluate(() => { const { S, render } = __T; document.getElementById('overlay').classList.remove('on'); S.view = 'floor'; S.moveFor = null; render(true);
     const G = { free: '○', reserved: '◐', arrived: '▲', seated: '●', dirty: '◍' }, W = { free: 'Available', reserved: 'Reserved', arrived: 'Arrived', seated: 'Occupied', dirty: 'Needs cleaning', blocked: 'Out of service' };
