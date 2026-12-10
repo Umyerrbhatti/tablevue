@@ -254,3 +254,10 @@ Expected all green on Idris's feat/qr-token-expiry once it's pushed.
 - **Still green:** rq-gaps 14, rq-mvp 19, rq-ipad 16, rq-gate 9, rq-colour 8, test-mvp 46, PDPL 55, server-flow 44, portal PDPL 25, v4 54, parity 9/9. The body file still equals the full page minus line 1.
 - **Client G4c: PASS.**
 - **Lead ruling, 10 Dec:** the server check is required for MVP. TG1–TG3 must pass on Idris's next head (`tags_protect`).
+
+**TG6 / TG6b added** (tag renames):
+
+- **TG6:** an elevated session (superuser, or service_role per Idris) renames "Window seat QA" to "Shellfish allergy". The rename must be refused.
+- **TG6b:** a host rename changes 0 rows, because hosts have no UPDATE on tags under RLS.
+
+On 7d7624d: TG1–TG3 and TG6 FAIL, red-first as intended; TG6b PASS. Gate **60/4**. Idris reports TG1–TG4 pass on his local 7787252 (not yet on origin).

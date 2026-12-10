@@ -303,6 +303,11 @@ select qa.ok('TG3','host cannot create an Arabic health tag ("حساسية مك�
   left(qa.try_as_host($$insert into public.tags (org_id,name) values ('10000000-0000-0000-0000-000000000001','حساسية مكسرات')$$),7), 'refused');
 select qa.ok('TG4','control: host can create an ordinary tag "Window seat QA"',
   qa.try_as_host($$insert into public.tags (org_id,name) values ('10000000-0000-0000-0000-000000000001','Window seat QA')$$), 'ok');
+reset role;
+select qa.ok('TG6','rename of an existing tag into a health name is refused (even for service_role)',
+  (select case when x like 'ERROR%' then 'refused' else x end from (select qa.sv($$update public.tags set name='Shellfish allergy' where org_id='10000000-0000-0000-0000-000000000001' and name='Window seat QA' returning name$$) x) t), 'refused');
+select qa.ok('TG6b','host rename of a tag changes nothing (no UPDATE under RLS)',
+  qa.host_val($$with u as (update public.tags set name='Peanut free' where org_id='10000000-0000-0000-0000-000000000001' and name='Window seat QA' returning 1) select count(*)::text from u$$), '0');
 
 -- ---------- CI · check-in: covered by tests/qa/0007_partial_arrivals_behaviour.sql and 0007_concurrency.sh ----------
 reset role;
