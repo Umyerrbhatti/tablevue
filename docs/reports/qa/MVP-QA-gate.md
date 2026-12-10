@@ -269,3 +269,14 @@ On 7d7624d: TG1–TG3 and TG6 FAIL, red-first as intended; TG6b PASS. Gate **60/
 - **Today:** TG5 FAILS on 7d7624d (gate 60/5). K11 FAILS on Maya's f7e0255 on both the iPad and the portal (16/17), because the client accepts "Halal only". The client and server matchers are not the same list: the server's union matcher refuses it, the client's `healthMatch` doesn't. Maya needs a shared term source, and the message wording must name the allergy & dietary panel.
 
 **Release ruling (lead, 10 Dec):** option (b), as a safety net under (a). Idris seeds halal and religious-diet terms into `allergy_terms` on the chain. TG5 must pass in **both** configurations: the chain alone, and chain + drafts (`gate.sh <tree> drafts`). Both will be reported on Idris's next head on origin.
+
+### UI: feat/mvp-floor-search-checkin @ 1c4a71b (K11 halal)
+
+- **rq-tags:** iPad **17/17**, portal **17/17**.
+- **Still green:** rq-gaps 14, rq-mvp 19, rq-ipad 16, rq-gate 9, rq-colour 8, test-mvp 46, PDPL 55, server-flow 44, embed 17, dismiss 6, print 8, booking 23, rq-booking 11, portal PDPL 25, v4 54, core 110, parity 9/9. The stepper holds and the body file is intact.
+- **Client G4c: PASS.**
+
+Open items:
+
+- **Matcher source.** The client still uses local lists (`TAG_SPECIAL_WORDS` for halal/kosher, plus a hand-synced copy of the server terms), with `ALLERGY_TERMS_LIVE=false` waiting on `get_allergy_terms`. The lead confirmed (B3) that the client must call `check_health_text(restaurant, text)` instead, so this is still hand-synced and can drift until that switch.
+- **Halal seeding risk (Idris).** The lead's ruling seeds halal into `allergy_terms` on the chain. If request flagging also uses `allergy_terms` and the union matcher, a request such as "All our food is halal?" or "halal only please" would be flagged as health. A flagged request blocks seating (F-2). Maya kept halal out of the request matcher for exactly that reason (rq-ipad M). The server needs the same split: refuse halal in tags, but don't flag it in requests. A test (TG7) will be written for this once the seed lands.
