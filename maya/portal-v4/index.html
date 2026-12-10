@@ -717,7 +717,7 @@ function matchTag(tags){return !S.tagFilter||tags.indexOf(S.tagFilter)>=0}
 function matchRes(r){
   if(!matchTag(r.tags))return false;
   var q=S.q.trim().toLowerCase();if(!q)return true;
-  return (r.name+' '+r.phone+' '+r.tables.join(' ')+' '+r.notes+' '+r.tags.join(' ')).toLowerCase().indexOf(q)>=0;   // request never searchable
+  return (r.name+' '+r.phone+' '+r.tables.join(' ')+' '+r.notes+' '+tagsSafe(r.tags).join(' ')).toLowerCase().indexOf(q)>=0;   // request never searchable
 }
 function span(r){
   var s=r.start,e=r.start+r.dur;
@@ -742,7 +742,13 @@ function autoAssign(party,date,start,dur){
 function stBadge(r){var g=r.status==='seated'&&r.stage&&STAGE[r.stage];return g?h('span',{class:'res-tag',title:'Seated · '+g.l,style:'background:'+g.c+'26;color:'+g.c},'Seated · '+g.l):badge(r.status)}
 function badge(st){var s=ST[st]||{l:st,c:'#7A7570'};return h('span',{class:'res-tag',style:'background:'+s.c+'26;color:'+s.c},s.l)}
 function stars(n){n=Math.round(n);return '★'.repeat(n)+'☆'.repeat(5-n)}
-function tagChip(t){return h('span',{class:'chip'+(t==='VIP'?' vip':t==='Allergy'?' al':'')},t)}
+/* G4c (lead ruling 10 Dec), same as the iPad: a tag that reads like health text is refused at creation (client mirror of the
+   server check) and any existing one is never shown, searched or listed outside the allergy panel. */
+var TAG_HEALTH_TXT='! Health tag · see allergy panel';
+var TAG_HEALTH_REFUSE='This looks like health information. Tags can’t hold it: add it in the allergy panel, per seat.';
+function tagIsHealth(t){return t!=='Allergy'&&ALLERGY_RE.test(String(t||''))}
+function tagsSafe(ts){return (ts||[]).filter(function(t){return !tagIsHealth(t)})}
+function tagChip(t){if(tagIsHealth(t))return h('span',{class:'chip al','data-health-tag':'1'},TAG_HEALTH_TXT);return h('span',{class:'chip'+(t==='VIP'?' vip':t==='Allergy'?' al':'')},t)}
 
 /* ───────── shared tag components ───────── */
 function tagAdder(cb){
@@ -751,6 +757,7 @@ function tagAdder(cb){
   function add(){
     var n=inp.value.trim().replace(/\s+/g,' ');
     if(!n){err.textContent='Type a tag name first';return}
+    if(tagIsHealth(n)){err.textContent=TAG_HEALTH_REFUSE;inp.focus();return}
     err.textContent='';
     var ex=TAGS.filter(function(t){return t.toLowerCase()===n.toLowerCase()})[0];
     if(!ex){TAGS.push(n);ex=n;renderTagFilter();toast('Tag "'+n+'" created')}
@@ -764,7 +771,7 @@ function tagPicker(list,onChange){
   function draw(){
     put(wrap,[h('div',{class:'row'},TAGS.map(function(t){
       return h('button',{type:'button',class:'filter-btn'+(list.indexOf(t)>=0?' on':''),'aria-pressed':list.indexOf(t)>=0?'true':'false',onclick:function(){
-        var i=list.indexOf(t);if(i>=0)list.splice(i,1);else list.push(t);draw();if(onChange)onChange()}},t)})),
+        var i=list.indexOf(t);if(i>=0)list.splice(i,1);else list.push(t);draw();if(onChange)onChange()}},t)}).concat(list.some(tagIsHealth)?[tagChip(list.filter(tagIsHealth)[0])]:[])),
       tagAdder(function(n){if(list.indexOf(n)<0)list.push(n);draw();if(onChange)onChange()})]);
   }
   draw();return wrap;
@@ -1439,7 +1446,7 @@ function resRow(r,compact){
   return h('div',{class:'res-item',tabindex:'0',role:'button',onclick:function(){openRes(r.id)},onkeydown:function(e){if(e.key==='Enter')openRes(r.id)}},
     h('div',{class:'res-time'},fmt(r.start)),
     h('div',{class:'res-info'},h('div',{class:'res-name'},flagEls(flagsOf(r)),r.name),
-      h('div',{class:'res-meta'},r.party+' guests · '+(r.tables.join('+')||'—')+(r.tags.length?' · '+r.tags.join(', '):''))),
+      h('div',{class:'res-meta'},r.party+' guests · '+(r.tables.join('+')||'—')+(r.tags.length?' · '+tagsSafe(r.tags).concat(r.tags.some(tagIsHealth)?[TAG_HEALTH_TXT]:[]).join(', '):''))),
     stBadge(r),compact?null:h('div',{class:'res-table'},r.tables.join('+')));
 }
 function renderDashboard(){
@@ -1599,7 +1606,7 @@ function renderFloor(){
 }
 function renderGuests(){
   var q=S.gq.trim().toLowerCase();
-  var gs=Object.keys(S.guests).map(function(k){return S.guests[k]}).filter(function(g){return matchTag(g.tags)&&(!q||(g.name+' '+g.phone+' '+g.tags.join(' ')+' '+g.notes).toLowerCase().indexOf(q)>=0)}).sort(function(a,b){return b.visits-a.visits||a.name.localeCompare(b.name)});
+  var gs=Object.keys(S.guests).map(function(k){return S.guests[k]}).filter(function(g){return matchTag(g.tags)&&(!q||(g.name+' '+g.phone+' '+tagsSafe(g.tags).join(' ')+' '+g.notes).toLowerCase().indexOf(q)>=0)}).sort(function(a,b){return b.visits-a.visits||a.name.localeCompare(b.name)});
   var search=h('input',{type:'text',placeholder:'Search guests…',value:S.gq,'aria-label':'Search guests',oninput:function(){S.gq=this.value;var p=this.selectionStart;renderScreen();var n=document.querySelector('#sc-guests .search-mini input');if(n){n.focus();n.setSelectionRange(p,p)}}});
   return [
     h('div',{class:'filter-bar'},h('div',{class:'search-mini'},'🔍',search),h('div',{style:'flex:1'}),S.tagFilter?h('span',{class:'chip vip'},'Tag: '+S.tagFilter):null),

@@ -13334,7 +13334,7 @@ function resForm(o){
   drawTags();
   function suggest(){
     var g=S.guests[v.name.trim().toLowerCase()];
-    sug.textContent=g?('Returning guest · '+g.visits+' visits'+(g.avg?' · avg SAR '+g.avg:'')+(g.tags.length?' · '+g.tags.join(', '):'')+(g.notes?' · "'+g.notes+'"':'')):'';
+    sug.textContent=g?('Returning guest · '+g.visits+' visits'+(g.avg?' · avg SAR '+g.avg:'')+(tagsSafe(g.tags).length?' · '+tagsSafe(g.tags).join(', '):'')+(g.notes?' · "'+g.notes+'"':'')):'';
     if(g){if(!v.phone&&g.phone){v.phone=g.phone;inPhone.value=phoneMasked(g.phone);inPhone.readOnly=true;inPhone.title='Number on file (masked)'}g.tags.forEach(function(t){if(v.tags.indexOf(t)<0&&(t==='VIP'||t==='Allergy'))v.tags.push(t)});drawTags()}
   }
   var chk={ok:false,ids:null};
@@ -13924,17 +13924,28 @@ function phoneEditGate(inp,p,ctx,ref,target){
   var b=h('button',{type:'button',class:'btn sm ph-edit',onclick:function(){revealFlow(target,p,ctx,ref,b,function(full){inp.value=full;inp.readOnly=false;inp.removeAttribute('data-masked');var a=inp.parentNode&&inp.parentNode.querySelector('.ph-ask');if(a)a.remove();if(b.parentNode)b.remove();inp.focus()})}},'Show to edit');
   return h('div',{style:'display:flex;gap:8px;align-items:center'},inp,b);
 }
-function tagChip(t){return h('span',{class:'chip'+(t==='VIP'?' vip':t==='Allergy'?' al':'')},t)}
+/* Rami G4c (lead ruling 10 Dec: refuse at creation + hide existing): a custom tag that reads like health text ("Peanut allergy",
+   "Gluten-free") is health data, so it follows the allergy rule: never shown, searched or hinted outside the allergy panel. */
+var TAG_HEALTH_TXT='! Health tag · see allergy panel';
+var TAG_HEALTH_REFUSE='This looks like health information. Tags can’t hold it: add it in the allergy panel, per seat.';
+function tagIsHealth(t){return t!=='Allergy'&&ALLERGY_RE.test(String(t||''))}
+function tagsSafe(ts){return (ts||[]).filter(function(t){return !tagIsHealth(t)})}
+function tagChip(t){if(tagIsHealth(t))return h('span',{class:'chip al','data-health-tag':'1'},TAG_HEALTH_TXT);return h('span',{class:'chip'+(t==='VIP'?' vip':t==='Allergy'?' al':'')},t)}
 function tagAdder(cb){
   var inp=h('input',{class:'in',placeholder:'New tag…',maxlength:20,'aria-label':'New tag',style:'max-width:150px;padding:5px 8px;font-size:12px'});
+  var err=h('div',{class:'ferr tag-err',role:'alert',style:'font-size:12px;color:var(--warn,#E8B55A);flex-basis:100%'});
+  inp.addEventListener('input',function(){err.textContent=''});
   function add(){
     var n=inp.value.trim();if(!n)return;
+    /* Lead (G4c, 10 Dec): a tag must not carry health text. Refused here (client mirror of the server check:
+       check_health_text / get_allergy_terms, which the server applies again on save). */
+    if(tagIsHealth(n)){err.textContent=TAG_HEALTH_REFUSE;inp.focus();return}
     var ex=TAGS.filter(function(t){return t.toLowerCase()===n.toLowerCase()})[0];
     if(!ex){TAGS.push(n);ex=n;renderSub();toast('Tag "'+n+'" created')}
     inp.value='';cb(ex);
   }
   inp.addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();add()}});
-  return h('div',{class:'row',style:'align-items:center;margin-top:6px'},inp,h('button',{class:'btn sm',type:'button',onclick:add},'+ Add tag'));
+  return h('div',{class:'row',style:'align-items:center;margin-top:6px;flex-wrap:wrap'},inp,h('button',{class:'btn sm',type:'button',onclick:add},'+ Add tag'),err);
 }
 function updateRating(r){
   var g=guestOf(r);if(!g)return;
@@ -14022,7 +14033,7 @@ function renderNote(){
 function match(r){
   if(S.tagFilter&&tagsOfRes(r).indexOf(S.tagFilter)<0)return false;
   var q=S.q.trim().toLowerCase();if(!q)return true;
-  return (r.name+' '+r.phone+' '+r.tables.join(' ')+' '+r.notes+' '+r.tags.join(' ')).toLowerCase().indexOf(q)>=0;   // request text is never searchable (Tariq)
+  return (r.name+' '+r.phone+' '+r.tables.join(' ')+' '+r.notes+' '+tagsSafe(r.tags).join(' ')).toLowerCase().indexOf(q)>=0;   // request text is never searchable (Tariq)
 }
 function shiftOf(r){return svcAt(r.start).id}
 function stBadge(r){var g=r.status==='seated'&&r.stage&&STAGE[r.stage];return g?h('span',{class:'badge',style:'background:'+g.c+'33;color:'+g.c},'Seated · '+g.l):badge(r.status)}
@@ -14159,7 +14170,7 @@ function renderList(){
 /* guests */
 function renderGuests(){
   var q=S.q.trim().toLowerCase();
-  var gs=Object.keys(S.guests).map(function(k){return S.guests[k]}).filter(function(g){return (!q||(g.name+' '+g.phone+' '+g.email+' '+g.tags.join(' ')).toLowerCase().indexOf(q)>=0)&&(!S.tagFilter||g.tags.indexOf(S.tagFilter)>=0)}).sort(function(a,b){return b.visits-a.visits||a.name.localeCompare(b.name)});
+  var gs=Object.keys(S.guests).map(function(k){return S.guests[k]}).filter(function(g){return (!q||(g.name+' '+g.phone+' '+g.email+' '+tagsSafe(g.tags).join(' ')).toLowerCase().indexOf(q)>=0)&&(!S.tagFilter||g.tags.indexOf(S.tagFilter)>=0)}).sort(function(a,b){return b.visits-a.visits||a.name.localeCompare(b.name)});
   if(!S.gsel||!S.guests[S.gsel])S.gsel=gs.length?gs[0].name.toLowerCase():null;
   var g=S.gsel&&S.guests[S.gsel];
   var left=h('div',{class:'l'},gs.length?gs.map(function(x){
@@ -15159,7 +15170,9 @@ function searchRes(q,list){
 function resChips(r){
   var c=[];
   if(r.dep&&r.dep.status){var d=(DEP_STATUS.concat([['waived','Waived']]).filter(function(x){return x[0]===r.dep.status})[0]||[0,r.dep.status])[1];c.push(h('span',{class:'chip dep','data-dep':r.dep.status},'Deposit: '+d))}
-  (r.tags||[]).filter(function(t){return t!=='Allergy'}).slice(0,3).forEach(function(t){c.push(tagChip(t))});
+  var hTag=(r.tags||[]).some(tagIsHealth);
+  tagsSafe(r.tags).filter(function(t){return t!=='Allergy'}).slice(0,3).forEach(function(t){c.push(tagChip(t))});
+  if(hTag)c.push(h('span',{class:'chip al','data-health-tag':'1'},TAG_HEALTH_TXT));
   return c.length?h('div',{class:'rchips',style:'display:flex;gap:4px;flex-wrap:wrap;margin-top:3px'},c):null;
 }
 function resRow(x,onPick,extra){
