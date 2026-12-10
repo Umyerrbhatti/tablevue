@@ -26,7 +26,7 @@ update tables set service_state='dirty' where label='T2';
 update tables set config_status='blocked' where label='T3';
 insert into reservations (id,restaurant_id,guest_id,party_size,starts_at,status,guest_request) values
  ('60000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-00000000000a','50000000-0000-0000-0000-000000000001',2,now(),'confirmed','Severe nut allergy, please check the dessert'),
- ('60000000-0000-0000-0000-000000000002','20000000-0000-0000-0000-00000000000a',null,2,now()+interval '1 hour','confirmed','Window seat please'),
+ ('60000000-0000-0000-0000-000000000002','20000000-0000-0000-0000-00000000000a',null,2,now()+interval '3 minutes','confirmed','Window seat please'),
  ('60000000-0000-0000-0000-000000000011','20000000-0000-0000-0000-00000000000a',null,2,now()-interval '32 days','completed','Gluten intolerant'),
  ('60000000-0000-0000-0000-000000000012','20000000-0000-0000-0000-00000000000a',null,2,now()-interval '32 days','completed','Birthday cake at 9'),
  ('60000000-0000-0000-0000-000000000013','20000000-0000-0000-0000-00000000000a',null,2,now()-interval '10 days','completed','Shellfish allergy');
