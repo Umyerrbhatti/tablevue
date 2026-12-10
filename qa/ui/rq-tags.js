@@ -8,8 +8,8 @@ const SEED = 'QAX peanut allergy'; // pre-existing bad tag loaded from data
 (async () => {
   const src = fs.readFileSync(FILE, 'utf8'); const portal = /function goto\(id\)/.test(src) && /function matchRes\(/.test(src);
   const k = src.lastIndexOf('})();\n</script>');
-  const exp = portal ? 'window.__T={S:S,TAGS:TAGS,tagAdder:tagAdder,render:render,goto:goto,matchRes:matchRes,HealthAPI:(typeof HealthAPI!=="undefined"?HealthAPI:null)};\n'
-                     : 'window.__T={S:S,TAGS:TAGS,tagAdder:tagAdder,render:render,openRes:openRes,match:match,TODAY:TODAY,HealthAPI:(typeof HealthAPI!=="undefined"?HealthAPI:null)};\n';
+  const exp = portal ? 'window.__T={S:S,TAGS:TAGS,tagAdder:tagAdder,render:render,goto:goto,matchRes:matchRes,HealthAPI:(typeof HealthAPI!=="undefined"?HealthAPI:null),AR:ALLERGY_RE};\n'
+                     : 'window.__T={S:S,TAGS:TAGS,tagAdder:tagAdder,render:render,openRes:openRes,match:match,TODAY:TODAY,HealthAPI:(typeof HealthAPI!=="undefined"?HealthAPI:null),AR:ALLERGY_RE};\n';
   const html = src.slice(0, k) + exp + src.slice(k);
   const b = await chromium.launch(); const p = await (await b.newContext({ viewport: { width: 1280, height: 860 } })).newPage();
   const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('dialog', d => d.dismiss());
@@ -42,6 +42,13 @@ const SEED = 'QAX peanut allergy'; // pre-existing bad tag loaded from data
     const g = await add('Corner booth'); await p.evaluate(() => { __T.HealthAPI.checkHealthText = window.__hc2; });
     ok('K13', 'server verdict wins: a server "health" answer refuses even a harmless-looking tag', !g.added && !g.inTags, JSON.stringify(g));
   } else ok('K12', 'B3 (lead 10 Dec): tag adder goes through check_health_text (HealthAPI)', false, 'no HealthAPI.checkHealthText on the page');
+  { const z = await add('Zabiha only'); ok('K11d', '"Zabiha only" refused (religious diet, tag scope)', !z.added && !z.inTags, JSON.stringify(z)); }
+  { const ctx = await p.evaluate(() => (__T.S.healthCalls || []).map(c => c.p_context));
+    ok('K14', 'tag adder calls check_health_text with p_context="tag"', ctx.length > 0 && ctx.every(c => c === 'tag'), JSON.stringify(ctx.slice(-3))); }
+  { const rq = await p.evaluate(() => ['Halal only please', 'Kosher meal if possible', 'zabiha meat only', 'حلال فقط من فضلك'].map(t => [t, __T.AR.test(t)]));
+    ok('K15', 'TG7 client: requests mentioning halal/kosher/zabiha/حلال are NOT health-flagged (tag scope only, lead 06:40)', rq.every(x => !x[1]), JSON.stringify(rq));
+    const ctl = await p.evaluate(() => __T.AR.test('Guest has a severe peanut allergy'));
+    ok('K16', 'F-2 control: real allergy text in a request is still flagged', ctl); }
   let r = await add('Window seat'); ok('K8', 'control: adder accepts "Window seat"', r.added && r.inTags && !r.err, JSON.stringify(r));
   r = await add('Allergy'); ok('K9', 'system tag "Allergy" still selectable via adder', r.added && !r.err, JSON.stringify(r));
 

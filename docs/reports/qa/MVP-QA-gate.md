@@ -294,3 +294,21 @@ Open items:
 **Server:** TG5b "Kosher only" and TG5c "حلال فقط" were added. Both must pass on the chain alone and on chain + drafts.
 
 **Open with the lead:** whether halal requests are flagged. Messages conflicted (06:38 vs 06:40). The 06:40 message (tag scope only; TG7 "not flagged") is taken as final until confirmed. Also open: whether "flag never blocks seating" is a general change to F-2.
+
+### UI: feat/mvp-floor-search-checkin @ b6018c5 (revert of 684527b; tag scope only)
+
+**Lead ruling, final (06:40, confirmed 06:41):** halal, kosher and zabiha are tag scope only. They never flag requests or messages. F-2 is unchanged: real allergy text in a request still forces a seating choice.
+
+- **rq-tags:** iPad **25/25**, portal **25/25**. New checks:
+  - K11d: "Zabiha only" refused.
+  - K14: the adder calls `check_health_text` with `p_context='tag'`.
+  - K15 (client TG7): "Halal only please", "Kosher meal if possible", "zabiha meat only" and "حلال فقط من فضلك" are NOT health-flagged.
+  - K16 (F-2 control): "severe peanut allergy" is still flagged.
+- **Still green:** rq-gaps 14, rq-mvp 19, rq-ipad 16, rq-gate 9, rq-colour 8, test-mvp 47, PDPL 55, server-flow 44, embed 17, dismiss 6, print 8, booking 23, rq-booking 11, portal PDPL 25, v4 54, core 110, parity 9/9. The stepper holds and the body file is intact.
+
+**Server, as reported by Idris (local 32f4eb8, not on origin):**
+
+- `allergy_terms.scope='tag'`, and 197/0 on gate a6bcac9 in both configurations.
+- Tag-scope words are stripped before Karim's built-in matcher.
+- **Open:** Karim's message guard still refuses "halal" in message params, which contradicts "tag scope only". It is with the lead.
+- Server TG7 will be added and verified once the branch is on origin.
