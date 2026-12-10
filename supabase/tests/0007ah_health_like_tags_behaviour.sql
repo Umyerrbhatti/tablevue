@@ -47,12 +47,16 @@ select pg_temp.chk('HT12 the audit function is not callable by clients',
 -- Lead ruling 10 Dec: halal stays refused (no allowlist); the message names the allergy and dietary panel.
 set role authenticated; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000a3',false) \g /dev/null
 do $$ begin
-  if to_regprocedure('app.tv_has_health_words_org(uuid,text)') is null then
-    raise notice 'HT13 PASS skipped (allergy_terms-only matcher in this chain; the union refuses halal)'; return;
-  end if;
   insert into public.tags (org_id, name) values ('10000000-0000-0000-0000-000000000001', 'Halal only');
   raise notice 'HT13 FAIL';
 exception when sqlstate '22023' then
   raise notice 'HT13 %', case when sqlerrm ~ 'allergy and dietary panel'
                               then 'PASS "Halal only" refused; message points to the allergy and dietary panel' else 'FAIL got: ' || sqlerrm end; end $$;
 reset role;
+-- Lead ruling 10 Dec (safety net): the refusal holds on the chain alone (seeded allergy_terms, 0007ai).
+set role authenticated; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000a3',false) \g /dev/null
+select pg_temp.chk('HT14 religious-diet tags refused in EN and AR (Kosher, حلال فقط, Zabiha)',
+  pg_temp.tag('Kosher') || ',' || pg_temp.tag('حلال فقط') || ',' || pg_temp.tag('Zabiha meat'), '22023 health_like_tag,22023 health_like_tag,22023 health_like_tag');
+reset role;
+select pg_temp.chk('HT15 the refusal comes from allergy_terms seed data (independent of Karim''s drafts)',
+  (select count(*)::text from allergy_terms where org_id is null and pattern in ('\mhalal','\mkosher','حلال')), '3');
