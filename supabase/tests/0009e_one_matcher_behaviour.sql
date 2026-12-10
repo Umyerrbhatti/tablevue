@@ -58,7 +58,7 @@ select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000a3'
 do $$ begin perform public.check_health_text('20000000-0000-0000-0000-00000000000a', repeat('x', 2001)); raise notice 'OM07 FAIL';
 exception when sqlstate '22023' then raise notice 'OM07 PASS over-long text refused'; end $$;
 reset role;
-select pg_temp.chk('OM08 anon cannot call check_health_text', has_function_privilege('anon','public.check_health_text(uuid,text)','execute')::text, 'false');
+select pg_temp.chk('OM08 anon cannot call check_health_text', has_function_privilege('anon','public.check_health_text(uuid,text,text)','execute')::text, 'false');
 -- Backfill: a stored flag computed by the old rule is corrected by re-running the migration rule.
 update reservations set guest_request = 'diabetic guest' where id = (select id from made where n = 3);
 select pg_temp.chk('OM09 trigger flags with the union on edit (diabetic)',

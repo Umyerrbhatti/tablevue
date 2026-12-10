@@ -70,11 +70,29 @@ set role authenticated; select set_config('request.jwt.claim.sub','00000000-0000
 insert into bk select (public.create_staff_reservation('20000000-0000-0000-0000-00000000000a', now() + interval '5 minutes', 2,
   'ht-halal-0001', null, 'phone', 'Halal meat please')->>'reservation_id')::uuid;
 reset role;
-select pg_temp.chk('HT16 a booking whose request mentions halal is created and flagged',
-  (select status || '/' || guest_request_flagged::text from reservations where id = (select id from bk)), 'confirmed/true');
+select pg_temp.chk('HT16 a booking whose request mentions halal is created and NOT flagged (tag-scope only)',
+  (select status || '/' || guest_request_flagged::text from reservations where id = (select id from bk)), 'confirmed/false');
 set role authenticated; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000a3',false) \g /dev/null
 select pg_temp.chk('HT17 ... and it is seated normally (the flag never blocks)',
   public.seat_reservation((select id from bk), array['40000000-0000-0000-0000-000000000001']::uuid[], 'ht-seat-000001')->>'result', 'seated');
-select pg_temp.chk('HT18 ... while its text stays hidden in details',
-  coalesce(public.get_reservation_details((select id from bk))->'request'->>'text', 'null') || '/' || (public.get_reservation_details((select id from bk))->'request'->>'flagged'), 'null/true');
+select pg_temp.chk('HT18 ... and its text is shown in details (not a health request)',
+  coalesce(public.get_reservation_details((select id from bk))->'request'->>'text', 'null') || '/' || (public.get_reservation_details((select id from bk))->'request'->>'flagged'), 'Halal meat please/false');
 reset role;
+-- Lead final ruling 10 Dec 06:40: religious-diet words are tag-scope only (0007aj / 0009f).
+select pg_temp.chk('HT19 (TG7) request rule ignores tag-scope words (halal, kosher, حلال)',
+  (app.request_is_health(null, 'halal only please') or app.request_is_health(null, 'Kosher meal') or app.request_is_health(null, 'طعام حلال فقط'))::text, 'false');
+select pg_temp.chk('HT20 a request with halal AND an allergy is still flagged',
+  app.request_is_health(null, 'halal, severe nut allergy')::text, 'true');
+select pg_temp.chk('HT21 the religious-diet seed rows are scope tag',
+  (select string_agg(distinct scope, ',') from allergy_terms where org_id is null and pattern in ('\mhalal','\mkosher','حلال')), 'tag');
+select pg_temp.chk('HT22 the tag rule still refuses them', (app.tag_name_is_health(null, 'Halal only') and app.tag_name_is_health(null, 'حلال'))::text, 'true');
+do $$ declare a boolean; b boolean; begin
+  if to_regprocedure('public.check_health_text(uuid,text,text)') is null then
+    raise notice 'HT23 PASS skipped (check_health_text is part of the drafts chain)'; return; end if;
+  execute 'set local role authenticated';
+  perform set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000a3', true);
+  a := public.check_health_text('20000000-0000-0000-0000-00000000000a', 'Halal only please', 'request');
+  b := public.check_health_text('20000000-0000-0000-0000-00000000000a', 'Halal only', 'tag');
+  raise notice 'HT23 %', case when not a and b then 'PASS check_health_text: request context = advisory false, tag context = true'
+                              else 'FAIL got request=' || a || ' tag=' || b end;
+end $$;
