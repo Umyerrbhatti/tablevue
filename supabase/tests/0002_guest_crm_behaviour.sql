@@ -107,9 +107,9 @@ with d as (delete from guest_tags where guest_id='50000000-0000-0000-0000-000000
 do $$ begin
   insert into tags (org_id,name,is_system,system_key) values ('10000000-0000-0000-0000-000000000001','Allergy2',true,'allergy');
   raise exception 'T24 FAIL'; exception when insufficient_privilege then raise notice 'T24 PASS host cannot create system tags'; end $$;
-insert into tags (org_id,name,color) values ('10000000-0000-0000-0000-000000000001','Halal only','#3DB87A');
+insert into tags (org_id,name,color) values ('10000000-0000-0000-0000-000000000001','Corner booth','#3DB87A');
 do $$ begin
-  insert into tags (org_id,name) values ('10000000-0000-0000-0000-000000000001','HALAL ONLY');
+  insert into tags (org_id,name) values ('10000000-0000-0000-0000-000000000001','CORNER BOOTH');
   raise exception 'T25 FAIL'; exception when unique_violation then raise notice 'T25 PASS tag names unique per org, case-insensitive'; end $$;
 do $$ begin
   perform credentials_secret_id from pos_integrations;

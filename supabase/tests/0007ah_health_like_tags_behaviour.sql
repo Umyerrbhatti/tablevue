@@ -1,0 +1,46 @@
+\set ON_ERROR_STOP 1
+\pset tuples_only on
+\pset format unaligned
+-- 0007ah (G4c): health-like tag names are refused on save; existing ones are listed, not deleted.
+insert into auth.users (id) values ('00000000-0000-0000-0000-0000000000a3') on conflict do nothing;
+insert into organizations (id,name,slug) values ('10000000-0000-0000-0000-000000000001','Kilo','kilo');
+insert into restaurants (id,org_id,name,slug) values ('20000000-0000-0000-0000-00000000000a','10000000-0000-0000-0000-000000000001','Kilo Jeddah','kilo-jed');
+insert into staff_profiles (id,org_id,user_id,display_name,org_role) values
+ ('30000000-0000-0000-0000-000000000003','10000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-0000000000a3','Host A','member');
+insert into staff_restaurant_access (staff_id,restaurant_id,org_id,role) values
+ ('30000000-0000-0000-0000-000000000003','20000000-0000-0000-0000-00000000000a','10000000-0000-0000-0000-000000000001','host');
+create or replace function pg_temp.chk(id text, got text, want text) returns text language sql as $$
+  select 'NOTICE ' || id || case when got = want then ' PASS' else ' FAIL got: ' || coalesce(got,'<null>') end $$;
+create or replace function pg_temp.tag(n text) returns text language plpgsql as $$
+begin insert into public.tags (org_id, name) values ('10000000-0000-0000-0000-000000000001', n); return 'ok';
+exception when others then return sqlstate || ' ' || split_part(sqlerrm, ':', 1); end $$;
+-- Existing rows from before the rule (written with the trigger off, as old data would be).
+alter table public.tags disable trigger tags_protect;
+insert into public.tags (org_id, name) values ('10000000-0000-0000-0000-000000000001','Nut allergy (old)'), ('10000000-0000-0000-0000-000000000001','Regular (old)');
+alter table public.tags enable trigger tags_protect;
+set role authenticated; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000a3',false) \g /dev/null
+select pg_temp.chk('HT01 (TG1) "Peanut allergy" refused', pg_temp.tag('Peanut allergy'), '22023 health_like_tag');
+select pg_temp.chk('HT02 (TG2) "Gluten-free" refused', pg_temp.tag('Gluten-free'), '22023 health_like_tag');
+select pg_temp.chk('HT03 (TG3) Arabic "حساسية مكسرات" refused', pg_temp.tag('حساسية مكسرات'), '22023 health_like_tag');
+select pg_temp.chk('HT04 (TG4) ordinary tag "Window seat QA" accepted', pg_temp.tag('Window seat QA'), 'ok');
+select pg_temp.chk('HT05 separator trick "n.u.t.s" refused when the union matcher is present',
+  case when to_regprocedure('app.tv_has_health_words_org(uuid,text)') is null then 'skipped (allergy_terms-only matcher in this chain)' else pg_temp.tag('n.u.t.s') end,
+  case when to_regprocedure('app.tv_has_health_words_org(uuid,text)') is null then 'skipped (allergy_terms-only matcher in this chain)' else '22023 health_like_tag' end);
+select pg_temp.chk('HT06 homoglyph (Cyrillic е) "Pеanut" refused when the mixed-script rule is present',
+  case when to_regprocedure('app.tv_has_mixed_script(text)') is null then 'skipped (no mixed-script rule in this chain)' else pg_temp.tag('Pеanut') end,
+  case when to_regprocedure('app.tv_has_mixed_script(text)') is null then 'skipped (no mixed-script rule in this chain)' else '22023 health_like_tag' end);
+reset role;
+set role service_role;   -- hosts cannot edit tags under RLS; the rule applies to every writer
+do $$ begin update public.tags set name = 'Shellfish allergy' where name = 'Window seat QA'; raise notice 'HT07 FAIL';
+exception when sqlstate '22023' then raise notice 'HT07 PASS renaming a tag to a health-like name is refused'; end $$;
+update public.tags set archived_at = now() where name = 'Nut allergy (old)';
+select pg_temp.chk('HT08 other edits to an old health-like tag still work (archived)', (select (archived_at is not null)::text from public.tags where name = 'Nut allergy (old)'), 'true');
+select pg_temp.chk('HT09 service_role (imports) is refused too', pg_temp.tag('Lactose intolerant'), '22023 health_like_tag');
+reset role;
+select pg_temp.chk('HT10 system Allergy tag untouched by the rule',
+  (select count(*)::text from public.tags where system_key = 'allergy'), '1');
+select pg_temp.chk('HT11 audit lists the existing health-like tag, deletes nothing',
+  (select string_agg(name || '/' || archived::text, ',') from app.health_like_tags()) || '/' || (select count(*) from public.tags where name like '%(old)')::text,
+  'Nut allergy (old)/true/2');
+select pg_temp.chk('HT12 the audit function is not callable by clients',
+  has_function_privilege('authenticated','app.health_like_tags()','execute')::text, 'false');
