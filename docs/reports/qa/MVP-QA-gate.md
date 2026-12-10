@@ -153,3 +153,38 @@ Maya's suites: test-mvp 40, PDPL 52, server-flow 44, embed 17, dismiss 6, print 
 - **Move-reason mapping: NOT on this head.** `MOVE_REASONS` still sends `host_move` / `combine_tables` / `host_undo_move`, which are outside the server list (MR7 → `invalid_reason_code`). Still open.
 - **Stale `ipad-host.body.html`: still present** (sha 82939f572e73, unchanged). Still open.
 - Pre-existing, not new: rq-fp F2 and rq-freetext F2 (old-design checks); both fail identically on d6a4731.
+
+## Results, 9–10 Dec (UTF8; run_all also run with the server clock +8h, see T-1)
+
+### Idris stack (each commit builds on the one before)
+
+| Commit | Branch | run_all | MVP gate | Red |
+|---|---|---|---|---|
+| ffceb27 | idris-staff-create-0007w (0007w + 0007x) | 493/0 | 46/4 | AV1 AV2 CS14 (raw INSERT still open) · SR1 |
+| 2149350 | idris-sr1-guest-contact-0007y | 505/0 | 47/3 | AV1 AV2 CS14 |
+| 28ab4bd | idris-raw-insert-0007z | 506/0 | 50/0 | – |
+| 701b530 | idris-reveal-reason-0007aa | 508/0 | 52/6 | DP1-3, DA1-3 (not yet built) |
+| **7d7624d** | idris-p2-request-columns-0007ab (tip) | **519/0** | **58/0** | – |
+
+New cases:
+- **CS1–CS14** (`create_staff_reservation`): host within cap → created; over cap → `over_cover_cap`. A manager needs a valid reason: missing → refused; invalid → `invalid_reason_code`; valid → created and recorded (kind/reason/manager/covers 8/10). 1 h back-dated → created; 3 h → `backdate_limit`, which an override does not lift. A short key → `invalid_idempotency_key` with nothing created (0007x). Replay with the same key, or same key with a different payload → `idempotency_conflict`. Too few seats → refused, nothing created. Raw host INSERT is closed (0007z).
+- **DP1–DP5** (P-2): a host can't read or filter on `guest_request` / `guest_request_original`; other columns stay readable; column UPDATE is kept.
+- **DA1–DA3** (D-a/D-b): an allergy-like staff note is flagged in details with no text; `get_allergy_terms` returns the patterns to a host and refuses another org's restaurant.
+- SR1 passes from 0007y: a host's direct read of `guests.phone_e164` → permission denied. SR2 uses `phone_last4`.
+- Harness changes (to keep the gate valid, not to make it pass): fixtures that used a raw host INSERT (MR, CB1) now insert as the owner, because 0007z closes raw INSERT by design.
+
+**T-1 (Medium, test reliability, Idris): run_all is time-of-day dependent.** `tests/0007b_partial_arrivals_behaviour.sql` (line ~24) creates a booking at `now() + 3 hours` and seats it today. Between about 01:00 and 04:00 Asia/Riyadh (22:00–01:00 UTC) that start falls on the next business day (cutoff 04:00), so `seat_reservation` correctly raises "booking is not for today" and run_all aborts at the 0007b suite (exit 3, about 72 PASS). With the server clock moved +8 h, every commit passes. The product behaviour is right; the fixture is not. A nightly CI would fail. Fix: pin fixture times inside the current business day, or freeze the clock.
+
+### Messaging: karim/mvp-messaging-checkin-create @ c71f17f (0009d)
+
+run_all **567/0**. 0009d U01–U17 pass, including U12 fixed-corpus parity and U05 coconut. Messaging suite **54/0**.
+
+- The UTF8 guard works: on a SQL_ASCII server, run_all stops at once with "the test server encoding is SQL_ASCII; it must be UTF8" and a fix hint.
+- **Low:** the guard checks `show server_encoding` on the `postgres` maintenance database, not on the databases it creates. On a cluster whose template1 is UTF8 but whose `postgres` database is not, it refuses a setup that would have worked. Check `template1` or the created test database instead.
+
+### UI: feat/mvp-floor-search-checkin @ 4594365
+
+Maya's suites: test-mvp 41, PDPL 55, server-flow 44, embed 17, dismiss 6, print 8, booking 23, parity 9/9, all 0 fail. qa/ui: rq-mvp 19/19, rq-ipad 16/16, rq-gate 9/9, rq-colour 8/8, rq-booking 11/11; the stepper holds.
+
+- **Move reasons fixed:** `MOVE_REASONS={move:'service_flow', combine:'combine_party', undo:'staff_error'}`, all within the server list.
+- **Body file fixed:** `ipad-host.body.html` is regenerated (= `tail -n +2` of the full page, verified byte for byte; sha 1e41d1ef6e61). It carries the role gate and the move codes, and the README cites the new sha.

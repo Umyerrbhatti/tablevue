@@ -69,9 +69,9 @@ select qa.ok('MV3','[DECISION] a host cannot clear a seated party''s table sessi
   left(qa.try_as_host($$update table_sessions set cleared_at = now() where reservation_id = (select id from qa_mv) and cleared_at is null$$),7), 'refused');
 do $$ begin if to_regclass('public.table_joins') is not null then
   execute $j$insert into public.table_joins (restaurant_id,table_a,table_b) values ('20000000-0000-0000-0000-00000000000a','40000000-0000-0000-0000-0000000000c1','40000000-0000-0000-0000-0000000000c2') on conflict do nothing$j$; end if; end $$;
-do $$ declare v uuid; j jsonb; begin
+insert into reservations (id,restaurant_id,party_size,starts_at,status,source) values ('71000000-0000-0000-0000-0000000000cb','20000000-0000-0000-0000-00000000000a',6,now(),'confirmed','walk_in') on conflict do nothing;
+do $$ declare v uuid := '71000000-0000-0000-0000-0000000000cb'; j jsonb; begin
   perform set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000a3', true); set local role authenticated;
-  insert into reservations (restaurant_id,party_size,starts_at,status,source) values ('20000000-0000-0000-0000-00000000000a',6,now(),'confirmed','walk_in') returning id into v;
   perform public.record_arrival(v, 6, 'mvp-cb-arr-01');
   begin j := public.seat_reservation(v, array['40000000-0000-0000-0000-0000000000c1','40000000-0000-0000-0000-0000000000c2']::uuid[], 'mvp-cb-seat-01');
         raise notice 'CB1 FAIL combine 2+2 seats for a party of 6 was accepted: %', j;
@@ -114,13 +114,17 @@ do $$ begin
 end $$;
 create temp table qa_mr(k text primary key, id uuid); grant all on qa_mr to authenticated;
 -- P: seated party of 3 at MA; Q: seated party at MC; N: confirmed, not seated; B: booking on MI starting in 40 min
+insert into reservations (id,restaurant_id,party_size,starts_at,status,source) values
+ ('71000000-0000-0000-0000-0000000000a1','20000000-0000-0000-0000-00000000000a',3,now(),'confirmed','walk_in'),
+ ('71000000-0000-0000-0000-0000000000a2','20000000-0000-0000-0000-00000000000a',2,now(),'confirmed','walk_in'),
+ ('71000000-0000-0000-0000-0000000000a3','20000000-0000-0000-0000-00000000000a',2,now()+interval '3 hours','confirmed','phone') on conflict do nothing;
 do $$ declare v uuid; begin
   perform set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000a3', true); set local role authenticated;
-  insert into reservations (restaurant_id,party_size,starts_at,status,source) values ('20000000-0000-0000-0000-00000000000a',3,now(),'confirmed','walk_in') returning id into v;
+  v := '71000000-0000-0000-0000-0000000000a1';
   insert into qa_mr values ('P',v); perform public.record_arrival(v,3,'mr-p-arr'); perform public.seat_reservation(v, array['40000000-0000-0000-0000-0000000000d1']::uuid[], 'mr-p-seat');
-  insert into reservations (restaurant_id,party_size,starts_at,status,source) values ('20000000-0000-0000-0000-00000000000a',2,now(),'confirmed','walk_in') returning id into v;
+  v := '71000000-0000-0000-0000-0000000000a2';
   insert into qa_mr values ('Q',v); perform public.record_arrival(v,2,'mr-q-arr'); perform public.seat_reservation(v, array['40000000-0000-0000-0000-0000000000d3']::uuid[], 'mr-q-seat');
-  insert into reservations (restaurant_id,party_size,starts_at,status,source) values ('20000000-0000-0000-0000-00000000000a',2,now()+interval '3 hours','confirmed','phone') returning id into v;
+  v := '71000000-0000-0000-0000-0000000000a3';
   insert into qa_mr values ('N',v);
 exception when others then raise notice 'MR-fix FAIL fixture: %', sqlerrm; end $$;
 reset role;
@@ -151,11 +155,57 @@ select qa.ok('MR9b','same key, different tables → idempotency_conflict', qa.mv
 select qa.ok('MR10','move onto another restaurant''s table → refused (not found)',
   (select case when x like 'refused: table not found%' then 'refused' else x end from (select qa.mvp_move((select id from qa_mr where k='P'), array['40000000-0000-0000-0000-0000000000db']::uuid[], 'mr-key-0010') x) t), 'refused');
 
+
+-- ---------- CS · create_staff_reservation (0007w/x/z): cover cap, manager override, back-dating, keys ----------
+-- Adapter: qa.mvp_create(user, starts, party, key, override, tables) → result / 'refused: <msg>'.
+create or replace function qa.mvp_create(p_user text, p_start timestamptz, p_party int, p_key text, p_override text default null, p_tables uuid[] default null)
+returns text language plpgsql as $$
+declare j jsonb; begin
+  perform set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000'||p_user, true);
+  execute 'set local role authenticated';
+  begin j := public.create_staff_reservation(p_restaurant_id => '20000000-0000-0000-0000-00000000000a', p_starts_at => p_start,
+              p_party_size => p_party, p_idempotency_key => p_key, p_override_reason => p_override, p_table_ids => p_tables);
+  exception when undefined_function then reset role; return 'refused: create RPC missing';
+            when others then reset role; return 'refused: '||left(sqlerrm,60); end;
+  reset role; return coalesce(j->>'result','?')||coalesce(':'||(j->>'override'),'');
+end $$;
+grant execute on all functions in schema qa to authenticated;
+reset role;
+create temp table qa_cs as select date_trunc('day', now()) + interval '9 days 13 hours' as t0;
+grant select on qa_cs to authenticated;
+select qa.ok('CS1','host books 8 covers in an empty slot (cap 10)', qa.mvp_create('a3', (select t0 from qa_cs), 8, 'cs-key-0001'), 'created');
+select qa.ok('CS2','host cannot exceed the cover cap (8+4 > 10) → manager override needed',
+  (select case when x like 'refused: over_cover_cap%' then 'refused: over_cover_cap' else x end from (select qa.mvp_create('a3', (select t0 from qa_cs), 4, 'cs-key-0002') x) t), 'refused: over_cover_cap');
+select qa.ok('CS3','manager over the cap without a reason → refused',
+  (select case when x ~ 'needs a reason' then 'refused: reason needed' else x end from (select qa.mvp_create('a6', (select t0 from qa_cs), 4, 'cs-key-0003') x) t), 'refused: reason needed');
+select qa.ok('CS4','manager over the cap with an invalid reason → invalid_reason_code', qa.mvp_create('a6', (select t0 from qa_cs), 4, 'cs-key-0004', 'because'), 'refused: invalid_reason_code');
+select qa.ok('CS5','manager over the cap with a valid reason → created as override', qa.mvp_create('a6', (select t0 from qa_cs), 4, 'cs-key-0005', 'vip_guest'), 'created:over_cover_cap');
+select qa.ok('CS6','the override is recorded: kind, reason, manager, covers booked / cap',
+  qa.sv($q$select kind||'/'||reason_code||'/'||(approved_by='00000000-0000-0000-0000-0000000000a6')||'/'||covers_booked||'/'||covers_cap from reservation_overrides o
+     join reservations r on r.id=o.reservation_id where r.starts_at=(select t0 from qa_cs) and o.reason_code='vip_guest' limit 1$q$), 'over_cover_cap/vip_guest/true/8/10');
+select qa.ok('CS7','back-dated 1 hour (late walk-in) → allowed', qa.mvp_create('a3', now() - interval '1 hour', 2, 'cs-key-0007'), 'created');
+select qa.ok('CS8','back-dated 3 hours → backdate_limit',
+  (select case when x like 'refused: backdate_limit%' then 'refused: backdate_limit' else x end from (select qa.mvp_create('a3', now() - interval '3 hours', 2, 'cs-key-0008') x) t), 'refused: backdate_limit');
+select qa.ok('CS9','a manager override does not lift the back-dating limit',
+  (select case when x like 'refused: backdate_limit%' then 'refused: backdate_limit' else x end from (select qa.mvp_create('a6', now() - interval '3 hours', 2, 'cs-key-0009', 'service_recovery') x) t), 'refused: backdate_limit');
+select qa.ok('CS10','short idempotency key → invalid_idempotency_key, nothing created (0007x)',
+  qa.mvp_create('a3', (select t0 from qa_cs) + interval '2 hours', 2, 'abc')||' n='||qa.sv($q$select count(*)::text from reservations where starts_at=(select t0 from qa_cs) + interval '2 hours'$q$), 'refused: invalid_idempotency_key n=0');
+select qa.ok('CS11','replay with the same key returns replay',
+  qa.mvp_create('a3', (select t0 from qa_cs), 8, 'cs-key-0001'), 'replay');
+select qa.ok('CS12','same key, different payload → idempotency_conflict', qa.mvp_create('a3', (select t0 from qa_cs), 2, 'cs-key-0001'), 'refused: idempotency_conflict');
+select qa.ok('CS13','party of 6 on a 2-seat table → not_enough_seats, nothing created',
+  qa.mvp_create('a3', (select t0 from qa_cs) + interval '4 hours', 6, 'cs-key-0013', null, array['40000000-0000-0000-0000-0000000000c1']::uuid[])
+  ||' n='||qa.sv($q$select count(*)::text from reservations where starts_at=(select t0 from qa_cs) + interval '4 hours'$q$), 'refused: not_enough_seats n=0');
+select qa.ok('CS14','host raw INSERT into reservations is closed (create goes through the RPC, 0007z)',
+  left(qa.try_as_host($$insert into reservations (restaurant_id,party_size,starts_at,status,source) values ('20000000-0000-0000-0000-00000000000a',2,now()+interval '9 days','confirmed','phone')$$),7), 'refused');
+
 -- ---------- SR · dashboard search, masked phone ----------
 select qa.ok('SR1','[DECISION] a host never receives a full guest phone number from the server (masked, e.g. last 4 digits)',
-  qa.host_val($q$select case when exists (select 1 from guests where phone_e164 ~ '^\+[0-9]{8,15}$') then 'full number readable' else 'masked' end$q$), 'masked');
+  (select case when x like 'ERROR permission denied%' then 'masked' else x end from (select qa.host_val($q$select case when exists (select 1 from guests where phone_e164 ~ '^\+[0-9]{8,15}$') then 'full number readable' else 'masked' end$q$) x) t), 'masked');
 select qa.ok('SR2','host can find a visible guest by the last 4 digits of the phone (search works on masked data)',
-  qa.host_val($q$select (count(*) > 0)::text from guests where right(phone_e164,4) = (select right(phone_e164,4) from guests where phone_e164 is not null limit 1)$q$), 'true');
+  (select case when exists (select 1 from information_schema.columns where table_name='guests' and column_name='phone_last4')
+   then qa.host_val($q$select (count(*) > 0)::text from guests where phone_last4 is not null$q$)
+   else qa.host_val($q$select (count(*) > 0)::text from guests where right(phone_e164,4) = (select right(phone_e164,4) from guests where phone_e164 is not null limit 1)$q$) end), 'true');
 
 
 -- ---------- SR3+ · server search, reveal, details, flagged-request purge (0007u / 0007v) ----------
@@ -217,7 +267,33 @@ select qa.ok('PG2','flagged request ended <30 days ago is kept',
 select qa.ok('PG3','unflagged request ended >30 days ago is kept',
   (select guest_request from reservations where id='70000000-0000-0000-0000-0000000000e5'), 'Window seat please');
 
+
+-- ---------- DP / DA · request columns closed (P-2) and staff-note notice + allergy terms (D-a/D-b), 0007ab ----------
+select qa.ok('DP1','host cannot read guest_request directly',
+  (select case when x like 'ERROR permission denied%' then 'denied' else x end from (select qa.host_val($q$select count(guest_request)::text from reservations$q$) x) t), 'denied');
+select qa.ok('DP2','host cannot filter on guest_request (no search by request text)',
+  (select case when x like 'ERROR permission denied%' then 'denied' else x end from (select qa.host_val($q$select count(*)::text from reservations where guest_request ilike '%sesame%'$q$) x) t), 'denied');
+select qa.ok('DP3','host cannot read guest_request_original',
+  (select case when x like 'ERROR permission denied%' then 'denied' else x end from (select qa.host_val($q$select count(guest_request_original)::text from reservations$q$) x) t), 'denied');
+select qa.ok('DP4','host still reads the other booking columns (id, status, party, start)',
+  (select case when x ~ '^[0-9]+$' then 'ok' else x end from (select qa.host_val($q$select count(*)::text from reservations where status is not null and party_size > 0 and starts_at is not null$q$) x) t), 'ok');
+select qa.ok('DP5','host can still edit guest_request (column UPDATE kept)',
+  left(qa.try_as_host($$update reservations set guest_request = 'Window table please' where id = '70000000-0000-0000-0000-0000000000e2'$$),2), 'ok');
+reset role;
+insert into reservation_staff_notes (reservation_id, restaurant_id, org_id, body)
+  select '70000000-0000-0000-0000-0000000000e2','20000000-0000-0000-0000-00000000000a','10000000-0000-0000-0000-000000000001','Guest has severe peanut allergy, kitchen informed'
+  where to_regclass('public.reservation_staff_notes') is not null
+on conflict do nothing;
+select qa.ok('DA1','staff note with allergy text: details flag it and never return the text',
+  (select case when x ~* 'peanut' then 'note text present' when x like 'refused%' or x='missing' then x
+               when x ~ '"staff_note_flagged"\s*:\s*true' then 'flagged, no text' else 'not flagged' end
+     from (select qa.as_user_val('a3', $q$select public.get_reservation_details('70000000-0000-0000-0000-0000000000e2')::text$q$) x) t), 'flagged, no text');
+select qa.ok('DA2','get_allergy_terms returns the active patterns to a host (single word list for the iPad)',
+  (select case when x ~ '^[0-9]+$' and x::int > 0 then 'ok' else x end from (select qa.as_user_val('a3', $q$select count(*)::text from public.get_allergy_terms('20000000-0000-0000-0000-00000000000a')$q$) x) t), 'ok');
+select qa.ok('DA3','get_allergy_terms is refused for another org''s restaurant',
+  (select case when x like 'refused%' or x = '0' then 'refused' else x end from (select qa.as_user_val('a3', $q$select count(*)::text from public.get_allergy_terms('20000000-0000-0000-0000-0000000000b0')$q$) x) t), 'refused');
+
 -- ---------- CI · check-in: covered by tests/qa/0007_partial_arrivals_behaviour.sql and 0007_concurrency.sh ----------
 reset role;
-drop table if exists qa_mv; drop table if exists qa_mr;
+drop table if exists qa_mv; drop table if exists qa_mr; drop table if exists qa_cs;
 drop schema qa cascade;
