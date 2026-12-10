@@ -227,3 +227,22 @@ New `rq-tags.js`. It is red-first: 12 of 16 fail on 9342787.
 - TG4 control: PASS
 
 Gate total **59/3**. The fix direction: in `tags_protect` (or a CHECK that calls the matcher), refuse names matching `allergy_terms` / `get_allergy_terms`, with the same normalisation as the client (NFKC, Arabic folding, homoglyphs). Existing rows need a one-off audit query: flag them, don't delete them.
+
+### N3 supersedes Q12 (lead confirmed, 10 Dec): QR link ends at the business-day cutoff
+
+`tests/qa/0007_partial_arrivals_behaviour.sql`:
+
+- **PD01** is flipped. A late scan after the cutoff now expects `not_found`.
+- **PD01a**: the refused scan records nothing.
+- **PD01b**: the desk's `record_arrival` still records the late guests.
+- **PD01c–e**: when the party grows, re-issue gives a new token, the old token is refused and the new one checks in.
+- The r07 fixture is now 03:00 Riyadh just before the current business day's cutoff. It was `now()-20h`, which fell in the same business day between 00:00 and 04:00. A 30h version was rejected because the old link had already expired by then, so the test would have passed for the wrong reason.
+
+On 7d7624d (old Q12 code), red-first as intended:
+
+- PD01 and PD01a: FAIL (the scan marks the guests arrived).
+- PD01b: FAIL as a knock-on (`over_party`, because the scan already filled the party).
+- PD01c–e: PASS (link replacement already exists; these are regression guards).
+- Every other case: PASS (186).
+
+Expected all green on Idris's feat/qr-token-expiry once it's pushed.
