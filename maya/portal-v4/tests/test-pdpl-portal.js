@@ -79,7 +79,7 @@ const FILE = path.join(__dirname, process.env.PAGE || 'portal-v4.html');
   ok('7 guest header: email never loaded ("Email on file"); reveal needs a reason → reveal_guest_contact', (!gp.emailShown && gp.onFile && gp.gated && gp.call.fn === 'reveal_guest_contact' && gp.call.args.p_reason === 'call_guest' && gp.shown), JSON.stringify(gp));
   const tg = await p.evaluate(async () => { const { S, openRes, render } = window.__T; const r = S.ALL.find(x => x.status === 'confirmed'); r.tags = ['VIP', 'Peanut allergy']; render(); openRes(r.id);
     const sl = document.getElementById('slide'); const shown = /Peanut/i.test(sl.textContent), chip = /Health tag/.test(sl.textContent);
-    const inp = sl.querySelector('input[aria-label="New tag"]'); let refused = null; if (inp) { const n = r.tags.length; inp.value = 'Gluten-free'; inp.nextSibling.click(); refused = r.tags.length === n && /allerg/i.test(sl.textContent) && /dietary/i.test(sl.textContent); }
+    const inp = sl.querySelector('input[aria-label="New tag"]'); let refused = null; if (inp) { const n = r.tags.length; inp.value = 'Gluten-free'; inp.nextSibling.click(); await new Promise(z => setTimeout(z, 20)); refused = r.tags.length === n && /allerg/i.test(sl.textContent) && /dietary/i.test(sl.textContent); }
     return { shown, chip, refused, hasInput: !!inp }; });
   ok('8 health-like tags: never shown on the booking (Health tag chip), refused when added', !tg.shown && tg.chip && (tg.refused === true || !tg.hasInput), JSON.stringify(tg));
   ok('0 no JS errors', !errs.length, errs[0]);

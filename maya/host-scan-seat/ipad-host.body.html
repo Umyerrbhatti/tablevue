@@ -13936,13 +13936,25 @@ function phoneEditGate(inp,p,ctx,ref,target){
 /* Rami G4c (lead ruling 10 Dec: refuse at creation + hide existing): a custom tag that reads like health text ("Peanut allergy",
    "Gluten-free") is health data, so it follows the allergy rule: never shown, searched or hinted outside the allergy panel. */
 var TAG_HEALTH_TXT='! Health tag · see allergy panel';
-var TAG_HEALTH_REFUSE='This looks like health, allergy or dietary information. Tags can’t hold it: use the allergy & dietary panel, per seat.';
+var TAG_HEALTH_REFUSE='Health and dietary details belong in the per-seat allergy and dietary panel, not in tags.';   // server wording (Idris 7e8ed88)
 /* Religious diet is a PDPL special category (lead, 10 Dec): refused in TAGS, but not a health flag on requests,
    so "All our food is halal" in a request does not block seating. */
 var TAG_SPECIAL_WORDS=['halal','kosher','حلال','الحلال'];
 function tagIsSpecial(t){var n=healthNorm(String(t||''));return n.split(/[^a-z0-9؀-ۿ]+/).some(function(w){return TAG_SPECIAL_WORDS.indexOf(w)>=0})}
 function tagIsHealth(t){return t!=='Allergy'&&(ALLERGY_RE.test(String(t||''))||tagIsSpecial(t))}
 function tagsSafe(ts){return (ts||[]).filter(function(t){return !tagIsHealth(t)})}
+/* B3 (Idris; lead 10 Dec): the tag check is the server's union matcher, not a client list.
+   rpc('check_health_text',{p_restaurant_id, p_text}) → boolean. Host+ only, 120/min/user, text ≤2000 (22023 text_too_long),
+   P0002 not_found for another restaurant. Until 7b21a93 is pushed and approved, HEALTH_RPC_LIVE=false and the stub below
+   answers with the local mirror (tagIsHealth). A failed check refuses the tag (fail closed). */
+var HEALTH_RPC_LIVE=false;
+function healthCheckRequest(text){return {p_restaurant_id:S.restaurantId||'kilo-jeddah',p_text:String(text||'')}}
+var HealthAPI={checkHealthText:function(text){
+  var q=healthCheckRequest(text);(S.healthCalls=S.healthCalls||[]).push(q);
+  if(HEALTH_RPC_LIVE)return Promise.reject(new Error('check_health_text is not wired in this prototype'));   // production: supabase.rpc('check_health_text', q)
+  if(q.p_text.length>2000)return Promise.reject(new Error('text_too_long'));
+  return Promise.resolve(tagIsHealth(q.p_text));
+}};
 function tagChip(t){if(tagIsHealth(t))return h('span',{class:'chip al','data-health-tag':'1'},TAG_HEALTH_TXT);return h('span',{class:'chip'+(t==='VIP'?' vip':t==='Allergy'?' al':'')},t)}
 function tagAdder(cb){
   var inp=h('input',{class:'in',placeholder:'New tag…',maxlength:20,'aria-label':'New tag',style:'max-width:150px;padding:5px 8px;font-size:12px'});
@@ -13950,12 +13962,13 @@ function tagAdder(cb){
   inp.addEventListener('input',function(){err.textContent=''});
   function add(){
     var n=inp.value.trim();if(!n)return;
-    /* Lead (G4c, 10 Dec): a tag must not carry health text. Refused here on the client.
-       Server check pending (Idris; no check_health_text yet): do not rely on a server refusal until it lands. */
-    if(tagIsHealth(n)){err.textContent=TAG_HEALTH_REFUSE;inp.focus();return}
+    /* Lead (G4c / B3, 10 Dec): a new tag goes through check_health_text (server union matcher) before it is saved. */
     var ex=TAGS.filter(function(t){return t.toLowerCase()===n.toLowerCase()})[0];
-    if(!ex){TAGS.push(n);ex=n;renderSub();toast('Tag "'+n+'" created')}
-    inp.value='';cb(ex);
+    HealthAPI.checkHealthText(n).then(function(hit){
+      if(hit){err.textContent=TAG_HEALTH_REFUSE;inp.focus();return}
+      if(ex){inp.value='';cb(ex);return}
+      TAGS.push(n);renderSub();toast('Tag "'+n+'" created');inp.value='';cb(n);
+    },function(e){err.textContent='Could not check this tag ('+e.message+'). Try again.';});
   }
   inp.addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();add()}});
   return h('div',{class:'row',style:'align-items:center;margin-top:6px;flex-wrap:wrap'},inp,h('button',{class:'btn sm',type:'button',onclick:add},'+ Add tag'),err);

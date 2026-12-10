@@ -189,14 +189,14 @@ const FILE = path.resolve(process.argv[2] || path.join(__dirname, 'ipad-host-ful
     S.view = 'dash'; S.dashF = 'all'; render(true); const row = document.querySelector('#dash-list [data-id="' + r.id + '"]').textContent;
     const hidden = !/Peanut/i.test(row) && /Health tag/.test(row) && /VIP/.test(row); const notSearch = !searchRes('peanut').some(x => x.r.id === r.id);
     openRes(r.id); const d = document.getElementById('drawer'); const inp = d.querySelector('input[aria-label="New tag"]'); const before = r.tags.length;
-    inp.value = 'Gluten-free'; inp.nextSibling.click(); const refused = r.tags.length === before && /allerg/i.test(d.querySelector('.tag-err').textContent) && /dietary/i.test(d.querySelector('.tag-err').textContent) && !document.body.textContent.includes('Tag "Gluten-free" created');
-    inp.value = 'Halal only'; inp.nextSibling.click(); const halalRefused = !r.tags.includes('Halal only');
-    inp.value = 'حلال'; inp.nextSibling.click(); const halalArRefused = !r.tags.includes('حلال');
-    const reqNotFlagged = !window.ALLERGY_RE_T.test('All our food is halal');
+    inp.value = 'Gluten-free'; inp.nextSibling.click(); await new Promise(z => setTimeout(z, 20)); const refused = r.tags.length === before && /allerg/i.test(d.querySelector('.tag-err').textContent) && /dietary/i.test(d.querySelector('.tag-err').textContent) && !document.body.textContent.includes('Tag "Gluten-free" created');
+    inp.value = 'Halal only'; inp.nextSibling.click(); await new Promise(z => setTimeout(z, 20)); const halalRefused = !r.tags.includes('Halal only');
+    inp.value = 'حلال'; inp.nextSibling.click(); await new Promise(z => setTimeout(z, 20)); const halalArRefused = !r.tags.includes('حلال');
+    const reqNotFlagged = !window.ALLERGY_RE_T.test('All our food is halal'); const call = (S.healthCalls || []).slice(-1)[0];
     inp.value = 'Window lover'; inp.nextSibling.click(); await new Promise(z => setTimeout(z, 10)); const okTag = r.tags.includes('Window lover');
     const drawerClean = !/Peanut/i.test(document.getElementById('drawer').textContent); S.drawer = null; render(true);
-    return { hidden, notSearch, refused, okTag, drawerClean, halalRefused, halalArRefused, reqNotFlagged }; });
-  ok('G4c health-like and religious-diet tags: refused when added ("Gluten-free", "Halal only", حلال; a halal request is not flagged), existing ones shown only as "Health tag" and not searchable; normal tags still work', g4c.hidden && g4c.notSearch && g4c.refused && g4c.okTag && g4c.drawerClean && g4c.halalRefused && g4c.halalArRefused && g4c.reqNotFlagged, JSON.stringify(g4c));
+    return { hidden, notSearch, refused, okTag, drawerClean, halalRefused, halalArRefused, reqNotFlagged, call }; });
+  ok('G4c health-like and religious-diet tags: refused when added ("Gluten-free", "Halal only", حلال; a halal request is not flagged), existing ones shown only as "Health tag" and not searchable; normal tags still work', g4c.hidden && g4c.notSearch && g4c.refused && g4c.okTag && g4c.drawerClean && g4c.halalRefused && g4c.halalArRefused && g4c.reqNotFlagged && g4c.call && Object.keys(g4c.call).join() === 'p_restaurant_id,p_text', JSON.stringify(g4c));
   // gap 1 (Layla prototype): colour is never the only table-status signal
   const g1 = await p.evaluate(() => { const { S, render } = __T; document.getElementById('overlay').classList.remove('on'); S.view = 'floor'; S.moveFor = null; render(true);
     const G = { free: '○', reserved: '◐', arrived: '▲', seated: '●', dirty: '◍' }, W = { free: 'Available', reserved: 'Reserved', arrived: 'Arrived', seated: 'Occupied', dirty: 'Needs cleaning', blocked: 'Out of service' };

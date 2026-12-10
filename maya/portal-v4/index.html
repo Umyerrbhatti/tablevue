@@ -752,16 +752,27 @@ function autoAssign(party,date,start,dur){
 function stBadge(r){var g=r.status==='seated'&&r.stage&&STAGE[r.stage];return g?h('span',{class:'res-tag',title:'Seated · '+g.l,style:'background:'+g.c+'26;color:'+g.c},'Seated · '+g.l):badge(r.status)}
 function badge(st){var s=ST[st]||{l:st,c:'#7A7570'};return h('span',{class:'res-tag',style:'background:'+s.c+'26;color:'+s.c},s.l)}
 function stars(n){n=Math.round(n);return '★'.repeat(n)+'☆'.repeat(5-n)}
-/* G4c (lead ruling 10 Dec), same as the iPad: a tag that reads like health text is refused at creation (client-side only: the
-   server check is pending, Idris; do not rely on it until it lands) and any existing one is never shown, searched or listed outside the allergy panel. */
+/* G4c (lead ruling 10 Dec), same as the iPad: a tag that reads like health text is refused at creation through check_health_text (HealthAPI below) and any existing one is never shown, searched or listed outside the allergy panel. */
 var TAG_HEALTH_TXT='! Health tag · see allergy panel';
-var TAG_HEALTH_REFUSE='This looks like health, allergy or dietary information. Tags can’t hold it: use the allergy & dietary panel, per seat.';
+var TAG_HEALTH_REFUSE='Health and dietary details belong in the per-seat allergy and dietary panel, not in tags.';   // server wording (Idris 7e8ed88)
 /* Religious diet is a PDPL special category (lead, 10 Dec): refused in TAGS, but not a health flag on requests,
    so "All our food is halal" in a request does not block seating. */
 var TAG_SPECIAL_WORDS=['halal','kosher','حلال','الحلال'];
 function tagIsSpecial(t){var n=healthNorm(String(t||''));return n.split(/[^a-z0-9؀-ۿ]+/).some(function(w){return TAG_SPECIAL_WORDS.indexOf(w)>=0})}
 function tagIsHealth(t){return t!=='Allergy'&&(ALLERGY_RE.test(String(t||''))||tagIsSpecial(t))}
 function tagsSafe(ts){return (ts||[]).filter(function(t){return !tagIsHealth(t)})}
+/* B3 (Idris; lead 10 Dec): the tag check is the server's union matcher, not a client list.
+   rpc('check_health_text',{p_restaurant_id, p_text}) → boolean. Host+ only, 120/min/user, text ≤2000 (22023 text_too_long),
+   P0002 not_found for another restaurant. Until 7b21a93 is pushed and approved, HEALTH_RPC_LIVE=false and the stub below
+   answers with the local mirror (tagIsHealth). A failed check refuses the tag (fail closed). */
+var HEALTH_RPC_LIVE=false;
+function healthCheckRequest(text){return {p_restaurant_id:(rest()&&rest().id)||S.rid,p_text:String(text||'')}}
+var HealthAPI={checkHealthText:function(text){
+  var q=healthCheckRequest(text);(S.healthCalls=S.healthCalls||[]).push(q);
+  if(HEALTH_RPC_LIVE)return Promise.reject(new Error('check_health_text is not wired in this prototype'));   // production: supabase.rpc('check_health_text', q)
+  if(q.p_text.length>2000)return Promise.reject(new Error('text_too_long'));
+  return Promise.resolve(tagIsHealth(q.p_text));
+}};
 function tagChip(t){if(tagIsHealth(t))return h('span',{class:'chip al','data-health-tag':'1'},TAG_HEALTH_TXT);return h('span',{class:'chip'+(t==='VIP'?' vip':t==='Allergy'?' al':'')},t)}
 
 /* ───────── shared tag components ───────── */
@@ -771,11 +782,13 @@ function tagAdder(cb){
   function add(){
     var n=inp.value.trim().replace(/\s+/g,' ');
     if(!n){err.textContent='Type a tag name first';return}
-    if(tagIsHealth(n)){err.textContent=TAG_HEALTH_REFUSE;inp.focus();return}
     err.textContent='';
     var ex=TAGS.filter(function(t){return t.toLowerCase()===n.toLowerCase()})[0];
-    if(!ex){TAGS.push(n);ex=n;renderTagFilter();toast('Tag "'+n+'" created')}
-    inp.value='';cb(ex);
+    HealthAPI.checkHealthText(n).then(function(hit){
+      if(hit){err.textContent=TAG_HEALTH_REFUSE;inp.focus();return}
+      if(ex){inp.value='';cb(ex);return}
+      TAGS.push(n);renderTagFilter();toast('Tag "'+n+'" created');inp.value='';cb(n);
+    },function(e){err.textContent='Could not check this tag ('+e.message+'). Try again.';});
   }
   inp.addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();add()}});
   return h('div',null,h('div',{class:'row',style:'margin-top:8px'},inp,h('button',{class:'tb-btn secondary btn-sm',type:'button',onclick:add},'+ Add tag')),err);
