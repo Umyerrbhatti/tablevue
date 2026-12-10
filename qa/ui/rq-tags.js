@@ -8,8 +8,8 @@ const SEED = 'QAX peanut allergy'; // pre-existing bad tag loaded from data
 (async () => {
   const src = fs.readFileSync(FILE, 'utf8'); const portal = /function goto\(id\)/.test(src) && /function matchRes\(/.test(src);
   const k = src.lastIndexOf('})();\n</script>');
-  const exp = portal ? 'window.__T={S:S,TAGS:TAGS,tagAdder:tagAdder,render:render,goto:goto,matchRes:matchRes};\n'
-                     : 'window.__T={S:S,TAGS:TAGS,tagAdder:tagAdder,render:render,openRes:openRes,match:match,TODAY:TODAY};\n';
+  const exp = portal ? 'window.__T={S:S,TAGS:TAGS,tagAdder:tagAdder,render:render,goto:goto,matchRes:matchRes,HealthAPI:(typeof HealthAPI!=="undefined"?HealthAPI:null)};\n'
+                     : 'window.__T={S:S,TAGS:TAGS,tagAdder:tagAdder,render:render,openRes:openRes,match:match,TODAY:TODAY,HealthAPI:(typeof HealthAPI!=="undefined"?HealthAPI:null)};\n';
   const html = src.slice(0, k) + exp + src.slice(k);
   const b = await chromium.launch(); const p = await (await b.newContext({ viewport: { width: 1280, height: 860 } })).newPage();
   const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('dialog', d => d.dismiss());
@@ -22,7 +22,7 @@ const SEED = 'QAX peanut allergy'; // pre-existing bad tag loaded from data
   // ---- creation: drive a real tagAdder (input + button) mounted on the page
   await p.evaluate(() => { const box = document.createElement('div'); box.id = 'qa-tag'; document.body.appendChild(box);
     window.__added = []; box.appendChild(__T.tagAdder(t => __added.push(t))); });
-  const add = async t => { await p.fill('#qa-tag input', t); await p.click('#qa-tag button'); await p.waitForTimeout(40);
+  const add = async t => { await p.fill('#qa-tag input', t); await p.click('#qa-tag button'); await p.waitForTimeout(60);
     return p.evaluate(t => ({ added: __added.slice(-1)[0] === t || __added.some(x => x.toLowerCase() === t.toLowerCase()),
       inTags: __T.TAGS.some(x => x.toLowerCase() === t.toLowerCase()), err: (document.querySelector('#qa-tag [role=alert], #qa-tag [aria-live], #qa-tag .ferr') || {}).textContent || '' }), t); };
   for (const [i, t] of HEALTHY.entries()) { const r = await add(t);
@@ -33,6 +33,15 @@ const SEED = 'QAX peanut allergy'; // pre-existing bad tag loaded from data
   ok('K10', 'refusal message is announced to screen readers (role=alert / aria-live)', live);
   { const h = await add('Halal only');
     ok('K11', '"Halal only" refused; message points to the allergy & dietary panel (lead 10 Dec)', !h.added && !h.inTags && /allerg/i.test(h.err) && /dietary/i.test(h.err), JSON.stringify(h)); }
+  for (const t of ['Kosher only', 'حلال فقط']) { const h = await add(t); ok('K11' + (t[0] === 'K' ? 'b' : 'c'), `"${t}" refused (religious diet, tag scope)`, !h.added && !h.inTags, JSON.stringify(h)); }
+  if (await p.evaluate(() => !!(__T.HealthAPI && __T.HealthAPI.checkHealthText))) {
+    await p.evaluate(() => { window.__hc = __T.HealthAPI.checkHealthText; __T.HealthAPI.checkHealthText = () => Promise.reject(new Error('rate_limited')); });
+    const f = await add('Birthday table'); await p.evaluate(() => { __T.HealthAPI.checkHealthText = window.__hc; });
+    ok('K12', 'fail-closed: if the server check errors, the tag is not created and staff are told', !f.added && !f.inTags && !!f.err, JSON.stringify(f));
+    await p.evaluate(() => { window.__hc2 = __T.HealthAPI.checkHealthText; __T.HealthAPI.checkHealthText = () => Promise.resolve(true); });
+    const g = await add('Corner booth'); await p.evaluate(() => { __T.HealthAPI.checkHealthText = window.__hc2; });
+    ok('K13', 'server verdict wins: a server "health" answer refuses even a harmless-looking tag', !g.added && !g.inTags, JSON.stringify(g));
+  } else ok('K12', 'B3 (lead 10 Dec): tag adder goes through check_health_text (HealthAPI)', false, 'no HealthAPI.checkHealthText on the page');
   let r = await add('Window seat'); ok('K8', 'control: adder accepts "Window seat"', r.added && r.inTags && !r.err, JSON.stringify(r));
   r = await add('Allergy'); ok('K9', 'system tag "Allergy" still selectable via adder', r.added && !r.err, JSON.stringify(r));
 

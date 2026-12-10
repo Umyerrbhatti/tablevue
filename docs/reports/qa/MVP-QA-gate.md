@@ -280,3 +280,17 @@ Open items:
 
 - **Matcher source.** The client still uses local lists (`TAG_SPECIAL_WORDS` for halal/kosher, plus a hand-synced copy of the server terms), with `ALLERGY_TERMS_LIVE=false` waiting on `get_allergy_terms`. The lead confirmed (B3) that the client must call `check_health_text(restaurant, text)` instead, so this is still hand-synced and can drift until that switch.
 - **Halal seeding risk (Idris).** The lead's ruling seeds halal into `allergy_terms` on the chain. If request flagging also uses `allergy_terms` and the union matcher, a request such as "All our food is halal?" or "halal only please" would be flagged as health. A flagged request blocks seating (F-2). Maya kept halal out of the request matcher for exactly that reason (rq-ipad M). The server needs the same split: refuse halal in tags, but don't flag it in requests. A test (TG7) will be written for this once the seed lands.
+
+### UI: feat/mvp-floor-search-checkin @ f3e231c (B3: tag adder on check_health_text)
+
+- **rq-tags:** iPad **21/21**, portal **21/21**.
+  - New K11b/K11c: kosher and حلال are refused.
+  - New K12: fail-closed. If the server check errors, the tag is refused and staff see "Could not check this tag…".
+  - New K12 is also mandatory now: without a HealthAPI the check fails (1c4a71b would fail it).
+  - New K13: when the server answers "health", that verdict wins.
+- **All other suites green;** the stepper holds; parity 9/9.
+- **Note:** the local mirror (`TAG_SPECIAL_WORDS`, `tagIsHealth`) is still present as the stub while `HEALTH_RPC_LIVE=false`. The live switch is pending Idris's push.
+
+**Server:** TG5b "Kosher only" and TG5c "حلال فقط" were added. Both must pass on the chain alone and on chain + drafts.
+
+**Open with the lead:** whether halal requests are flagged. Messages conflicted (06:38 vs 06:40). The 06:40 message (tag scope only; TG7 "not flagged") is taken as final until confirmed. Also open: whether "flag never blocks seating" is a general change to F-2.

@@ -14,7 +14,7 @@ Run with `NODE_PATH=$(npm root -g) node qa/ui/<script>.js <page.html>`:
 | rq-stepper.js | same | Status stepper never skips a server flow (prints STEP lines) |
 | rq-colour.js | same | Colour never the only signal: glyph and word per table, aria-label, legend, one glyph per status |
 | rq-gaps.js | same | Prototype gaps 2–5: two-tap complete, filter chips, result-row chips (no request or health text), live seat hint |
-| rq-tags.js | ipad-host-full.html or portal-v4/tests/portal-v4.html (auto-detected) | G4c tag rule: health-like and religious ("Halal only", K11) tags refused at creation (EN, AR, homoglyph), refusal announced and points to the allergy & dietary panel, existing ones masked on every view, not searchable, not in the tag filter |
+| rq-tags.js | ipad-host-full.html or portal-v4/tests/portal-v4.html (auto-detected) | G4c tag rule: health-like and religious (halal/kosher/حلال, K11–K11c) tags refused at creation via check_health_text (K12 fail-closed, K13 server verdict wins) (EN, AR, homoglyph), refusal announced and points to the allergy & dietary panel, existing ones masked on every view, not searchable, not in the tag filter |
 | rq-mvp.js | same | MVP gate: floor select fields, move conflicts, masked phone everywhere, search enumeration, request-field rule, check-in |
 
 `rq-fp.js` and `rq-freetext.js` were written for earlier builds. Their F2/F5 checks assume the older design; see the gate doc.

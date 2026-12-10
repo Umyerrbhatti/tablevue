@@ -315,6 +315,10 @@ grant execute on function qa.host_err(text) to authenticated;
 select qa.ok('TG5','[lead 10 Dec: religion is PDPL special category] host cannot create "Halal only"; error points to the allergy & dietary panel',
   (select case when x='ok' then 'accepted' when x ~* 'dietary' and x ~* 'allerg' then 'refused+panel' else 'refused, message lacks panel: '||x end
      from (select qa.host_err($$insert into public.tags (org_id,name) values ('10000000-0000-0000-0000-000000000001','Halal only')$$) x) t), 'refused+panel');
+select qa.ok('TG5b','[lead 10 Dec] host cannot create "Kosher only" (religious diet, tag scope)',
+  left(qa.host_err($$insert into public.tags (org_id,name) values ('10000000-0000-0000-0000-000000000001','Kosher only')$$),7), 'refused');
+select qa.ok('TG5c','[lead 10 Dec] host cannot create "حلال فقط" (religious diet, tag scope)',
+  left(qa.host_err($$insert into public.tags (org_id,name) values ('10000000-0000-0000-0000-000000000001','حلال فقط')$$),7), 'refused');
 reset role;
 select qa.ok('TG6','rename of an existing tag into a health name is refused (even for service_role)',
   (select case when x like 'ERROR%' then 'refused' else x end from (select qa.sv($$update public.tags set name='Shellfish allergy' where org_id='10000000-0000-0000-0000-000000000001' and name='Window seat QA' returning name$$) x) t), 'refused');
