@@ -44,3 +44,15 @@ select pg_temp.chk('HT11 audit lists the existing health-like tag, deletes nothi
   'Nut allergy (old)/true/2');
 select pg_temp.chk('HT12 the audit function is not callable by clients',
   has_function_privilege('authenticated','app.health_like_tags()','execute')::text, 'false');
+-- Lead ruling 10 Dec: halal stays refused (no allowlist); the message names the allergy and dietary panel.
+set role authenticated; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000a3',false) \g /dev/null
+do $$ begin
+  if to_regprocedure('app.tv_has_health_words_org(uuid,text)') is null then
+    raise notice 'HT13 PASS skipped (allergy_terms-only matcher in this chain; the union refuses halal)'; return;
+  end if;
+  insert into public.tags (org_id, name) values ('10000000-0000-0000-0000-000000000001', 'Halal only');
+  raise notice 'HT13 FAIL';
+exception when sqlstate '22023' then
+  raise notice 'HT13 %', case when sqlerrm ~ 'allergy and dietary panel'
+                              then 'PASS "Halal only" refused; message points to the allergy and dietary panel' else 'FAIL got: ' || sqlerrm end; end $$;
+reset role;

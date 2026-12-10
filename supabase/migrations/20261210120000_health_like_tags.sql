@@ -9,7 +9,9 @@
 --   T2 System tags (Allergy, VIP) are unchanged.
 --   T3 One-off audit: app.health_like_tags() lists existing non-system tags that the rule would
 --      refuse (id, org, name, created_at, archived). It deletes nothing; service_role only.
--- Note: the union matcher fails closed and flags dietary/religious words such as "halal".
+-- Note: the union matcher fails closed and flags dietary/religious words such as "halal". Lead ruling
+-- (10 Dec): keep the refusal, no allowlist exception; the message points to the allergy and
+-- dietary panel.
 -- ============================================================================
 begin;
 
@@ -34,7 +36,7 @@ begin
   if tg_op in ('INSERT','UPDATE') and not coalesce(new.is_system, false)
      and (tg_op = 'INSERT' or new.name is distinct from old.name)
      and app.tag_name_is_health(new.org_id, new.name) then
-    raise exception 'health_like_tag: health details belong in the per-seat allergy panel, not in tags'
+    raise exception 'health_like_tag: health and dietary details belong in the per-seat allergy and dietary panel, not in tags'
       using errcode = '22023';
   end if;
   if app.is_service() then
