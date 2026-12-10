@@ -319,6 +319,12 @@ select qa.ok('TG5b','[lead 10 Dec] host cannot create "Kosher only" (religious d
   left(qa.host_err($$insert into public.tags (org_id,name) values ('10000000-0000-0000-0000-000000000001','Kosher only')$$),7), 'refused');
 select qa.ok('TG5c','[lead 10 Dec] host cannot create "حلال فقط" (religious diet, tag scope)',
   left(qa.host_err($$insert into public.tags (org_id,name) values ('10000000-0000-0000-0000-000000000001','حلال فقط')$$),7), 'refused');
+select qa.ok('TG7','[lead 06:40, tag scope only] a request "halal only please" is NOT health-flagged',
+  qa.sv($$select app.request_is_health('10000000-0000-0000-0000-000000000001','halal only please')::text$$), 'false');
+select qa.ok('TG7b','[lead 06:40] Arabic/kosher/zabiha requests are NOT health-flagged',
+  qa.sv($$select bool_or(app.request_is_health('10000000-0000-0000-0000-000000000001',t))::text from unnest(array['حلال فقط من فضلك','Kosher meal if possible','zabiha meat only']) t$$), 'false');
+select qa.ok('TG7c','[F-2 control] "halal, nut allergy" is still flagged',
+  qa.sv($$select app.request_is_health('10000000-0000-0000-0000-000000000001','halal, nut allergy')::text$$), 'true');
 reset role;
 select qa.ok('TG6','rename of an existing tag into a health name is refused (even for service_role)',
   (select case when x like 'ERROR%' then 'refused' else x end from (select qa.sv($$update public.tags set name='Shellfish allergy' where org_id='10000000-0000-0000-0000-000000000001' and name='Window seat QA' returning name$$) x) t), 'refused');

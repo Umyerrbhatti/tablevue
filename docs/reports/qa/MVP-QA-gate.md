@@ -312,3 +312,14 @@ Open items:
 - Tag-scope words are stripped before Karim's built-in matcher.
 - **Open:** Karim's message guard still refuses "halal" in message params, which contradicts "tag scope only". It is with the lead.
 - Server TG7 will be added and verified once the branch is on origin.
+
+**Server TG7 added** (`app.request_is_health`):
+
+- **TG7:** "halal only please" is not flagged.
+- **TG7b:** حلال, kosher and zabiha requests are not flagged.
+- **TG7c (F-2 control):** "halal, nut allergy" is still flagged.
+
+**Results on 7d7624d.** Both the chain alone and chain + drafts give **63/7**:
+
+- TG7, TG7b and TG7c PASS. They are regression guards against the tag-scope seed leaking into requests.
+- TG1–TG3, TG5, TG5b, TG5c and TG6 FAIL, as expected, because there is no server tag check on origin yet.
