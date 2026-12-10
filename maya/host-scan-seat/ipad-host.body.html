@@ -13877,8 +13877,12 @@ function healthInText(txt,name){
    2. While a request is flagged as a possible allergy, the text is shown ONLY in the editor (where it is moved to
       the per-seat panel) and on the kitchen slip. Everywhere else: "Request flagged, open the allergy panel". */
 var REQ_FLAGGED_TXT='Request flagged: may mention an allergy. Open allergy panel.';
-function reqShown(r){return r&&r.request?(reqFlagOpen(r)?REQ_FLAGGED_TXT:r.request):''}          // details card only
-function reqBrief(r){return r&&r.request&&reqFlagOpen(r)?REQ_FLAGGED_TXT:''}                       // every other surface
+/* Lead (10 Dec): a request that mentions religious diet (halal, kosher, zabiha) is flagged like the server matcher does:
+   the text is hidden everywhere (and purged server-side at 30 days), but the flag is advisory and NEVER blocks seating. */
+var REQ_PRIVATE_TXT='Request hidden: mentions a dietary or religious preference. Confirm it with the guest.';
+function reqPrivate(r){return !!(r&&r.request&&!reqFlagOpen(r)&&tagIsSpecial(r.request))}
+function reqShown(r){return r&&r.request?(reqFlagOpen(r)?REQ_FLAGGED_TXT:reqPrivate(r)?REQ_PRIVATE_TXT:r.request):''}          // details card only
+function reqBrief(r){return r&&r.request?(reqFlagOpen(r)?REQ_FLAGGED_TXT:reqPrivate(r)?REQ_PRIVATE_TXT:''):''}                       // every other surface
 function phoneMasked(p){var d=String(p||'').replace(/\D/g,'');return d.length<4?(d?'••••':'—'):'•••• '+d.slice(-4)}
 function logReveal(ctx,ref){(S.phoneReveals=S.phoneReveals||[]).push({by:S.user.id,at:new Date().toISOString(),ctx:ctx,ref:ref||null});log('Phone shown ('+ctx+') by '+S.user.id)}
 /* Lead (P1b, option B, 8 Dec): only a manager or owner can reveal the full number; hosts see it masked and ask a manager. */
@@ -13939,7 +13943,7 @@ var TAG_HEALTH_TXT='! Health tag · see allergy panel';
 var TAG_HEALTH_REFUSE='Health and dietary details belong in the per-seat allergy and dietary panel, not in tags.';   // server wording (Idris 7e8ed88)
 /* Religious diet is a PDPL special category (lead, 10 Dec): refused in TAGS, but not a health flag on requests,
    so "All our food is halal" in a request does not block seating. */
-var TAG_SPECIAL_WORDS=['halal','kosher','حلال','الحلال'];
+var TAG_SPECIAL_WORDS=['halal','kosher','zabiha','zabihah','حلال','الحلال','ذبيحه','كوشر'];
 function tagIsSpecial(t){var n=healthNorm(String(t||''));return n.split(/[^a-z0-9؀-ۿ]+/).some(function(w){return TAG_SPECIAL_WORDS.indexOf(w)>=0})}
 function tagIsHealth(t){return t!=='Allergy'&&(ALLERGY_RE.test(String(t||''))||tagIsSpecial(t))}
 function tagsSafe(ts){return (ts||[]).filter(function(t){return !tagIsHealth(t)})}
@@ -13948,12 +13952,12 @@ function tagsSafe(ts){return (ts||[]).filter(function(t){return !tagIsHealth(t)}
    P0002 not_found for another restaurant. Until 7b21a93 is pushed and approved, HEALTH_RPC_LIVE=false and the stub below
    answers with the local mirror (tagIsHealth). A failed check refuses the tag (fail closed). */
 var HEALTH_RPC_LIVE=false;
-function healthCheckRequest(text){return {p_restaurant_id:S.restaurantId||'kilo-jeddah',p_text:String(text||'')}}
-var HealthAPI={checkHealthText:function(text){
-  var q=healthCheckRequest(text);(S.healthCalls=S.healthCalls||[]).push(q);
+function healthCheckRequest(text,ctx){return {p_restaurant_id:S.restaurantId||'kilo-jeddah',p_text:String(text||''),p_context:ctx||'tag'}}
+var HealthAPI={checkHealthText:function(text,ctx){   // ctx 'tag' | 'request' (lead ruling B, 10 Dec; Idris adds p_context)
+  var q=healthCheckRequest(text,ctx);(S.healthCalls=S.healthCalls||[]).push(q);
   if(HEALTH_RPC_LIVE)return Promise.reject(new Error('check_health_text is not wired in this prototype'));   // production: supabase.rpc('check_health_text', q)
   if(q.p_text.length>2000)return Promise.reject(new Error('text_too_long'));
-  return Promise.resolve(tagIsHealth(q.p_text));
+  return Promise.resolve(q.p_context==='request'?(ALLERGY_RE.test(q.p_text)||tagIsSpecial(q.p_text)):tagIsHealth(q.p_text));
 }};
 function tagChip(t){if(tagIsHealth(t))return h('span',{class:'chip al','data-health-tag':'1'},TAG_HEALTH_TXT);return h('span',{class:'chip'+(t==='VIP'?' vip':t==='Allergy'?' al':'')},t)}
 function tagAdder(cb){
@@ -13964,7 +13968,7 @@ function tagAdder(cb){
     var n=inp.value.trim();if(!n)return;
     /* Lead (G4c / B3, 10 Dec): a new tag goes through check_health_text (server union matcher) before it is saved. */
     var ex=TAGS.filter(function(t){return t.toLowerCase()===n.toLowerCase()})[0];
-    HealthAPI.checkHealthText(n).then(function(hit){
+    HealthAPI.checkHealthText(n,'tag').then(function(hit){
       if(hit){err.textContent=TAG_HEALTH_REFUSE;inp.focus();return}
       if(ex){inp.value='';cb(ex);return}
       TAGS.push(n);renderSub();toast('Tag "'+n+'" created');inp.value='';cb(n);
