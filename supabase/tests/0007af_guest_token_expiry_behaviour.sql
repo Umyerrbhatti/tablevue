@@ -75,3 +75,16 @@ select pg_temp.chk('QE10 partly arrived: the fresh link replaces the old one (on
 select pg_temp.chk('QE11 the replaced link is revoked as reissued',
   (select revoke_reason from reservation_guest_tokens where reservation_id='60000000-0000-0000-0000-000000000003' and revoked_at is not null), 'reissued');
 reset role;
+-- Lead ruling (a), 10 Dec: N3 supersedes Q12. Late guests after the cutoff use the desk.
+insert into reservations (id,restaurant_id,party_size,starts_at,status) values
+ ('60000000-0000-0000-0000-000000000004','20000000-0000-0000-0000-00000000000a',6,now()-interval '20 hours','confirmed');
+set role authenticated; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000a3',false) \g /dev/null
+insert into tok select 'd', public.issue_guest_token('60000000-0000-0000-0000-000000000004');
+reset role;
+update reservations set arrived_count = 4 where id = '60000000-0000-0000-0000-000000000004';
+set role authenticated; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000a3',false) \g /dev/null
+select pg_temp.chk('QE12 late guests after the cutoff: the QR link no longer works (N3 over Q12)',
+  coalesce(public.check_in_by_token('20000000-0000-0000-0000-00000000000a', (select v from tok where n='d'), 2, 'qe-scan-00005')->>'result', 'null'), 'not_found');
+select pg_temp.chk('QE13 ... and the desk records them (record_arrival)',
+  public.record_arrival('60000000-0000-0000-0000-000000000004', 2, 'qe-desk-000001')->>'arrived_count', '6');
+reset role;
