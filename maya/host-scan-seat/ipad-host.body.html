@@ -13936,8 +13936,8 @@ function tagAdder(cb){
   inp.addEventListener('input',function(){err.textContent=''});
   function add(){
     var n=inp.value.trim();if(!n)return;
-    /* Lead (G4c, 10 Dec): a tag must not carry health text. Refused here (client mirror of the server check:
-       check_health_text / get_allergy_terms, which the server applies again on save). */
+    /* Lead (G4c, 10 Dec): a tag must not carry health text. Refused here on the client.
+       Server check pending (Idris; no check_health_text yet): do not rely on a server refusal until it lands. */
     if(tagIsHealth(n)){err.textContent=TAG_HEALTH_REFUSE;inp.focus();return}
     var ex=TAGS.filter(function(t){return t.toLowerCase()===n.toLowerCase()})[0];
     if(!ex){TAGS.push(n);ex=n;renderSub();toast('Tag "'+n+'" created')}
