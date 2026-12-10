@@ -246,3 +246,11 @@ On 7d7624d (old Q12 code), red-first as intended:
 - Every other case: PASS (186).
 
 Expected all green on Idris's feat/qr-token-expiry once it's pushed.
+
+### UI: feat/mvp-floor-search-checkin @ f7e0255
+
+- **rq-tags:** iPad 16/16, portal **16/16**. K10 now passes: the portal refusal has `role="alert"`.
+- **Code comments** now say "server check pending (Idris)".
+- **Still green:** rq-gaps 14, rq-mvp 19, rq-ipad 16, rq-gate 9, rq-colour 8, test-mvp 46, PDPL 55, server-flow 44, portal PDPL 25, v4 54, parity 9/9. The body file still equals the full page minus line 1.
+- **Client G4c: PASS.**
+- **Lead ruling, 10 Dec:** the server check is required for MVP. TG1–TG3 must pass on Idris's next head (`tags_protect`).
