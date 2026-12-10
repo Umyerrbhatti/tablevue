@@ -188,3 +188,17 @@ Maya's suites: test-mvp 41, PDPL 55, server-flow 44, embed 17, dismiss 6, print 
 
 - **Move reasons fixed:** `MOVE_REASONS={move:'service_flow', combine:'combine_party', undo:'staff_error'}`, all within the server list.
 - **Body file fixed:** `ipad-host.body.html` is regenerated (= `tail -n +2` of the full page, verified byte for byte; sha 1e41d1ef6e61). It carries the role gate and the move codes, and the README cites the new sha.
+
+### UI: feat/mvp-floor-search-checkin @ 9342787 (Layla prototype gaps 2–5)
+
+Maya's suites: test-mvp 45, PDPL 55, server-flow 44, embed 17, dismiss 6, print 8, servers-tab 0, booking 23, parity 9/9, all 0 fail. qa/ui: rq-mvp 19, rq-ipad 16, rq-gate 9, rq-colour 8, rq-booking 11, all 0 fail; the stepper holds. The body file still equals the full page minus its first line, and the move codes are still on the server list.
+
+New `rq-gaps.js`: **13 PASS / 1 FAIL**
+
+| Gap | Checks | Result |
+|---|---|---|
+| 2 Complete and free (two taps) | One tap only arms; reopening the popup disarms; an arm never completes another table | PASS |
+| 3 Dashboard chips | Every chip has a text label; the active chip has aria-pressed="true" | PASS |
+| 4 Deposit and tags on rows | No request text (flagged or unflagged); ordinary tags shown; no full phone | PASS |
+| 4 | **G4c: no health text through custom tags** | **FAIL** (Medium): staff-created tags "Peanut allergy" and "Gluten-free" show on result rows. Only the tag literally named "Allergy" is hidden (`resChips`). Tags are free text (`tagAdder`), so health text reaches every surface that shows tags. Tariq to rule: either refuse allergy-like tag names (server check against `get_allergy_terms`, plus the client) or hide matching tags outside the allergy panel. |
+| 5 Live seat hint | While short it names tables, seats, party and shortfall; at exactly enough there is no "add N more" and confirm is available; the hint is `role=status`, `aria-live=polite` | PASS |
