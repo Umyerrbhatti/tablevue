@@ -2,10 +2,11 @@
 # Usage: PGURL=postgres://postgres@localhost:5432 ./run_all.sh   (isolated PG15/16 instance only)
 set -euo pipefail
 cd "$(dirname "$0")"
-# The health matcher uses normalize(), which needs a UTF8 server (Supabase always is). Fail early and clearly.
-enc=$(psql "$PGURL/postgres" -qAtc "show server_encoding")
+# The health matcher uses normalize(), which needs UTF8 (Supabase always is). Test databases are
+# created from template1, so check its encoding (not the postgres DB's). Fail early and clearly.
+enc=$(psql "$PGURL/postgres" -qAtc "select pg_encoding_to_char(encoding) from pg_database where datname = 'template1'")
 if [ "$enc" != "UTF8" ]; then
-  echo "run_all: the test server encoding is $enc; it must be UTF8." >&2
+  echo "run_all: template1 (used for every test database) is encoded $enc; it must be UTF8." >&2
   echo "  e.g. initdb -E UTF8 --locale=C.UTF-8, or create databases with -T template0 -E UTF8 --lc-collate=C.UTF-8 --lc-ctype=C.UTF-8" >&2
   exit 2
 fi
