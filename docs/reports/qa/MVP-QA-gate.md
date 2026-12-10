@@ -267,3 +267,5 @@ On 7d7624d: TG1–TG3 and TG6 FAIL, red-first as intended; TG6b PASS. Gate **60/
 - **TG5 (server):** a host inserting "Halal only" is refused, and the error text mentions both "allerg" and "dietary". New helper `qa.host_err` captures the full message, detail and hint.
 - **K11 (rq-tags, client):** the adder refuses "Halal only", and its message mentions both.
 - **Today:** TG5 FAILS on 7d7624d (gate 60/5). K11 FAILS on Maya's f7e0255 on both the iPad and the portal (16/17), because the client accepts "Halal only". The client and server matchers are not the same list: the server's union matcher refuses it, the client's `healthMatch` doesn't. Maya needs a shared term source, and the message wording must name the allergy & dietary panel.
+
+**Release ruling (lead, 10 Dec):** option (b), as a safety net under (a). Idris seeds halal and religious-diet terms into `allergy_terms` on the chain. TG5 must pass in **both** configurations: the chain alone, and chain + drafts (`gate.sh <tree> drafts`). Both will be reported on Idris's next head on origin.
