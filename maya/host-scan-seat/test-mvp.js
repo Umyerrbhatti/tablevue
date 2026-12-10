@@ -197,15 +197,15 @@ const FILE = path.resolve(process.argv[2] || path.join(__dirname, 'ipad-host-ful
     const drawerClean = !/Peanut/i.test(document.getElementById('drawer').textContent); S.drawer = null; render(true);
     return { hidden, notSearch, refused, okTag, drawerClean, halalRefused, halalArRefused, reqNotFlagged, call }; });
   ok('G4c health-like and religious-diet tags: refused when added ("Gluten-free", "Halal only", حلال; a halal request is not flagged), existing ones shown only as "Health tag" and not searchable; normal tags still work', g4c.hidden && g4c.notSearch && g4c.refused && g4c.okTag && g4c.drawerClean && g4c.halalRefused && g4c.halalArRefused && g4c.reqNotFlagged && g4c.call && Object.keys(g4c.call).join() === 'p_restaurant_id,p_text,p_context' && g4c.call.p_context === 'tag', JSON.stringify(g4c));
-  // lead 10 Dec: a request mentioning halal/kosher/zabiha is hidden (advisory flag) but never blocks seating; check sends p_context
+  // lead 10 Dec (final): halal/kosher/zabiha are TAG SCOPE ONLY — a request that mentions them is shown as normal and never flagged
   const rp = await p.evaluate(async () => { const { S, R, TODAY, render, reqShown, reqBrief, startSeating, HealthAPI } = __T;
-    const r = R(TODAY, S.now - 5, 'Req Private', '', 2, [], 'arrived', {}); r.arrived = 2; r.request = 'Zabiha meat only, window seat';
+    const r = R(TODAY, S.now - 5, 'Req Halal', '', 2, [], 'arrived', {}); r.arrived = 2; r.request = 'Zabiha meat only, window seat';
     const shown = reqShown(r), brief = reqBrief(r); startSeating(r); const seatMode = S.seatFor === r.id && !document.getElementById('overlay').classList.contains('on');
     S.seatFor = null; render(true); const a = await HealthAPI.checkHealthText('All our food is halal', 'request'); const call = S.healthCalls.slice(-1)[0];
     const al = R(TODAY, S.now - 5, 'Req Allergy', '', 2, [], 'arrived', {}); al.arrived = 2; al.request = 'Severe peanut allergy'; startSeating(al);
     const gated = S.seatFor !== al.id; const o = document.getElementById('overlay'); o.classList.remove('on'); o.replaceChildren(); S.seatFor = null; render(true);
-    return { hidden: !/Zabiha|window seat/i.test(shown + brief), notice: /dietary or religious/.test(shown) && /dietary or religious/.test(brief), seatMode, reqCtx: call.p_context, reqHit: a, gated }; });
-  ok('request with halal/kosher/zabiha: text hidden with an advisory notice, never blocks seating; allergy requests still gate; check sends p_context', rp.hidden && rp.notice && rp.seatMode && rp.reqCtx === 'request' && rp.reqHit === true && rp.gated, JSON.stringify(rp));
+    return { shownAsIs: shown === r.request, noBrief: brief === '', seatMode, reqCtx: call.p_context, reqHit: a, gated }; });
+  ok('request with halal/kosher/zabiha: not flagged, text shown as normal on the details card, seating not blocked; allergy requests still gate; check sends p_context', rp.shownAsIs && rp.noBrief && rp.seatMode && rp.reqCtx === 'request' && rp.reqHit === false && rp.gated, JSON.stringify(rp));
   // gap 1 (Layla prototype): colour is never the only table-status signal
   const g1 = await p.evaluate(() => { const { S, render } = __T; document.getElementById('overlay').classList.remove('on'); S.view = 'floor'; S.moveFor = null; render(true);
     const G = { free: '○', reserved: '◐', arrived: '▲', seated: '●', dirty: '◍' }, W = { free: 'Available', reserved: 'Reserved', arrived: 'Arrived', seated: 'Occupied', dirty: 'Needs cleaning', blocked: 'Out of service' };

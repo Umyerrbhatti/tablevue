@@ -13878,12 +13878,8 @@ function healthInText(txt,name){
    2. While a request is flagged as a possible allergy, the text is shown ONLY in the editor (where it is moved to
       the per-seat panel) and on the kitchen slip. Everywhere else: "Request flagged, open the allergy panel". */
 var REQ_FLAGGED_TXT='Request flagged: may mention an allergy. Open allergy panel.';
-/* Lead (10 Dec): a request that mentions religious diet (halal, kosher, zabiha) is flagged like the server matcher does:
-   the text is hidden everywhere (and purged server-side at 30 days), but the flag is advisory and NEVER blocks seating. */
-var REQ_PRIVATE_TXT='Request hidden: mentions a dietary or religious preference. Confirm it with the guest.';
-function reqPrivate(r){return !!(r&&r.request&&!reqFlagOpen(r)&&tagIsSpecial(r.request))}
-function reqShown(r){return r&&r.request?(reqFlagOpen(r)?REQ_FLAGGED_TXT:reqPrivate(r)?REQ_PRIVATE_TXT:r.request):''}          // details card only
-function reqBrief(r){return r&&r.request?(reqFlagOpen(r)?REQ_FLAGGED_TXT:reqPrivate(r)?REQ_PRIVATE_TXT:''):''}                       // every other surface
+function reqShown(r){return r&&r.request?(reqFlagOpen(r)?REQ_FLAGGED_TXT:r.request):''}          // details card only
+function reqBrief(r){return r&&r.request&&reqFlagOpen(r)?REQ_FLAGGED_TXT:''}                       // every other surface
 function phoneMasked(p){var d=String(p||'').replace(/\D/g,'');return d.length<4?(d?'••••':'—'):'•••• '+d.slice(-4)}
 function logReveal(ctx,ref){(S.phoneReveals=S.phoneReveals||[]).push({by:S.user.id,at:new Date().toISOString(),ctx:ctx,ref:ref||null});log('Phone shown ('+ctx+') by '+S.user.id)}
 /* Lead (P1b, option B, 8 Dec): only a manager or owner can reveal the full number; hosts see it masked and ask a manager. */
@@ -13942,8 +13938,8 @@ function phoneEditGate(inp,p,ctx,ref,target){
    "Gluten-free") is health data, so it follows the allergy rule: never shown, searched or hinted outside the allergy panel. */
 var TAG_HEALTH_TXT='! Health tag · see allergy panel';
 var TAG_HEALTH_REFUSE='Health and dietary details belong in the per-seat allergy and dietary panel, not in tags.';   // server wording (Idris 7e8ed88)
-/* Religious diet is a PDPL special category (lead, 10 Dec): refused in TAGS, but not a health flag on requests,
-   so "All our food is halal" in a request does not block seating. */
+/* Religious diet is a PDPL special category (lead, 10 Dec, final): TAG SCOPE ONLY. Refused in tags; never flags a
+   request or hides request text on any surface. */
 var TAG_SPECIAL_WORDS=['halal','kosher','zabiha','zabihah','حلال','الحلال','ذبيحه','كوشر'];
 function tagIsSpecial(t){var n=healthNorm(String(t||''));return n.split(/[^a-z0-9؀-ۿ]+/).some(function(w){return TAG_SPECIAL_WORDS.indexOf(w)>=0})}
 function tagIsHealth(t){return t!=='Allergy'&&(ALLERGY_RE.test(String(t||''))||tagIsSpecial(t))}
@@ -13958,7 +13954,7 @@ var HealthAPI={checkHealthText:function(text,ctx){   // ctx 'tag' | 'request' (l
   var q=healthCheckRequest(text,ctx);(S.healthCalls=S.healthCalls||[]).push(q);
   if(HEALTH_RPC_LIVE)return Promise.reject(new Error('check_health_text is not wired in this prototype'));   // production: supabase.rpc('check_health_text', q)
   if(q.p_text.length>2000)return Promise.reject(new Error('text_too_long'));
-  return Promise.resolve(q.p_context==='request'?(ALLERGY_RE.test(q.p_text)||tagIsSpecial(q.p_text)):tagIsHealth(q.p_text));
+  return Promise.resolve(q.p_context==='request'?ALLERGY_RE.test(q.p_text):tagIsHealth(q.p_text));   // halal/kosher/zabiha: tag scope only (lead, 10 Dec 06:40)
 }};
 function tagChip(t){if(tagIsHealth(t))return h('span',{class:'chip al','data-health-tag':'1'},TAG_HEALTH_TXT);return h('span',{class:'chip'+(t==='VIP'?' vip':t==='Allergy'?' al':'')},t)}
 function tagAdder(cb){
