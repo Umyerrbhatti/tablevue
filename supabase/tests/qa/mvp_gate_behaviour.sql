@@ -293,6 +293,17 @@ select qa.ok('DA2','get_allergy_terms returns the active patterns to a host (sin
 select qa.ok('DA3','get_allergy_terms is refused for another org''s restaurant',
   (select case when x like 'refused%' or x = '0' then 'refused' else x end from (select qa.as_user_val('a3', $q$select count(*)::text from public.get_allergy_terms('20000000-0000-0000-0000-0000000000b0')$q$) x) t), 'refused');
 
+-- ---------- TG · G4c tag rule (lead ruling 10 Dec: refuse health-like tags at creation, server check mirrored in the client) ----------
+reset role;
+select qa.ok('TG1','host cannot create a tag named "Peanut allergy"',
+  left(qa.try_as_host($$insert into public.tags (org_id,name) values ('10000000-0000-0000-0000-000000000001','Peanut allergy')$$),7), 'refused');
+select qa.ok('TG2','host cannot create a tag named "Gluten-free"',
+  left(qa.try_as_host($$insert into public.tags (org_id,name) values ('10000000-0000-0000-0000-000000000001','Gluten-free')$$),7), 'refused');
+select qa.ok('TG3','host cannot create an Arabic health tag ("حساسية مكسرات")',
+  left(qa.try_as_host($$insert into public.tags (org_id,name) values ('10000000-0000-0000-0000-000000000001','حساسية مكسرات')$$),7), 'refused');
+select qa.ok('TG4','control: host can create an ordinary tag "Window seat QA"',
+  qa.try_as_host($$insert into public.tags (org_id,name) values ('10000000-0000-0000-0000-000000000001','Window seat QA')$$), 'ok');
+
 -- ---------- CI · check-in: covered by tests/qa/0007_partial_arrivals_behaviour.sql and 0007_concurrency.sh ----------
 reset role;
 drop table if exists qa_mv; drop table if exists qa_mr; drop table if exists qa_cs;

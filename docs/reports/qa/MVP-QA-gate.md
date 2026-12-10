@@ -202,3 +202,28 @@ New `rq-gaps.js`: **13 PASS / 1 FAIL**
 | 4 Deposit and tags on rows | No request text (flagged or unflagged); ordinary tags shown; no full phone | PASS |
 | 4 | **G4c: no health text through custom tags** | **FAIL** (Medium): staff-created tags "Peanut allergy" and "Gluten-free" show on result rows. Only the tag literally named "Allergy" is hidden (`resChips`). Tags are free text (`tagAdder`), so health text reaches every surface that shows tags. Tariq to rule: either refuse allergy-like tag names (server check against `get_allergy_terms`, plus the client) or hide matching tags outside the allergy panel. |
 | 5 Live seat hint | While short it names tables, seats, party and shortfall; at exactly enough there is no "add N more" and confirm is available; the hint is `role=status`, `aria-live=polite` | PASS |
+
+### UI: feat/mvp-floor-search-checkin @ 95525cf (G4c: health-like tags)
+
+Maya's suites: test-mvp 46, PDPL 55, server-flow 44, embed 17, dismiss 6, print 8, servers-tab 0, booking 23, portal PDPL 25, core 110, v4 54, check-in limit 9, v3 regression, parity 9/9, all 0 fail. qa/ui: rq-mvp 19, rq-ipad 16, rq-gate 9, rq-colour 8, rq-gaps **14/14** (G4c now passes), rq-booking 11, all 0 fail; the stepper holds. The body file is still the full page minus line 1.
+
+New `rq-tags.js`. It is red-first: 12 of 16 fail on 9342787.
+
+| Check | iPad | Portal |
+|---|---|---|
+| K1–K7: the adder refuses "Peanut allergy", "Gluten-free", "nut free", "Shellfish", an Arabic tag, a homoglyph ("Pеanut", Cyrillic е) and "Lactose intolerant" | PASS | PASS |
+| K8–K9: control "Window seat" accepted; system "Allergy" unchanged | PASS | PASS |
+| K10: the refusal is announced (role=alert / aria-live) | PASS | **FAIL (Low, a11y)**: the portal `tagAdder` error div has no `role="alert"` (the iPad has one) |
+| E1: an existing health tag never appears in the DOM, including attributes, on any view or in the drawer | PASS (7 views + drawer) | PASS (6 screens) |
+| E2: it is replaced by "! Health tag · see allergy panel" | PASS | PASS |
+| E3: search for its text does not match | PASS | PASS |
+| E4: the tag filter never offers it | PASS | PASS |
+
+**Server half of the ruling: missing (Medium, Idris).** The ruling says to refuse at creation on the server, mirrored in the client. Today nothing on the server refuses. `public.tags` accepts any name a host inserts (policy `tags_insert`, trigger `tags_protect`). The code comment in Maya's `tagAdder` cites `check_health_text`, but no such function exists on any branch. New gate cases TG1–TG4 on Idris's tip 7d7624d:
+
+- TG1 "Peanut allergy": **FAIL**
+- TG2 "Gluten-free": **FAIL**
+- TG3 the Arabic tag "حساسية مكسرات": **FAIL**
+- TG4 control: PASS
+
+Gate total **59/3**. The fix direction: in `tags_protect` (or a CHECK that calls the matcher), refuse names matching `allergy_terms` / `get_allergy_terms`, with the same normalisation as the client (NFKC, Arabic folding, homoglyphs). Existing rows need a one-off audit query: flag them, don't delete them.
