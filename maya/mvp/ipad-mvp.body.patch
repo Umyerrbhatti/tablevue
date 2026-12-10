@@ -235,7 +235,41 @@
        h('div',null,h('div',{class:'lbl'},'Tags'),tagRow,tagAdder(function(n){if(r.tags.indexOf(n)<0)r.tags.push(n);render()})),
        h('div',null,h('div',{class:'lbl'},'Staff notes'),notes),
        r.status==='completed'?feedbackCard(r):null,
-@@ -13776,14 +13828,14 @@
+@@ -13627,12 +13679,14 @@
+    Unambiguous medical stems match as prefixes (allerg-, intoleran-, diabet-, pregnan-, anaphyla-…). */
+ var HEALTH_STEMS=['allerg','intoleran','anaphyla','diabet','pregnan','coeliac','celiac','crustacean','mollus','sulphite','sulfite','epipen','adrenalin'];
+ var HEALTH_WORDS_EN=['nut','nuts','peanut','peanuts','groundnut','groundnuts','treenut','treenuts','walnut','walnuts','almond','almonds','cashew','cashews','pistachio','pistachios','hazelnut','hazelnuts','pecan','pecans','macadamia','macadamias',
+-  'gluten','lactose','dairy','milk','egg','eggs','soy','soya','fish','shellfish','prawn','prawns','shrimp','shrimps','lobster','crab','crabs','sesame','mustard','celery','lupin','wheat','insulin','asthma','asthmatic'];
+-var HEALTH_PHRASES_EN=['tree nut','tree nuts','pine nut','pine nuts','brazil nut','brazil nuts'];
++  'gluten','lactose','dairy','milk','egg','eggs','soy','soya','fish','shellfish','prawn','prawns','shrimp','shrimps','lobster','crab','crabs','sesame','mustard','celery','lupin','wheat','insulin','asthma','asthmatic',
++  /* aligned with the server union matcher (app.tv_has_health_words, 10 Dec) + PDPL religious-diet ruling (lead, 10 Dec) */
++  'lobsters','inhaler','inhalers','vegan'];
++var HEALTH_PHRASES_EN=['epi pen','epi pens','tree nut','tree nuts','pine nut','pine nuts','brazil nut','brazil nuts'];
+ var HEALTH_FREE=['free','allergy','allergic','intolerant','intolerance'];                   // "nut-free", "egg-allergy"
+ var HEALTH_TITLES=['mr','mrs','ms','miss','dr','sheikh','sayed','mister'];                 // "Mr Fish" is a name
+-var HEALTH_TERMS_AR=['حساسيه','تحسس','فول سوداني','مكسرات','لاكتوز','جلوتين','غلوتين','روبيان','جمبري','قشريات','السكري','انسولين','ابيبن'];
+-var HEALTH_WORDS_AR=['لوز','اللوز','جوز','الجوز','قمح','القمح','بيض','البيض','سمك','السمك','لبن','اللبن','حليب','الحليب','سمسم','السمسم','كاجو','فستق','بندق','سوداني','سكري','حامل','ربو','الربو'];
++var HEALTH_TERMS_AR=['حساسيه','تحسس','فول سوداني','مكسرات','لاكتوز','جلوتين','غلوتين','روبيان','جمبري','قشريات','السكري','انسولين','ابيبن','ابينفرين','مرض السكر'];
++var HEALTH_WORDS_AR=['لوز','اللوز','جوز','الجوز','قمح','القمح','بيض','البيض','سمك','السمك','لبن','اللبن','حليب','الحليب','سمسم','السمسم','كاجو','فستق','بندق','سوداني','سكري','حامل','ربو','الربو','نباتي','محار','خردل','كرفس','البان'];
+ var HOMO={'а':'a','е':'e','о':'o','р':'p','с':'c','у':'y','х':'x','і':'i','ј':'j','ѕ':'s','ԁ':'d','ɡ':'g','ӏ':'l','ⅼ':'l','α':'a','ε':'e','ο':'o','ρ':'p','ν':'v','τ':'t','ι':'i','κ':'k','μ':'m'};
+ function healthNorm(s){
+   var t=String(s==null?'':s);try{t=t.normalize('NFKC')}catch(e){}
+@@ -13659,6 +13713,14 @@
+   return ['allerg','anaphyla','epipen','coeliac','celiac'].some(function(w){return flat.indexOf(w)>=0});
+ }
+ var ALLERGY_RE={test:healthMatch};
++/* Single source (Rami/lead): when Idris ships get_allergy_terms(), the client loads it at sign-in and these lists
++   become a fallback only. ALLERGY_TERMS_LIVE stays false until then. Shape assumed: {en_words,en_stems,ar_words,ar_phrases}. */
++var ALLERGY_TERMS_LIVE=false;
++function applyAllergyTerms(x){
++  if(!x)return;
++  function add(dst,src){(src||[]).forEach(function(w){w=String(w).toLowerCase();if(dst.indexOf(w)<0)dst.push(w)})}
++  add(HEALTH_WORDS_EN,x.en_words);add(HEALTH_STEMS,x.en_stems);add(HEALTH_WORDS_AR,x.ar_words);add(HEALTH_TERMS_AR,x.ar_phrases);
++}
+ var FLAG={A:{g:'!',c:'#E05252',l:'Allergy'},V:{g:'★',c:'#E8B55A',l:'VIP'},R:{g:'✎',c:'#5B9CF6',l:'Guest request'}};
+ function flagsOf(r){var f=[],g=S.guests[r.name.trim().toLowerCase()];if(healthOf(r).length||(g&&hasAlert(g))||r.tags.indexOf('Allergy')>=0||ALLERGY_RE.test(r.request+' '+r.notes))f.push('A');if((g&&g.tags.indexOf('VIP')>=0)||r.tags.indexOf('VIP')>=0)f.push('V');if(r.request)f.push('R');return f}
+ function stars(n){return '★'.repeat(n)+'☆'.repeat(5-n)}
+@@ -13776,14 +13838,14 @@
  }
  function resolveReqFlag(r,choice){
    r.reqResolution={choice:choice,by:S.user.id,at:new Date().toISOString(),sig:txtSig(r.request)};
@@ -253,7 +287,7 @@
       h('button',{class:'btn p',id:'rf-move',onclick:function(){closeModal();S.pendingMove=r.id;resForm({res:r})}},'Move to the allergy panel')]);
  }
  /* Messaging kill switch (Tariq 30 Nov): stays false until the server-side health-value filter lands (Karim).
-@@ -13808,17 +13860,91 @@
+@@ -13808,17 +13870,95 @@
    var t=String(txt||'').toLowerCase();
    return S.res.some(function(r){return (!name||r.name===name)&&healthOf(r).some(function(e){return e.note&&t.indexOf(e.note.toLowerCase())>=0})});
  }
@@ -324,8 +358,12 @@
 +/* Rami G4c (lead ruling 10 Dec: refuse at creation + hide existing): a custom tag that reads like health text ("Peanut allergy",
 +   "Gluten-free") is health data, so it follows the allergy rule: never shown, searched or hinted outside the allergy panel. */
 +var TAG_HEALTH_TXT='! Health tag · see allergy panel';
-+var TAG_HEALTH_REFUSE='This looks like health information. Tags can’t hold it: add it in the allergy panel, per seat.';
-+function tagIsHealth(t){return t!=='Allergy'&&ALLERGY_RE.test(String(t||''))}
++var TAG_HEALTH_REFUSE='This looks like health, allergy or dietary information. Tags can’t hold it: use the allergy & dietary panel, per seat.';
++/* Religious diet is a PDPL special category (lead, 10 Dec): refused in TAGS, but not a health flag on requests,
++   so "All our food is halal" in a request does not block seating. */
++var TAG_SPECIAL_WORDS=['halal','kosher','حلال','الحلال'];
++function tagIsSpecial(t){var n=healthNorm(String(t||''));return n.split(/[^a-z0-9؀-ۿ]+/).some(function(w){return TAG_SPECIAL_WORDS.indexOf(w)>=0})}
++function tagIsHealth(t){return t!=='Allergy'&&(ALLERGY_RE.test(String(t||''))||tagIsSpecial(t))}
 +function tagsSafe(ts){return (ts||[]).filter(function(t){return !tagIsHealth(t)})}
 +function tagChip(t){if(tagIsHealth(t))return h('span',{class:'chip al','data-health-tag':'1'},TAG_HEALTH_TXT);return h('span',{class:'chip'+(t==='VIP'?' vip':t==='Allergy'?' al':'')},t)}
  function tagAdder(cb){
@@ -347,7 +385,7 @@
  }
  function updateRating(r){
    var g=guestOf(r);if(!g)return;
-@@ -13836,11 +13962,11 @@
+@@ -13836,11 +13976,11 @@
        r.feedback={rating:cur,comment:ta.value.trim(),at:S.now};updateRating(r);log('Feedback from '+r.name+': '+cur+' stars');toast('Feedback saved');render()}},fb.rating?'Update feedback':'Save feedback')));
  }
  function commentsCard(hist){
@@ -361,7 +399,7 @@
        r.feedback?h('div',{style:'font-size:12px;margin-top:3px'},h('span',{style:'color:var(--gold)'},stars(r.feedback.rating)),' ',r.feedback.comment||''):null,r.managerComment?h('div',{style:'font-size:12px;margin-top:3px;color:var(--gold-lt)'},'Manager: '+r.managerComment):null);
    }):h('div',{style:'color:var(--muted)'},'No comments or requests yet.'));
  }
-@@ -13906,7 +14032,7 @@
+@@ -13906,7 +14046,7 @@
  function match(r){
    if(S.tagFilter&&tagsOfRes(r).indexOf(S.tagFilter)<0)return false;
    var q=S.q.trim().toLowerCase();if(!q)return true;
@@ -370,7 +408,7 @@
  }
  function shiftOf(r){return svcAt(r.start).id}
  function stBadge(r){var g=r.status==='seated'&&r.stage&&STAGE[r.stage];return g?h('span',{class:'badge',style:'background:'+g.c+'33;color:'+g.c},'Seated · '+g.l):badge(r.status)}
-@@ -13923,7 +14049,7 @@
+@@ -13923,7 +14063,7 @@
      var sc=o.seatClass?o.seatClass(t):null,fitOk=sc==='fit'||sc==='small',picked=o.seatSel&&o.seatSel.indexOf(t.id)>=0;
      if(sc==='fit')stroke='#3DB87A';else if(sc==='small')stroke='#E8B55A';
      if(picked)stroke='#F0EBE0';
@@ -379,7 +417,7 @@
        onkeydown:function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();o.onTable(t)}}});
      g.appendChild(sv('circle',{cx:t.x,cy:t.y,r:Math.max(t.r+9,24),fill:'transparent','pointer-events':'all'}));   // ≥44px touch target on iPad
      for(var i=0;i<t.seats;i++){var ang=Math.PI*2*i/t.seats-Math.PI/2;g.appendChild(sv('circle',{cx:t.x+(t.r+6)*Math.cos(ang),cy:t.y+(t.r+6)*Math.sin(ang),r:2.6,fill:'#4a4642'}))}
-@@ -13935,6 +14061,7 @@
+@@ -13935,6 +14075,7 @@
      else if(a.st==='reserved')sub=fmtS(a.res.start);
      else if(a.st==='free')sub=t.seats+'';
      else if(a.st==='dirty')sub='clean';else sub='✕';
@@ -387,7 +425,7 @@
      var t2=sv('text',{x:t.x,y:t.y+9,'text-anchor':'middle',fill:'#bdb6ab','font-size':'7.5','font-family':'JetBrains Mono'});t2.textContent=sub;g.appendChild(t2);
      if(a.res&&isLate(a.res)&&o.mode!=='server')g.appendChild(sv('circle',{cx:t.x+t.r-3,cy:t.y-t.r+3,r:4,fill:'#E05252'}));
      if(a.res&&o.mode!=='server'&&a.st!=='blocked'&&occasionOf(a.res)){
-@@ -13964,16 +14091,18 @@
+@@ -13964,16 +14105,18 @@
      h('div',{class:'tabs'},secs.map(function(s){return h('button',{class:'tab'+(S.section===s?' on':''),onclick:function(){S.section=s;renderContent()}},s==='all'?'All':SECT[s])})),
      h('div',{class:'tabs'},[['status','Status'],['server','Servers']].map(function(s){return h('button',{class:'tab'+(S.overlay===s[0]?' on':''),onclick:function(){S.overlay=s[0];renderContent()}},s[1])})),
      h('div',{class:'sp'}),
@@ -412,7 +450,7 @@
  }
  
  /* timeline */
-@@ -13992,7 +14121,7 @@
+@@ -13992,7 +14135,7 @@
      resOn(t.id,S.date).forEach(function(r){
        var sp=span(r),a=Math.max(sp[0],s0),b=Math.min(sp[1],s1);if(b<=a)return;
        var dim=(S.q.trim()||S.tagFilter)&&!match(r);
@@ -421,7 +459,7 @@
          onclick:function(e){e.stopPropagation();openRes(r.id)}},flagsOf(r).map(function(f){return FLAG[f].g}).join('')+(flagsOf(r).length?' ':'')+r.name,h('small',null,r.party+' · '+fmtS(r.start)+(r.tables.length>1?' · '+r.tables.join('+'):''))));
      });
      return h('div',{class:'tl-row'},h('div',{class:'tl-lab'},t.id,h('small',null,t.seats+'p')),cells);
-@@ -14032,7 +14161,7 @@
+@@ -14032,7 +14175,7 @@
          h('td',null,r.party),h('td',{class:'mono',style:'color:var(--gold)'},r.tables.join('+')||'—'),
          h('td',null,stBadge(r)),
          h('td',null,r.tags.map(tagChip)),
@@ -430,7 +468,7 @@
      }):h('tr',null,h('td',{colspan:9,class:'empty'},'No reservations match.'))));
    return [tb,h('div',{class:'scroll'},tbl_)];
  }
-@@ -14040,13 +14169,13 @@
+@@ -14040,13 +14183,13 @@
  /* guests */
  function renderGuests(){
    var q=S.q.trim().toLowerCase();
@@ -446,7 +484,7 @@
    }):h('div',{class:'empty'},'No guests found.'));
    var right=h('div',{class:'r'});
    if(g){
-@@ -14056,11 +14185,11 @@
+@@ -14056,11 +14199,11 @@
      var tags=h('div',{class:'row'},TAGS.map(function(t){return h('button',{class:'fchip'+(g.tags.indexOf(t)>=0?' on':''),onclick:function(){var i=g.tags.indexOf(t);if(i>=0)g.tags.splice(i,1);else g.tags.push(t);renderContent()}},t)}));
      var notes=h('textarea',{class:'in',rows:2,placeholder:'Seating, drinks, occasions, service notes…',onchange:function(){g.notes=this.value;toast('Preferences saved')}},g.notes);
      var header=h('div',{class:'row',style:'justify-content:space-between;align-items:center;margin-bottom:12px'},
@@ -460,7 +498,7 @@
        h('div',null,h('div',{class:'lbl'},'Email'),h('input',{class:'in',type:'email',value:g.email||'',placeholder:'name@email.com','aria-label':'Email',onchange:function(){var v=this.value.trim();if(v&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)){toast('Enter a valid email');this.value=g.email||'';return}g.email=v;toast('Contact saved')}}))));
      var allergyCard=allergyPicker(g);
      var tagCard=h('div',{class:'card',style:'margin-bottom:12px'},h('h4',null,'Tags'),tags,tagAdder(function(n){if(g.tags.indexOf(n)<0)g.tags.push(n);renderContent()}));
-@@ -14287,7 +14416,7 @@
+@@ -14287,7 +14430,7 @@
      h('button',{class:'btn p',onclick:function(){
        var mins=+sel.value;r.lateEta=S.now+mins;rlog(r,'Running late, held until '+fmt(r.lateEta));log(r.name+' running late, held until '+fmt(r.lateEta));
        closeModal();
@@ -469,7 +507,7 @@
        renderContent();
      }},'Set ETA and message guest')]);
  }
-@@ -14312,7 +14441,7 @@
+@@ -14312,7 +14455,7 @@
        stBadge(r),
        late?h('span',{class:'badge',style:'background:rgba(224,82,82,.15);color:var(--late)'},'Late '+(S.now-r.start)+'m'):null,
        !late&&r.lateEta?h('span',{class:'badge',style:'background:rgba(91,156,246,.15);color:var(--info)'},'ETA '+fmt(r.lateEta)):null),
@@ -478,7 +516,7 @@
      h('div',{class:'qact'},acts));
  }
  function renderToday(){
-@@ -14470,12 +14599,13 @@
+@@ -14470,12 +14613,13 @@
    hit.sort(function(a,b){return (a.date===TODAY?0:1)-(b.date===TODAY?0:1)});
    return hit[0]||null;
  }
@@ -493,7 +531,7 @@
      if(res.result==='ready'||res.result==='partial'){stopScan();closeModal();arrivalSheet(r,{token:code});return}
      if(res.result==='already_arrived'){say(arrivalMsg(res,r),true);stopScan();closeModal();if(r&&r.status==='arrived')startSeating(r);else openRes(r.id);return}
      if(res.result==='seated'){say(arrivalMsg(res,r),true);stopScan();closeModal();openRes(r.id);return}
-@@ -14486,7 +14616,7 @@
+@@ -14486,7 +14630,7 @@
    var msg=h('div',{class:'avail wn',role:'status',style:'margin-top:8px'},'Point the camera at the guest\'s QR code, or type the code.');
    var video=h('video',{playsinline:'',muted:'',style:'width:100%;max-height:300px;background:#000;border-radius:10px;display:none'});
    var canvas=h('canvas',{style:'display:none'});
@@ -502,7 +540,7 @@
    function tick(){
      if(!SCAN.stream)return;
      if(video.readyState===video.HAVE_ENOUGH_DATA){
-@@ -14494,12 +14624,12 @@
+@@ -14494,12 +14638,12 @@
        var ctx=canvas.getContext('2d',{willReadFrequently:true});ctx.drawImage(video,0,0);
        var img=ctx.getImageData(0,0,canvas.width,canvas.height);
        var code=jsQR(img.data,img.width,img.height,{inversionAttempts:'dontInvert'});
@@ -517,7 +555,7 @@
      [h('button',{class:'btn',onclick:closeModal},'Close')]);
    if(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia){
      navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'},audio:false}).then(function(stream){
-@@ -14846,7 +14976,7 @@
+@@ -14846,7 +14990,7 @@
  function renderInspectorSoon(){setTimeout(function(){drawLayoutCanvas();renderInspector()},0)}
  function cycleRail(){S.rail=S.rail==='hid'?'ic':S.rail==='ic'?'full':'hid';render()}
  function renderRail(){
@@ -526,7 +564,7 @@
    var el=$('rail');
    el.className=S.rail==='hid'?'hid':S.rail==='full'?'full':'ic';
    put(el,items.map(function(v){
-@@ -15015,8 +15145,217 @@
+@@ -15015,8 +15159,217 @@
    return h('div',{class:'split'},left,right);
  }
  
@@ -745,7 +783,7 @@
    put($('content'),v);
  }
  
-@@ -15056,7 +15395,7 @@
+@@ -15056,7 +15409,7 @@
        else if(r.status==='arrived')acts.push(h('button',{class:'btn sm p',onclick:function(e){e.stopPropagation();startSeating(r)}},'Seat'));
        if(r.status==='arrived'&&r.arrived<r.party)more.push(h('button',{class:'btn sm',onclick:function(e){e.stopPropagation();arrivalSheet(r,{desk:true})}},'Add arrivals'));
        else if(PENDING.indexOf(r.status)>=0||SEATED.indexOf(r.status)>=0)acts.push(h('button',{class:'btn sm p',onclick:function(e){e.stopPropagation();advance(r)}},pl));
@@ -754,7 +792,7 @@
        if(late)more.push(h('button',{class:'btn sm d',onclick:function(e){e.stopPropagation();confirmModal('Mark no-show','Mark '+r.name+' as a no-show?','Mark no-show',function(){cancelRes(r,'no_show','')},true)}},'No-show'));
        if(r.status==='completed'||!live(r))acts.push(h('button',{class:'btn sm',onclick:function(e){e.stopPropagation();openRes(r.id)}},'Details'));
        if(live(r)&&r.status!=='completed')more.push(h('button',{class:'btn sm',onclick:function(e){e.stopPropagation();resForm({res:r})}},'Edit'));
-@@ -15066,7 +15405,7 @@
+@@ -15066,7 +15419,7 @@
          h('div',{class:'qrow'},h('span',{class:'qname'},r.name),h('span',{class:'qtime'},SEATED.indexOf(r.status)>=0&&r.seatedAt!=null?fmtD(Math.max(0,S.now-r.seatedAt)):fmtS(r.start))),
          h('div',{class:'qmeta'},r.party+' guests'+(r.arrived&&r.arrived<r.party&&live(r)?' · '+r.arrived+' of '+r.party+' here':'')+' · '+(r.tables.join('+')||'no table')+' · ',stBadge(r),late?h('span',{style:'color:var(--late);margin-left:6px'},'Late '+(S.now-r.start)+'m'):null),
          r.tags.length?h('div',{class:'qmeta'},r.tags.map(tagChip)):null,

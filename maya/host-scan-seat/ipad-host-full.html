@@ -13680,12 +13680,14 @@ function isLate(r){return r.date===TODAY&&(r.status==='booked'||r.status==='conf
    Unambiguous medical stems match as prefixes (allerg-, intoleran-, diabet-, pregnan-, anaphyla-…). */
 var HEALTH_STEMS=['allerg','intoleran','anaphyla','diabet','pregnan','coeliac','celiac','crustacean','mollus','sulphite','sulfite','epipen','adrenalin'];
 var HEALTH_WORDS_EN=['nut','nuts','peanut','peanuts','groundnut','groundnuts','treenut','treenuts','walnut','walnuts','almond','almonds','cashew','cashews','pistachio','pistachios','hazelnut','hazelnuts','pecan','pecans','macadamia','macadamias',
-  'gluten','lactose','dairy','milk','egg','eggs','soy','soya','fish','shellfish','prawn','prawns','shrimp','shrimps','lobster','crab','crabs','sesame','mustard','celery','lupin','wheat','insulin','asthma','asthmatic'];
-var HEALTH_PHRASES_EN=['tree nut','tree nuts','pine nut','pine nuts','brazil nut','brazil nuts'];
+  'gluten','lactose','dairy','milk','egg','eggs','soy','soya','fish','shellfish','prawn','prawns','shrimp','shrimps','lobster','crab','crabs','sesame','mustard','celery','lupin','wheat','insulin','asthma','asthmatic',
+  /* aligned with the server union matcher (app.tv_has_health_words, 10 Dec) + PDPL religious-diet ruling (lead, 10 Dec) */
+  'lobsters','inhaler','inhalers','vegan'];
+var HEALTH_PHRASES_EN=['epi pen','epi pens','tree nut','tree nuts','pine nut','pine nuts','brazil nut','brazil nuts'];
 var HEALTH_FREE=['free','allergy','allergic','intolerant','intolerance'];                   // "nut-free", "egg-allergy"
 var HEALTH_TITLES=['mr','mrs','ms','miss','dr','sheikh','sayed','mister'];                 // "Mr Fish" is a name
-var HEALTH_TERMS_AR=['حساسيه','تحسس','فول سوداني','مكسرات','لاكتوز','جلوتين','غلوتين','روبيان','جمبري','قشريات','السكري','انسولين','ابيبن'];
-var HEALTH_WORDS_AR=['لوز','اللوز','جوز','الجوز','قمح','القمح','بيض','البيض','سمك','السمك','لبن','اللبن','حليب','الحليب','سمسم','السمسم','كاجو','فستق','بندق','سوداني','سكري','حامل','ربو','الربو'];
+var HEALTH_TERMS_AR=['حساسيه','تحسس','فول سوداني','مكسرات','لاكتوز','جلوتين','غلوتين','روبيان','جمبري','قشريات','السكري','انسولين','ابيبن','ابينفرين','مرض السكر'];
+var HEALTH_WORDS_AR=['لوز','اللوز','جوز','الجوز','قمح','القمح','بيض','البيض','سمك','السمك','لبن','اللبن','حليب','الحليب','سمسم','السمسم','كاجو','فستق','بندق','سوداني','سكري','حامل','ربو','الربو','نباتي','محار','خردل','كرفس','البان'];
 var HOMO={'а':'a','е':'e','о':'o','р':'p','с':'c','у':'y','х':'x','і':'i','ј':'j','ѕ':'s','ԁ':'d','ɡ':'g','ӏ':'l','ⅼ':'l','α':'a','ε':'e','ο':'o','ρ':'p','ν':'v','τ':'t','ι':'i','κ':'k','μ':'m'};
 function healthNorm(s){
   var t=String(s==null?'':s);try{t=t.normalize('NFKC')}catch(e){}
@@ -13712,6 +13714,14 @@ function healthMatch(s){
   return ['allerg','anaphyla','epipen','coeliac','celiac'].some(function(w){return flat.indexOf(w)>=0});
 }
 var ALLERGY_RE={test:healthMatch};
+/* Single source (Rami/lead): when Idris ships get_allergy_terms(), the client loads it at sign-in and these lists
+   become a fallback only. ALLERGY_TERMS_LIVE stays false until then. Shape assumed: {en_words,en_stems,ar_words,ar_phrases}. */
+var ALLERGY_TERMS_LIVE=false;
+function applyAllergyTerms(x){
+  if(!x)return;
+  function add(dst,src){(src||[]).forEach(function(w){w=String(w).toLowerCase();if(dst.indexOf(w)<0)dst.push(w)})}
+  add(HEALTH_WORDS_EN,x.en_words);add(HEALTH_STEMS,x.en_stems);add(HEALTH_WORDS_AR,x.ar_words);add(HEALTH_TERMS_AR,x.ar_phrases);
+}
 var FLAG={A:{g:'!',c:'#E05252',l:'Allergy'},V:{g:'★',c:'#E8B55A',l:'VIP'},R:{g:'✎',c:'#5B9CF6',l:'Guest request'}};
 function flagsOf(r){var f=[],g=S.guests[r.name.trim().toLowerCase()];if(healthOf(r).length||(g&&hasAlert(g))||r.tags.indexOf('Allergy')>=0||ALLERGY_RE.test(r.request+' '+r.notes))f.push('A');if((g&&g.tags.indexOf('VIP')>=0)||r.tags.indexOf('VIP')>=0)f.push('V');if(r.request)f.push('R');return f}
 function stars(n){return '★'.repeat(n)+'☆'.repeat(5-n)}
@@ -13927,8 +13937,12 @@ function phoneEditGate(inp,p,ctx,ref,target){
 /* Rami G4c (lead ruling 10 Dec: refuse at creation + hide existing): a custom tag that reads like health text ("Peanut allergy",
    "Gluten-free") is health data, so it follows the allergy rule: never shown, searched or hinted outside the allergy panel. */
 var TAG_HEALTH_TXT='! Health tag · see allergy panel';
-var TAG_HEALTH_REFUSE='This looks like health information. Tags can’t hold it: add it in the allergy panel, per seat.';
-function tagIsHealth(t){return t!=='Allergy'&&ALLERGY_RE.test(String(t||''))}
+var TAG_HEALTH_REFUSE='This looks like health, allergy or dietary information. Tags can’t hold it: use the allergy & dietary panel, per seat.';
+/* Religious diet is a PDPL special category (lead, 10 Dec): refused in TAGS, but not a health flag on requests,
+   so "All our food is halal" in a request does not block seating. */
+var TAG_SPECIAL_WORDS=['halal','kosher','حلال','الحلال'];
+function tagIsSpecial(t){var n=healthNorm(String(t||''));return n.split(/[^a-z0-9؀-ۿ]+/).some(function(w){return TAG_SPECIAL_WORDS.indexOf(w)>=0})}
+function tagIsHealth(t){return t!=='Allergy'&&(ALLERGY_RE.test(String(t||''))||tagIsSpecial(t))}
 function tagsSafe(ts){return (ts||[]).filter(function(t){return !tagIsHealth(t)})}
 function tagChip(t){if(tagIsHealth(t))return h('span',{class:'chip al','data-health-tag':'1'},TAG_HEALTH_TXT);return h('span',{class:'chip'+(t==='VIP'?' vip':t==='Allergy'?' al':'')},t)}
 function tagAdder(cb){

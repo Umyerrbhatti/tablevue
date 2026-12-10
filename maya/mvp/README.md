@@ -50,9 +50,11 @@ Layla's detailed spec isn't published yet, so this is aligned with her plan and 
 
 ## Health text in tags (Rami G4c; lead ruling 10 Dec)
 - A tag that matches the allergy check (e.g. "Peanut allergy", "Gluten-free") is refused when added, with "add it in the allergy panel, per seat". This check runs on the client only. The server check is pending (Idris; check_health_text does not exist yet), so nothing yet stops a tag written by another path.
+- Religious diet (halal, kosher, حلال) is refused in tags, per the lead's 10 Dec PDPL ruling (special category). It is not a health flag on requests: "All our food is halal" does not block seating. The refusal reads "…use the allergy & dietary panel, per seat".
+- The client term lists are aligned with the server union matcher (app.tv_has_health_words). `applyAllergyTerms()` / `ALLERGY_TERMS_LIVE=false` will load get_allergy_terms() as the single source once Idris ships it.
 - Any existing health-like tag shows only as "! Health tag · see allergy panel" (rows, lists, drawer, guest profile), and it is left out of search and of the returning-guest hint. Same on the iPad and the portal. The plain "Allergy" marker tag is unchanged.
 
 ## Tests
 - `host-scan-seat/test-mvp.js` 46/46 (adds contract checks: request shape, first name, key reuse on retry, new key on count change, device_id, lockout and unlock; phone search matches trailing 3–4 digits only). Rami's qa/ui/rq-mvp.js 19/19, rq-ipad 16/16, rq-gate 9/9.
 - Existing suites: test-server-flow 44/44, test-pdpl-health 55/55, embed 17/17, dismiss 6/6, print 8/8, servers-tab 0, parity 9/9, portal pdpl 25/25, test-conf 97/97 (with GUEST=host-patches/guest-patched.html), test-v4 54/54, checkin-limit 9/9, core 110, v3-regression 0 fails; audits clean (the one 24px Services input was already there).
-- `host-scan-seat/ipad-host.body.html` = `tail -n +2 ipad-host-full.html`, sha256 20e37d4ac2bb…; `ipad-mvp.body.patch` is against c96711f, and the live-base patch applies cleanly.
+- `host-scan-seat/ipad-host.body.html` = `tail -n +2 ipad-host-full.html`, sha256 83e602e8ebad…; `ipad-mvp.body.patch` is against c96711f, and the live-base patch applies cleanly.
