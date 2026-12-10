@@ -60,3 +60,21 @@ select pg_temp.chk('HT14 religious-diet tags refused in EN and AR (Kosher, حل�
 reset role;
 select pg_temp.chk('HT15 the refusal comes from allergy_terms seed data (independent of Karim''s drafts)',
   (select count(*)::text from allergy_terms where org_id is null and pattern in ('\mhalal','\mkosher','حلال')), '3');
+-- Lead ruling 10 Dec: the request flag only hides text; it never blocks booking or seating.
+update restaurants set timezone = test.midday_tz();
+insert into service_periods (restaurant_id,name,first_seating,last_seating,covers_cap_per_30) values
+ ('20000000-0000-0000-0000-00000000000a','All day','00:00','23:59',50);
+insert into tables (id,restaurant_id,label,seats_max) values ('40000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-00000000000a','T1',4);
+create temp table bk (id uuid); grant all on bk to authenticated;
+set role authenticated; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000a3',false) \g /dev/null
+insert into bk select (public.create_staff_reservation('20000000-0000-0000-0000-00000000000a', now() + interval '5 minutes', 2,
+  'ht-halal-0001', null, 'phone', 'Halal meat please')->>'reservation_id')::uuid;
+reset role;
+select pg_temp.chk('HT16 a booking whose request mentions halal is created and flagged',
+  (select status || '/' || guest_request_flagged::text from reservations where id = (select id from bk)), 'confirmed/true');
+set role authenticated; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000a3',false) \g /dev/null
+select pg_temp.chk('HT17 ... and it is seated normally (the flag never blocks)',
+  public.seat_reservation((select id from bk), array['40000000-0000-0000-0000-000000000001']::uuid[], 'ht-seat-000001')->>'result', 'seated');
+select pg_temp.chk('HT18 ... while its text stays hidden in details',
+  coalesce(public.get_reservation_details((select id from bk))->'request'->>'text', 'null') || '/' || (public.get_reservation_details((select id from bk))->'request'->>'flagged'), 'null/true');
+reset role;
