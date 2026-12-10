@@ -323,3 +323,16 @@ Open items:
 
 - TG7, TG7b and TG7c PASS. They are regression guards against the tag-scope seed leaking into requests.
 - TG1–TG3, TG5, TG5b, TG5c and TG6 FAIL, as expected, because there is no server tag check on origin yet.
+
+### Messaging: MS79 (tag scope only, lead 10 Dec)
+
+New cases in `messaging_pdpl_behaviour.sql`:
+
+- **MS79a–d:** "Halal only please", "حلال", "Kosher" and "Zabiha" each send intact in a message param.
+- **MS79e (control):** "halal, nut allergy" is still kept out.
+
+On Karim's c71f17f (chain + drafts): **58/1**.
+
+- **MS79a FAILS.** The message is `blocked:<dropped>`, because Karim's guard still refuses Latin "halal". This contradicts the ruling.
+- MS79b–e PASS.
+- The fix (Karim): call `app.request_is_health` from the message guard, or drop "halal" from its regex.

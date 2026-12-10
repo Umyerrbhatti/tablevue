@@ -140,6 +140,10 @@ select qa.ok('MS77','no outbox row stores a link/url/token param',
 select qa.ok('MS78','queued time = booking start in the restaurant time zone, never the caller''s value',
   (select coalesce(string_agg(distinct params->>'time',','),'none') from message_outbox where status='queued' and reservation_id='70000000-0000-0000-0000-0000000000c1'),
   (select to_char(r.starts_at at time zone coalesce(x.timezone,'Asia/Riyadh'),'HH24:MI') from reservations r join restaurants x on x.id=r.restaurant_id where r.id='70000000-0000-0000-0000-0000000000c1'));
+-- MS79 (lead 10 Dec, final 06:40): halal/kosher/zabiha are TAG scope only -- they never flag messages
+select qa.ok('MS79'||chr(96+n::int), 'religious-diet word in a message param sends intact: '||v, qa.send_ok(v), 'queued:'||v)
+  from unnest(array['Halal only please','حلال','Kosher','Zabiha']) with ordinality as t(v,n);
+select qa.ok('MS79e','[control] "halal, nut allergy" is still kept out', qa.send('halal, nut allergy'), 'kept_out');
 -- MS40 invariant over everything queued in this run
 select qa.ok('MS40','no queued outbox row carries health text in any param',
   (select count(*)::text from message_outbox where status='queued'
