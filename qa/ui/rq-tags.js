@@ -31,6 +31,8 @@ const SEED = 'QAX peanut allergy'; // pre-existing bad tag loaded from data
   const live = await p.evaluate(() => { const e = [...document.querySelectorAll('#qa-tag *')].find(x => /health/i.test(x.textContent) && !x.children.length);
     return !!(e && e.closest('[role=alert],[aria-live]')); });
   ok('K10', 'refusal message is announced to screen readers (role=alert / aria-live)', live);
+  { const h = await add('Halal only');
+    ok('K11', '"Halal only" refused; message points to the allergy & dietary panel (lead 10 Dec)', !h.added && !h.inTags && /allerg/i.test(h.err) && /dietary/i.test(h.err), JSON.stringify(h)); }
   let r = await add('Window seat'); ok('K8', 'control: adder accepts "Window seat"', r.added && r.inTags && !r.err, JSON.stringify(r));
   r = await add('Allergy'); ok('K9', 'system tag "Allergy" still selectable via adder', r.added && !r.err, JSON.stringify(r));
 

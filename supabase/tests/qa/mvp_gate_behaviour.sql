@@ -303,6 +303,18 @@ select qa.ok('TG3','host cannot create an Arabic health tag ("حساسية مك�
   left(qa.try_as_host($$insert into public.tags (org_id,name) values ('10000000-0000-0000-0000-000000000001','حساسية مكسرات')$$),7), 'refused');
 select qa.ok('TG4','control: host can create an ordinary tag "Window seat QA"',
   qa.try_as_host($$insert into public.tags (org_id,name) values ('10000000-0000-0000-0000-000000000001','Window seat QA')$$), 'ok');
+create or replace function qa.host_err(p_sql text) returns text language plpgsql as $$
+declare m text; d text; h text; begin
+  perform set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000a3', true);
+  execute 'set local role authenticated';
+  begin execute p_sql; exception when others then get stacked diagnostics m = message_text, d = pg_exception_detail, h = pg_exception_hint;
+    reset role; return 'refused: '||coalesce(m,'')||' | '||coalesce(d,'')||' | '||coalesce(h,''); end;
+  reset role; return 'ok';
+end $$;
+grant execute on function qa.host_err(text) to authenticated;
+select qa.ok('TG5','[lead 10 Dec: religion is PDPL special category] host cannot create "Halal only"; error points to the allergy & dietary panel',
+  (select case when x='ok' then 'accepted' when x ~* 'dietary' and x ~* 'allerg' then 'refused+panel' else 'refused, message lacks panel: '||x end
+     from (select qa.host_err($$insert into public.tags (org_id,name) values ('10000000-0000-0000-0000-000000000001','Halal only')$$) x) t), 'refused+panel');
 reset role;
 select qa.ok('TG6','rename of an existing tag into a health name is refused (even for service_role)',
   (select case when x like 'ERROR%' then 'refused' else x end from (select qa.sv($$update public.tags set name='Shellfish allergy' where org_id='10000000-0000-0000-0000-000000000001' and name='Window seat QA' returning name$$) x) t), 'refused');
