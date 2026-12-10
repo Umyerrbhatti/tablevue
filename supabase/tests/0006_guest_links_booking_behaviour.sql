@@ -53,7 +53,7 @@ select 'G08 reissue leaves exactly one active token: ' || count(*) from reservat
 select 'G09 only the hash is stored (no text column, hash matches): ' ||
   (not exists (select 1 from information_schema.columns where table_name='reservation_guest_tokens' and data_type in ('text','character varying') and column_name <> 'revoke_reason'))
   || '/' || exists (select 1 from reservation_guest_tokens g, tok where tok.name='t2' and g.token_hash = sha256(convert_to(tok.v,'UTF8')));
-select 'G10 expiry = booking end + 24 h: ' || (expires_at = r.ends_at + interval '24 hours') from reservation_guest_tokens g join reservations r on r.id=g.reservation_id where g.revoked_at is null and r.id='60000000-0000-0000-0000-000000000001';
+select 'G10 expiry = end of the booking''s business day (0007af N3): ' || (expires_at = app.business_day_end(r.restaurant_id, r.starts_at)) from reservation_guest_tokens g join reservations r on r.id=g.reservation_id where g.revoked_at is null and r.id='60000000-0000-0000-0000-000000000001';
 
 -- ---------- check-in ----------
 set role authenticated; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000a3',false);
@@ -84,7 +84,7 @@ reset role;
 
 -- ---------- revocation ----------
 update reservations set starts_at = starts_at + interval '1 hour', ends_at = ends_at + interval '1 hour' where id='60000000-0000-0000-0000-000000000002';
-select 'G23 time change recomputes expiry: ' || (g.expires_at = r.ends_at + interval '24 hours') from reservation_guest_tokens g join reservations r on r.id=g.reservation_id where g.revoked_at is null and r.id='60000000-0000-0000-0000-000000000002';
+select 'G23 time change recomputes expiry: ' || (g.expires_at = app.business_day_end(r.restaurant_id, r.starts_at)) from reservation_guest_tokens g join reservations r on r.id=g.reservation_id where g.revoked_at is null and r.id='60000000-0000-0000-0000-000000000002';
 update reservations set status='booked' where id='60000000-0000-0000-0000-000000000002';
 select 'G24 un-confirm revokes: ' || (select revoke_reason from reservation_guest_tokens where reservation_id='60000000-0000-0000-0000-000000000002' order by created_at desc limit 1);
 set role service_role;
