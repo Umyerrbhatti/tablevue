@@ -336,3 +336,13 @@ On Karim's c71f17f (chain + drafts): **58/1**.
 - **MS79a FAILS.** The message is `blocked:<dropped>`, because Karim's guard still refuses Latin "halal". This contradicts the ruling.
 - MS79b–e PASS.
 - The fix (Karim): call `app.request_is_health` from the message guard, or drop "halal" from its regex.
+
+### UI: feat/mvp-floor-search-checkin @ 4a8a128 (15 Dec; request warning via check_health_text 'request')
+
+All green: rq-tags 25/25 on the iPad and the portal, rq-gaps 14, rq-mvp 19, rq-ipad 16, rq-gate 9, rq-colour 8, test-mvp 47, PDPL 56, server-flow 44, embed 17, dismiss 6, print 8, booking 23, rq-booking 11, portal PDPL 25, v4 54, core 110, parity 9/9. The stepper holds and the body file is intact.
+
+The request warning is advisory. If the 'request' call fails, it falls back to `ALLERGY_RE` (fail-open, accepted). Tags stay fail-closed (K12).
+
+**Residual (Low):** when the server answers `false` for a request, the client warning trusts the server. F-2 therefore depends on the server matcher. It is covered server-side by TG7c, which keeps the "halal, nut allergy" control flagged.
+
+**Origin status, 15 Dec:** Idris's feat/qr-token-expiry, fix/l1-health-note-delete-audit and the G4c server check are **still not on origin** (local since 10 Dec). Karim has no new head since c71f17f, and MS79a is still red. Server G4c stays at 63/7 on 7d7624d.
