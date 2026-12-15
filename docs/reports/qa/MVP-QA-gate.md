@@ -446,3 +446,11 @@ Every branch was run at three cluster clocks: **01:22 Riyadh** (real clock, insi
 
 - Idris's diagnosis of PA12 matches mine (service period ends at 23:45). The fix is already on qa/mvp-gate (c4f5c11, 24-hour sweep). **514f910 needs qa/ from c4f5c11**, not 0078d55.
 - **Still blocking:** the glue regression in `app.request_is_health` (TG7d, TG7e).
+
+### Karim karim/tag-strip-whole-word @ 7cd7003 (0009g.1: whole-word tag stripping), 15 Dec 23:20 UTC
+
+- **run_qa chain + drafts: 265/0, exit 0.** TG7e, MS79f and MS40 are fixed (the glue leak is closed); MS79a–i pass.
+- **run_qa chain alone: 201/1, exit 1.** TG7d fails because the chain-only `request_is_health` (Idris's 0007aj, `\m`-anchored, no de-glue) misses "halalpeanut" and the other glued forms. This is not Karim's code.
+- **run_all: 843/0, exit 0.**
+- **False-positive probe on drafts.** None of these are flagged: "halal-only please", "Halal!", "halal/kosher", "halal meat only", وحلال, "الحلال فقط", "halals", "Halal food please", "zabihah". "halalfood" **is** flagged (glued, fails closed; accepted trade-off, Low).
+- **Verdict:** PASS with drafts. The chain-only glue gap is **conditional**: it blocks only if the release ships without Karim's drafts (Umair's decision). Owner: Idris (de-glue in 0007aj), or accept the narrower chain-only rule.
