@@ -129,3 +129,9 @@ select case when to_regprocedure('app.tv_has_health_words_org(uuid,text)') is nu
   (select count(*)::text from unnest(array['halalpeanut','kosherpeanut','halalnuts','halal_peanut','peanuthalal','حلالفول سوداني']) t
     where app.request_is_health(null, t) <> app.tag_name_is_health(null, t)), '0'))
   else 'NOTICE HT30 PASS skipped (drafts chain: Karim''s 0009g.1 covers it)' end;
+-- Rami over-strip check: a tag-scope term glued to other letters fails closed (as Karim's whole-word rule).
+select case when to_regprocedure('app.tv_has_health_words_org(uuid,text)') is null then pg_temp.chk('HT31 glued tag terms fail closed (jainuts, halalfood, nuthalalnut); short endings allowed (Zabiha, zabihah, Jains)',
+  (select string_agg(x || '=' || app.request_is_health(null, x)::text, ',' order by x)
+     from unnest(array['jainuts','halalfood','nuthalalnut','Zabiha meat','zabihah lamb','Jains welcome']) x),
+  'Jains welcome=false,Zabiha meat=false,halalfood=true,jainuts=true,nuthalalnut=true,zabihah lamb=false')
+  else 'NOTICE HT31 PASS skipped (drafts chain: Karim''s 0009g.1 covers it)' end;
