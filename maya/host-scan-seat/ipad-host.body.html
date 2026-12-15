@@ -13956,9 +13956,19 @@ function tagsSafe(ts){return (ts||[]).filter(function(t){return !tagIsHealth(t)}
    answers with the local mirror (tagIsHealth). A failed check refuses the tag (fail closed). */
 var HEALTH_RPC_LIVE=false;
 function healthCheckRequest(text,ctx){return {p_restaurant_id:S.restaurantId||'kilo-jeddah',p_text:String(text||''),p_context:ctx||'request'}}
-var HealthAPI={checkHealthText:function(text,ctx){   // ctx 'tag' | 'request' (lead ruling B, 10 Dec; Idris adds p_context)
+/* Production call path (Idris 32f4eb8 on workspace/idris-g4c-health-tags; migration 0009f "READY FOR QA, NOT LIVE").
+   The app injects its signed-in supabase-js client as window.TV_SUPABASE. Errors keep the server code:
+   P0002 not_found · 22023 invalid_context / text_too_long · TV429 rate_limited. */
+function tvRpc(fn,args){
+  var c=window.TV_SUPABASE;if(!c||typeof c.rpc!=='function')return Promise.reject(new Error('no_client'));
+  return Promise.resolve(c.rpc(fn,args)).then(function(r){
+    if(r&&r.error){var e=new Error(r.error.message||'rpc_error');e.code=r.error.code||null;throw e}
+    return r?r.data:null;
+  });
+}
+var HealthAPI={live:HEALTH_RPC_LIVE,checkHealthText:function(text,ctx){   // ctx 'tag' | 'request' (lead ruling B, 10 Dec; Idris adds p_context)
   var q=healthCheckRequest(text,ctx);(S.healthCalls=S.healthCalls||[]).push(q);
-  if(HEALTH_RPC_LIVE)return Promise.reject(new Error('check_health_text is not wired in this prototype'));   // production: supabase.rpc('check_health_text', q)
+  if(HealthAPI.live)return tvRpc('check_health_text',q).then(function(d){return d===true});   // boolean only; anything else = no hit
   if(q.p_context!=='tag'&&q.p_context!=='request')return Promise.reject(new Error('invalid_context'));
   if(q.p_text.length>2000)return Promise.reject(new Error('text_too_long'));
   return Promise.resolve(q.p_context==='request'?ALLERGY_RE.test(q.p_text):tagIsHealth(q.p_text));   // halal/kosher/zabiha: tag scope only (lead, 10 Dec 06:40)

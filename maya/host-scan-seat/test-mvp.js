@@ -206,6 +206,16 @@ const FILE = path.resolve(process.argv[2] || path.join(__dirname, 'ipad-host-ful
     const gated = S.seatFor !== al.id; const o = document.getElementById('overlay'); o.classList.remove('on'); o.replaceChildren(); S.seatFor = null; render(true);
     return { shownAsIs: shown === r.request, noBrief: brief === '', seatMode, reqCtx: call.p_context, reqHit: a, gated }; });
   ok('request with halal/kosher/zabiha: not flagged, text shown as normal on the details card, seating not blocked; allergy requests still gate; check sends p_context', rp.shownAsIs && rp.noBrief && rp.seatMode && rp.reqCtx === 'request' && rp.reqHit === false && rp.gated, JSON.stringify(rp));
+  // live path (Idris 32f4eb8): with HealthAPI.live and an injected client, the call is supabase.rpc('check_health_text', args) and the server answer rules
+  const lv = await p.evaluate(async () => { const { HealthAPI } = __T; const calls = []; let answer = { data: true, error: null };
+    window.TV_SUPABASE = { rpc: (fn, args) => { calls.push([fn, args]); return Promise.resolve(answer); } }; HealthAPI.live = true;
+    const t1 = await HealthAPI.checkHealthText('Corner booth', 'tag');                       // server says true → hit, even for harmless text
+    answer = { data: false, error: null }; const t2 = await HealthAPI.checkHealthText('Severe peanut allergy', 'request');   // server says false → no hit
+    answer = { data: null, error: { code: 'TV429', message: 'rate_limited' } }; const t3 = await HealthAPI.checkHealthText('x', 'tag').then(() => 'ok', e => e.code + ':' + e.message);
+    answer = { data: 'yes', error: null }; const t4 = await HealthAPI.checkHealthText('x', 'request');                 // non-boolean → no hit
+    window.TV_SUPABASE = null; const t5 = await HealthAPI.checkHealthText('x', 'tag').then(() => 'ok', e => e.message);
+    HealthAPI.live = false; return { t1, t2, t3, t4, t5, call0: calls[0], n: calls.length }; });
+  ok('live check_health_text path: rpc("check_health_text", {p_restaurant_id, p_text, p_context}), server answer followed, error code kept, no client = refused', lv.t1 === true && lv.t2 === false && lv.t3 === 'TV429:rate_limited' && lv.t4 === false && lv.t5 === 'no_client' && lv.call0[0] === 'check_health_text' && Object.keys(lv.call0[1]).join() === 'p_restaurant_id,p_text,p_context' && lv.call0[1].p_context === 'tag' && lv.n === 4, JSON.stringify(lv));
   // gap 1 (Layla prototype): colour is never the only table-status signal
   const g1 = await p.evaluate(() => { const { S, render } = __T; document.getElementById('overlay').classList.remove('on'); S.view = 'floor'; S.moveFor = null; render(true);
     const G = { free: '○', reserved: '◐', arrived: '▲', seated: '●', dirty: '◍' }, W = { free: 'Available', reserved: 'Reserved', arrived: 'Arrived', seated: 'Occupied', dirty: 'Needs cleaning', blocked: 'Out of service' };
