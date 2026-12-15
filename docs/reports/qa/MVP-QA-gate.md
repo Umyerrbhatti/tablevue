@@ -433,3 +433,16 @@ Every branch was run at three cluster clocks: **01:22 Riyadh** (real clock, insi
 ### Low (product, Idris)
 
 `refresh_daily_covers` ignores reservations with `service_period_id IS NULL`. A booking outside every service period, for example a service_role import, which per 0009h inserts directly, silently vanishes from the covers report. Either assign the nearest period or count those bookings in a "no period" row.
+
+### Idris G4c @ 514f910 (run_all exit-code fix + 307e1df global-only tag-scope), 15 Dec 23:05 UTC
+
+| Run | Result |
+|---|---|
+| run_all as pushed, real clock (02:05 Riyadh) | 829/0, exit 0 |
+| run_all as pushed, faketime 01:52 Riyadh | **828/2, exit 1**: PA12 (0078d55 fixture gap) and the summary line. **The exit-code fix is verified: it exits 1 on a real FAIL.** |
+| run_all with qa/ c4f5c11, 01:52 Riyadh and real clock | 829/0, exit 0 at both |
+| run_qa chain alone | **201/1, exit 1**: TG7d (glue regression) |
+| run_qa chain + drafts | **257/9, exit 1**: TG7d, TG7e (glue regression); MS79a–d, g, h (Karim's guard fix is not in this tree; expected) |
+
+- Idris's diagnosis of PA12 matches mine (service period ends at 23:45). The fix is already on qa/mvp-gate (c4f5c11, 24-hour sweep). **514f910 needs qa/ from c4f5c11**, not 0078d55.
+- **Still blocking:** the glue regression in `app.request_is_health` (TG7d, TG7e).
