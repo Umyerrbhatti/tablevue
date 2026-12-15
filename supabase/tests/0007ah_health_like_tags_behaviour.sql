@@ -96,3 +96,22 @@ do $$ declare a boolean; b boolean; begin
   raise notice 'HT23 %', case when not a and b then 'PASS check_health_text: request context = advisory false, tag context = true'
                               else 'FAIL got request=' || a || ' tag=' || b end;
 end $$;
+-- Tariq T-1 (MUST FIX): an org cannot add tag-scope rows that would strip text before the matcher.
+do $$ begin
+  insert into public.allergy_terms (org_id, pattern, language, scope) values ('10000000-0000-0000-0000-000000000001', '.', 'en', 'tag');
+  raise notice 'HT24 FAIL';
+exception when check_violation then raise notice 'HT24 PASS org-level tag-scope row (''.'') refused: tag-scope terms are global only'; end $$;
+do $$ begin
+  insert into public.allergy_terms (org_id, pattern, language, scope) values ('10000000-0000-0000-0000-000000000001', '\mnut', 'en', 'tag');
+  raise notice 'HT25 FAIL';
+exception when check_violation then raise notice 'HT25 PASS org-level tag-scope row (\mnut) refused'; end $$;
+-- Even if one were slipped in past the constraint, the matchers ignore it.
+alter table public.allergy_terms drop constraint allergy_terms_tag_scope_global;
+insert into public.allergy_terms (org_id, pattern, language, scope) values ('10000000-0000-0000-0000-000000000001', '.', 'en', 'tag');
+select pg_temp.chk('HT26 "nut allergy" is still flagged for that org (an org tag row ''.'' strips nothing)',
+  app.request_is_health('10000000-0000-0000-0000-000000000001', 'nut allergy')::text, 'true');
+delete from public.allergy_terms where org_id is not null and scope = 'tag';
+alter table public.allergy_terms add constraint allergy_terms_tag_scope_global check (scope = 'all' or org_id is null);
+insert into public.allergy_terms (org_id, pattern, language) values ('10000000-0000-0000-0000-000000000001', '\mzzqorgterm', 'en');
+select pg_temp.chk('HT27 an org can still ADD a health term (scope all widens the control)',
+  app.request_is_health('10000000-0000-0000-0000-000000000001', 'zzqorgterm please')::text, 'true');
