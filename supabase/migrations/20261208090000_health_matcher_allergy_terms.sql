@@ -19,10 +19,18 @@ begin;
 create or replace function app.tv_has_health_words_org(p_org uuid, p text) returns boolean
 language plpgsql stable security definer set search_path = '' as $$
 declare n text;
+  -- Tag-scope words: halal, kosher, zabiha, jain + Arabic (lead ruling, 10 Dec): religious dietary preferences are not health data and must not
+  -- flag. Removed before matching, so "halal" alone passes but "halal, peanut allergy" is still flagged.
+  -- Same list as Idris's request_is_health strip (fix/g4c-health-tags).
+  tag_scope constant text := '\m(halal|kosher|zabiha|zabihah|jain)\M';
+  tag_scope_ar constant text := '(^|[^[:alnum:]])(و|ف|ب)?(ال)?(حلال|كوشر|ذبيحه|ذبيحة|جاين|جايني)(?=$|[^[:alnum:]])';
 begin
   if coalesce(btrim(p), '') = '' then return false; end if;
+  p := regexp_replace(regexp_replace(p, tag_scope, ' ', 'gi'), tag_scope_ar, '\1 ', 'g');
+  if btrim(p) = '' then return false; end if;
   if app.tv_has_health_words(p) then return true; end if;
   n := app.tv_norm_ar(app.tv_norm_text(p, 'i'));
+  n := regexp_replace(regexp_replace(n, tag_scope, ' ', 'gi'), tag_scope_ar, '\1 ', 'g');
   return exists (select 1 from public.allergy_terms t
                   where t.is_active and (t.org_id is null or t.org_id = p_org)
                     and (p ~* t.pattern or n ~* t.pattern

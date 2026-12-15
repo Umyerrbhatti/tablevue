@@ -43,7 +43,7 @@ declare
   en_words constant text := '\m(allerg\w*|anaphyla\w*|epi ?pens?|nuts?|peanuts?|tree ?nuts?|walnuts?|almonds?|cashews?|'
     'pistachios?|hazelnuts?|pecans?|macadamias?|gluten|coeliac|celiac|wheat|dairy|lactose|milk|eggs?|soy|soya|sesame|'
     'shellfish|shrimps?|prawns?|crustaceans?|lobsters?|crabs?|molluscs?|fish|mustard|celery|lupin|sulphites?|sulfites?|'
-    'vegan|halal|diabet\w*|insulin|pregnan\w*|asthma\w*|inhaler)\M';
+    'vegan|diabet\w*|insulin|pregnan\w*|asthma\w*|inhaler)\M';
   en_stems constant text[] := array['allerg','anaphyla','epipen','peanut','treenut','walnut','almond','cashew','pistachio',
     'hazelnut','macadamia','gluten','coeliac','celiac','lactose','sesame','shellfish','shrimp','crustacean','diabet',
     'insulin','pregnan','asthma','inhaler','sulphite','sulfite'];

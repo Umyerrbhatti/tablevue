@@ -24,6 +24,7 @@ insert into reservations (id,restaurant_id,guest_id,party_size,starts_at,status)
 
 -- Org-specific and inactive terms (allergy_terms is on main since 0002, seeded with global terms)
 insert into allergy_terms (org_id, pattern, language, is_active) values
+ ('10000000-0000-0000-0000-000000000002', '\mhalal', 'en', true),
  ('10000000-0000-0000-0000-000000000001', '\mkiwi', 'en', true),
  ('10000000-0000-0000-0000-000000000002', '\mmango', 'en', true),
  (null, '\mlychee', 'en', false);
@@ -39,7 +40,14 @@ insert into r values
  ('U08', app.tv_has_health_words_org('10000000-0000-0000-0000-000000000001','walnut'), 'built-in allergens kept (walnut)'),
  ('U09', app.tv_has_health_words_org('10000000-0000-0000-0000-000000000001','p.e.a.n.u.t'), 'built-in evasion handling kept'),
  ('U10', not app.tv_has_health_words_org('10000000-0000-0000-0000-000000000001',''), 'empty text is not flagged'),
- ('U11', not app.tv_has_health_words_org('10000000-0000-0000-0000-000000000001','Window seat for a birthday'), 'ordinary request not flagged');
+ ('U11', not app.tv_has_health_words_org('10000000-0000-0000-0000-000000000001','Window seat for a birthday'), 'ordinary request not flagged'),
+ ('U18', not app.tv_has_health_words_org('10000000-0000-0000-0000-000000000001','Halal only'), 'tag-scope: halal does not flag'),
+ ('U19', not app.tv_has_health_words_org('10000000-0000-0000-0000-000000000001','kosher, zabiha please'), 'tag-scope: kosher / zabiha do not flag'),
+ ('U19b', not app.tv_has_health_words_org('10000000-0000-0000-0000-000000000001','Jain meal'), 'tag-scope: jain does not flag'),
+ ('U20', not app.tv_has_health_words_org('10000000-0000-0000-0000-000000000001','حلال فقط'), 'tag-scope: Arabic halal does not flag'),
+ ('U21', app.tv_has_health_words_org('10000000-0000-0000-0000-000000000001','halal, peanut allergy'), 'tag-scope word does not mask a real health word'),
+ ('U22', not app.tv_has_health_words_org('10000000-0000-0000-0000-000000000002','HALAL'), 'tag-scope: an org term "halal" is ignored'),
+ ('U23', app.tv_has_health_words_org('10000000-0000-0000-0000-000000000001','halalpeanut'), 'stripping is whole-word only (no glue-word bypass)');
 -- Parity: every active global allergy_terms pattern's own sample text is flagged by the union
 -- (Idris's request_is_health rule is p_text ~* pattern; the union is a superset of it by construction).
 create temp table corpus(txt text);
@@ -66,5 +74,10 @@ select 'U16 ' || case when (create_reservation('20000000-0000-0000-0000-00000000
                               p_full_name=>'Rana', p_guest_request=>'Coconut cake for dessert'))->>'request_flagged' = 'false'
                       then 'PASS coconut request not flagged' else 'FAIL coconut flagged' end;
 reset role;
+do $$ begin
+  insert into message_outbox (restaurant_id, template_key, channel, params, status, block_reason)
+  values ('20000000-0000-0000-0000-00000000000a','booking_confirmed','whatsapp','{"guest_first_name":"Halal"}','blocked','legal_signoff_pending');
+  raise notice 'U24 PASS outbox guard accepts a halal param (tag-scope ruling)';
+exception when sqlstate '22023' then raise notice 'U24 FAIL outbox guard still refuses halal'; end $$;
 select 'U17 ' || case when not has_function_privilege('authenticated','app.tv_has_health_words_org(uuid,text)','execute')
                       then 'PASS matcher not callable by clients' else 'FAIL matcher exposed' end;
