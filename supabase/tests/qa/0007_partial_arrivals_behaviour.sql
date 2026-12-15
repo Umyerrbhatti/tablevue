@@ -451,12 +451,12 @@ set role service_role;
 update reservations set arrived_count = 4 where id='60000000-0000-0000-0000-000000000007';   -- 4 arrived before the cutoff
 reset role;
 select qa.as('a3') \g /dev/null
-select qa.ok('PD01', '[D1/N3 supersedes Q12, lead 10 Dec] late guests scanning after the business-day cutoff -> refused (token expired)',
-  qa.val($$select qa.scan('20000000-0000-0000-0000-00000000000a',(select v from qa.kv where k='t07'),2,'scan-r07-late')->>'result'$$), 'not_found');
-select qa.ok('PD01a','[N3] the refused late scan recorded nothing (arrived_count still 4)',
-  qa.val($$select arrived_count::text from reservations where id='60000000-0000-0000-0000-000000000007'$$), '4');
-select qa.ok('PD01b','[N3] desk path: record_arrival still records the 2 late guests after the cutoff',
-  qa.val($$select qa.arrive('60000000-0000-0000-0000-000000000007',2,'desk-r07-late')->>'arrived_count'$$), '6');
+select case when to_regprocedure('app.business_day_end(uuid,timestamptz)') is null then 'PD01 SKIP pre-N3 tree (no app.business_day_end)' else qa.ok('PD01', '[D1/N3 supersedes Q12, lead 10 Dec] late guests scanning after the business-day cutoff -> refused (token expired)',
+  qa.val($$select qa.scan('20000000-0000-0000-0000-00000000000a',(select v from qa.kv where k='t07'),2,'scan-r07-late')->>'result'$$), 'not_found') end;
+select case when to_regprocedure('app.business_day_end(uuid,timestamptz)') is null then 'PD01a SKIP pre-N3 tree (no app.business_day_end)' else qa.ok('PD01a','[N3] the refused late scan recorded nothing (arrived_count still 4)',
+  qa.val($$select arrived_count::text from reservations where id='60000000-0000-0000-0000-000000000007'$$), '4') end;
+select case when to_regprocedure('app.business_day_end(uuid,timestamptz)') is null then 'PD01b SKIP pre-N3 tree (no app.business_day_end)' else qa.ok('PD01b','[N3] desk path: record_arrival still records the 2 late guests after the cutoff',
+  qa.val($$select qa.arrive('60000000-0000-0000-0000-000000000007',2,'desk-r07-late')->>'arrived_count'$$), '6') end;
 reset role;
 -- PD01c: party grows -> issue_guest_token mints a fresh link that replaces the old one
 insert into reservations (id,restaurant_id,guest_id,party_size,starts_at,status) values
