@@ -20,6 +20,9 @@ insert into guests (id,org_id,full_name,phone_e164) values
  ('50000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000001','Ahmed Al-Rashidi','+966504405504'),
  ('50000000-0000-0000-0000-000000000009','10000000-0000-0000-0000-000000000002','Lima Guest','+966509999999');
 insert into allergy_terms (org_id, pattern, language, is_active) values ('10000000-0000-0000-0000-000000000001', '\mkiwi', 'en', true);
+-- 0009h: create_reservation books through create_staff_reservation, which needs an open service period.
+insert into service_periods (restaurant_id,name,first_seating,last_seating,covers_cap_per_30) values
+ ('20000000-0000-0000-0000-00000000000a','All day','00:00','23:59:59',100);
 create or replace function pg_temp.chk(id text, got text, want text) returns text language sql as $$
   select 'NOTICE ' || id || case when got = want then ' PASS' else ' FAIL got: ' || coalesce(got,'<null>') end $$;
 create temp table corpus (n int, txt text, want boolean);

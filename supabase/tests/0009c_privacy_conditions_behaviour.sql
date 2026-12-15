@@ -19,6 +19,9 @@ insert into staff_restaurant_access values
 insert into guests (id,org_id,full_name,phone_e164) values
  ('50000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000001','Ahmed Al-Rashidi','+966504405504'),
  ('50000000-0000-0000-0000-000000000009','10000000-0000-0000-0000-000000000002','Lima Guest','+966509999999');
+-- 0009h: create_reservation books through create_staff_reservation, which needs an open service period.
+insert into service_periods (restaurant_id,name,first_seating,last_seating,covers_cap_per_30) values
+ ('20000000-0000-0000-0000-00000000000a','All day','00:00','23:59:59',100);
 insert into reservations (id,restaurant_id,guest_id,party_size,starts_at,status) values
  ('60000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-00000000000a','50000000-0000-0000-0000-000000000001',4,now(),'confirmed');
 update restaurants set timezone = 'Asia/Riyadh' where id = '20000000-0000-0000-0000-00000000000a';
