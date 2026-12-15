@@ -63,7 +63,8 @@ insert into r values
  ('MG10', app.request_is_health('10000000-0000-0000-0000-000000000001','halalpeanut') and app.request_is_health('10000000-0000-0000-0000-000000000001','kosherpeanut') and app.request_is_health('10000000-0000-0000-0000-000000000001','halalnuts'), 'glued tag word + health word is flagged (TG7d, MS79f)'),
  ('MG11', app.request_is_health('10000000-0000-0000-0000-000000000001','حلالفول سوداني') and app.request_is_health('10000000-0000-0000-0000-000000000001','halal_peanut'), 'glued Arabic / underscore forms are flagged (TG7e)'),
  ('MG12', not app.request_is_health('10000000-0000-0000-0000-000000000001','Zabihah') and not app.request_is_health('10000000-0000-0000-0000-000000000001','والحلال فقط') and not app.request_is_health('10000000-0000-0000-0000-000000000001','HALAL'), 'tag word alone (endings, Arabic clitics, case) is still not flagged'),
- ('MG13', app.strip_tag_scope_terms('10000000-0000-0000-0000-000000000001','halal, peanut allergy') = ' , peanut allergy', 'separators kept; only the tag word is removed');
+ ('MG13', app.strip_tag_scope_terms('10000000-0000-0000-0000-000000000001','halal, peanut allergy') = ' , peanut allergy', 'separators kept; only the tag word is removed'),
+ ('MG15', app.request_is_health('10000000-0000-0000-0000-000000000001','nuthalalnut') and not app.request_is_health('10000000-0000-0000-0000-000000000001','Zabiha meat') and not app.request_is_health('10000000-0000-0000-0000-000000000001','Jains welcome') and not app.request_is_health('10000000-0000-0000-0000-000000000001','coconut'), 'tag word glued mid-token fails closed (TG7f); whole tag words and coconut still pass (TG7g)');
 create temp table corpus(txt text);
 insert into corpus values ('Halal only please'),('halalpeanut'),('حلالفول سوداني'),('kosher'),('Zabiha'),('Jain meal'),('حلال فقط'),('Pescatarian'),('Kiwi'),
  ('halal, nut allergy'),('severe peanut allergy'),('gluten free'),('diabetic'),('حساسية'),('Window seat'),('Rana'),('coconut');
