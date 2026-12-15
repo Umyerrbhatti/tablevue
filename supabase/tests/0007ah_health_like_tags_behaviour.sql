@@ -115,3 +115,17 @@ alter table public.allergy_terms add constraint allergy_terms_tag_scope_global c
 insert into public.allergy_terms (org_id, pattern, language) values ('10000000-0000-0000-0000-000000000001', '\mzzqorgterm', 'en');
 select pg_temp.chk('HT27 an org can still ADD a health term (scope all widens the control)',
   app.request_is_health('10000000-0000-0000-0000-000000000001', 'zzqorgterm please')::text, 'true');
+-- Rami PDPL (Medium): health words glued to tag-scope words are still flagged; tag words alone are not.
+select pg_temp.chk('HT29 tag words alone still never flag a request',
+  (app.request_is_health(null, 'halal only please') or app.request_is_health(null, 'Kosher meal') or app.request_is_health(null, 'طعام حلال فقط'))::text, 'false');
+-- chain only: with the drafts, Karim's whole-word strip (karim/tag-strip-whole-word, MG10-MG14) owns this.
+select case when to_regprocedure('app.tv_has_health_words_org(uuid,text)') is null then (pg_temp.chk('HT28 glued forms flagged (halalpeanut, kosherpeanut, halalnuts, halal_peanut, peanuthalal, حلالفول سوداني)',
+  (select string_agg(t || '=' || app.request_is_health(null, t)::text, ',' order by t)
+     from unnest(array['halalpeanut','kosherpeanut','halalnuts','halal_peanut','peanuthalal','حلالفول سوداني']) t),
+  (select string_agg(t || '=true', ',' order by t) from unnest(array['halalpeanut','kosherpeanut','halalnuts','halal_peanut','peanuthalal','حلالفول سوداني']) t)))
+  else 'NOTICE HT28 PASS skipped (drafts chain: Karim''s 0009g.1 covers it)' end;
+-- chain only: with the drafts, Karim's whole-word strip (karim/tag-strip-whole-word, MG10-MG14) owns this.
+select case when to_regprocedure('app.tv_has_health_words_org(uuid,text)') is null then (pg_temp.chk('HT30 request rule and tag rule agree on every glued form (no leak between them)',
+  (select count(*)::text from unnest(array['halalpeanut','kosherpeanut','halalnuts','halal_peanut','peanuthalal','حلالفول سوداني']) t
+    where app.request_is_health(null, t) <> app.tag_name_is_health(null, t)), '0'))
+  else 'NOTICE HT30 PASS skipped (drafts chain: Karim''s 0009g.1 covers it)' end;
