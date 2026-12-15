@@ -368,3 +368,27 @@ Karim reported PA12 (daily_covers) failing late at night. I verified it with fak
 **Verified at 21:30, 22:30, 23:30, 00:30, 01:00, 01:30, 02:30, 03:30 and 11:30 UTC:** identical 190/10 every time. The 10 failures are the expected PD01 trio and the TG tag checks on 7d7624d, because that commit has no N3 and no server tag check. PA12 passes at every hour.
 
 T-1 (Idris's fixture) is still open.
+
+## Idris's stack on origin (15 Dec, 22:20 UTC)
+
+Every branch was run at three cluster clocks: **01:22 Riyadh** (real clock, inside the old failure window), **04:30 Riyadh** and **14:30 Riyadh** (both via faketime). The current qa/ files were overlaid on every branch except T-1, which was run as pushed (main's own copy).
+
+| Branch | 01:22 | 04:30 | 14:30 |
+|---|---|---|---|
+| T-1 `workspace/idris-t1-test-clock` 1d3b92f (main + fix), run_all | 371/0 | 370/1 (PA12) | 371/0 |
+| QR N3 `…qr-token-expiry-0007af` 1e4f17b, run_all | 769/0 | 769/0 | 769/0 |
+| L-1 `…l1-health-note-audit-0007ag` 0fd26d8, run_all | 775/0 | 775/0 | 775/0 |
+| G4c `…g4c-health-tags` 32f4eb8, run_all | 821/0 | 821/0 | 821/0 |
+| G4c, MVP gate on the chain alone | 70/0 | 70/0 | 70/0 |
+| G4c, MVP gate on chain + drafts | 70/0 | 70/0 | 70/0 |
+
+- **T-1: verified fixed.** Unmodified main 8cdf8f5 at 02:00 Riyadh aborts with exit 3, "booking is not for today". With 1d3b92f it passes.
+  - The approach runs the four affected suites in an `Etc/GMT±n` zone where it is about midday.
+  - Trade-off (Low): those suites no longer exercise Asia/Riyadh itself. The qa/ suites still do.
+- **The 04:30 PA12 failure on the T-1 tree** comes from main's copy of `tests/qa/0007_partial_arrivals_behaviour.sql`, which still has the old `now()±h` fixtures. It is fixed on qa/mvp-gate fd0ac8b (`qa.td`). With the current file overlaid, every branch is green at every clock time.
+- **QR N3 is verified at all three clock times:** PD01 refused, PD01a nothing recorded, PD01b desk path works, PD01c–e link replaced. G4c is verified too: TG1–TG7, TG5b/c, TG6/6b, and MS79 inside run_all, on both configurations.
+- **NEW (Medium, harness): `run_all.sh` exits 0 even when cases FAIL.**
+  - Above, the T-1 tree printed `PA12 FAIL` and still exited 0.
+  - The only non-zero exits come from psql errors (exit 3) and the UTF8 guard (exit 2).
+  - Any CI or merge gate that trusts the exit code would pass a red build.
+  - The fix: tee the output and finish with `grep -q ' FAIL ' && exit 1`.
