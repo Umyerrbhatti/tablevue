@@ -2,6 +2,20 @@
 # Usage: PGURL=postgres://postgres@localhost:5432 ./run_all.sh   (isolated PG15/16 instance only)
 set -euo pipefail
 cd "$(dirname "$0")"
+# Exit code (Rami, 15 Dec): a case printing FAIL makes run_all exit 1, not only psql errors. The
+# script re-runs itself with its output captured, then scans the log.
+if [ -z "${RUN_ALL_INNER:-}" ]; then
+  LOG=$(mktemp "${TMPDIR:-/tmp}/run_all.XXXXXX.log")
+  set +e
+  RUN_ALL_INNER=1 bash "$0" "$@" 2>&1 | tee "$LOG"
+  rc=${PIPESTATUS[0]}
+  set -e
+  if [ "$rc" -ne 0 ]; then echo "run_all: aborted (exit $rc); log $LOG"; exit "$rc"; fi
+  n=$(grep -E '(^|[^A-Za-z_])FAIL([^A-Za-z_]|$)' "$LOG" | grep -vcE '(^|[^0-9])0 FAIL' || true)
+  if [ "$n" -gt 0 ]; then echo "run_all: $n FAIL line(s); log $LOG"; exit 1; fi
+  echo "run_all: all cases passed; log $LOG"
+  exit 0
+fi
 MIG=(20261124120000_guest_crm_tags_feedback 20261125080000_fine_dining_p1 20261125085000_terms_and_guest_flags
      20261125090000_print_agents 20261126070000_fix_erasure_append_only
      20261126080000_harden_privileges
