@@ -6,6 +6,7 @@ insert into auth.users (id) values ('00000000-0000-0000-0000-0000000000a3') on c
 insert into organizations (id,name,slug) values ('10000000-0000-0000-0000-000000000001','Kilo Group','kilo');
 insert into restaurants (id,org_id,name,slug,settings) values
  ('20000000-0000-0000-0000-00000000000a','10000000-0000-0000-0000-000000000001','Kilo Jeddah','kilo-jed','{"business_day_cutoff_hour":4}');
+update restaurants set timezone = test.midday_tz();   -- T-1: fixtures stay inside one business day at any hour
 insert into staff_profiles (id,org_id,user_id,display_name) values
  ('30000000-0000-0000-0000-000000000003','10000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-0000000000a3','Host A');
 insert into staff_restaurant_access values

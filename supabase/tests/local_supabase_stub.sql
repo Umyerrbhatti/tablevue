@@ -52,3 +52,11 @@ begin
   return public.seat_reservation(p_reservation_id, v_tables, 'test-seat-' || md5(random()::text));
 end $$;
 grant execute on function test.seat(uuid) to authenticated, service_role;
+
+-- Test clock (Rami T-1): a fixed-offset zone where it is about midday now, so fixtures that
+-- book "now +/- a few hours" stay inside one business day (04:00 cutoff) at any hour of the run.
+create or replace function test.midday_tz() returns text language sql stable set search_path = '' as $$
+  select 'Etc/GMT' || case when o > 0 then '-' || o::text when o < 0 then '+' || (-o)::text else '' end
+    from (select 12 - extract(hour from now() at time zone 'UTC')::int as o) x
+$$;
+grant execute on function test.midday_tz() to authenticated, service_role;
