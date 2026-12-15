@@ -487,3 +487,13 @@ On a3a6bfb: **run_qa with drafts 276/0.**
 
 - 7d7624d: the trio skipped; the remaining failures are the expected TG cases.
 - Waitlist 259bd2e with the new file: run_all **408/0**, exit 0.
+
+**TG7f / TG7g added** (over-strip; Idris's 8d1a290, still local):
+
+- **TG7f:** overlapping glue fails closed. "jainuts", "halalfood" and "nuthalalnut" must be flagged.
+- **TG7g:** no false positives. "Zabiha meat", "zabihah lamb" and "Jains welcome" must not be flagged.
+
+Results:
+
+- Idris's 514f910 (chain alone): TG7f FAIL on all three, red-first as intended.
+- Karim's a3a6bfb (with drafts): 277/1. TG7f fails on **"nuthalalnut" only** (Low: the tag word is glued mid-token, so `\mhalal` never matches). TG7g PASS.
