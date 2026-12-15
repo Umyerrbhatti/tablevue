@@ -346,3 +346,25 @@ The request warning is advisory. If the 'request' call fails, it falls back to `
 **Residual (Low):** when the server answers `false` for a request, the client warning trusts the server. F-2 therefore depends on the server matcher. It is covered server-side by TG7c, which keeps the "halal, nut allergy" control flagged.
 
 **Origin status, 15 Dec:** Idris's feat/qr-token-expiry, fix/l1-health-note-delete-audit and the G4c server check are **still not on origin** (local since 10 Dec). Karim has no new head since c71f17f, and MS79a is still red. Server G4c stays at 63/7 on 7d7624d.
+
+### Messaging: Karim karim/halal-tag-scope @ 0ed880c (15 Dec), interim fix
+
+- **Messaging suite: 61/0** (chain + drafts).
+  - MS79a–d PASS: "Halal only please", "حلال", "Kosher" and "Zabiha" send intact.
+  - New MS79g: "Jain meal" sends intact.
+  - Controls still kept out: MS79e "halal, nut allergy" and new MS79f "halalpeanut".
+- **run_all: 575/0**, including U18–U24.
+- **Pre-merge:** Tariq's privacy re-check is still pending. Once 32f4eb8 lands, Karim switches to `app.request_is_health`, and the branch is re-gated then.
+
+### Clock safety: tests/qa/0007_partial_arrivals_behaviour.sql (my file)
+
+Karim reported PA12 (daily_covers) failing late at night. I verified it with faketime against 7d7624d:
+
+- The old file fails PA12 at **01:30 UTC (04:30 Riyadh)**. Its "today" fixtures were `now()±1–3h` and crossed the 04:00 cutoff; the file header even warned "avoid 04:00–06:00 Riyadh".
+- At **23:00 UTC**, run_all aborts earlier on **T-1** (`booking is not for today`, Idris's `tests/0007b` line 24), which masks everything after it. That is T-1, not PA12.
+
+**Fix:** a new `qa.td(offset)` clamps the "today" fixtures into the current business day. 15 rows were converted.
+
+**Verified at 21:30, 22:30, 23:30, 00:30, 01:00, 01:30, 02:30, 03:30 and 11:30 UTC:** identical 190/10 every time. The 10 failures are the expected PD01 trio and the TG tag checks on 7d7624d, because that commit has no N3 and no server tag check. PA12 passes at every hour.
+
+T-1 (Idris's fixture) is still open.

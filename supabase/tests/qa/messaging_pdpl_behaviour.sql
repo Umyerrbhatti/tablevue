@@ -143,6 +143,8 @@ select qa.ok('MS78','queued time = booking start in the restaurant time zone, ne
 -- MS79 (lead 10 Dec, final 06:40): halal/kosher/zabiha are TAG scope only -- they never flag messages
 select qa.ok('MS79'||chr(96+n::int), 'religious-diet word in a message param sends intact: '||v, qa.send_ok(v), 'queued:'||v)
   from unnest(array['Halal only please','حلال','Kosher','Zabiha']) with ordinality as t(v,n);
+select qa.ok('MS79f','[control] glued "halalpeanut" is still kept out', qa.send('halalpeanut'), 'kept_out');
+select qa.ok('MS79g','"Jain meal" sends intact (tag scope)', qa.send_ok('Jain meal'), 'queued:Jain meal');
 select qa.ok('MS79e','[control] "halal, nut allergy" is still kept out', qa.send('halal, nut allergy'), 'kept_out');
 -- MS40 invariant over everything queued in this run
 select qa.ok('MS40','no queued outbox row carries health text in any param',
