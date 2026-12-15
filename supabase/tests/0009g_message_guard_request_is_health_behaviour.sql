@@ -59,11 +59,20 @@ exception when sqlstate '22023' then raise notice 'MG06 PASS mixed-script rule u
 create temp table r(id text, ok boolean, label text);
 insert into r values
  ('MG07', not app.message_params_health_hit('{"guest_first_name":"Halal only"}', '20000000-0000-0000-0000-00000000000a', null), 'send-anyway hit check: tag-scope text is not a hit'),
- ('MG08', app.message_params_health_hit('{"guest_first_name":"nut allergy"}', '20000000-0000-0000-0000-00000000000a', null), 'send-anyway hit check: health text is a hit');
+ ('MG08', app.message_params_health_hit('{"guest_first_name":"nut allergy"}', '20000000-0000-0000-0000-00000000000a', null), 'send-anyway hit check: health text is a hit'),
+ ('MG10', app.request_is_health('10000000-0000-0000-0000-000000000001','halalpeanut') and app.request_is_health('10000000-0000-0000-0000-000000000001','kosherpeanut') and app.request_is_health('10000000-0000-0000-0000-000000000001','halalnuts'), 'glued tag word + health word is flagged (TG7d, MS79f)'),
+ ('MG11', app.request_is_health('10000000-0000-0000-0000-000000000001','حلالفول سوداني') and app.request_is_health('10000000-0000-0000-0000-000000000001','halal_peanut'), 'glued Arabic / underscore forms are flagged (TG7e)'),
+ ('MG12', not app.request_is_health('10000000-0000-0000-0000-000000000001','Zabihah') and not app.request_is_health('10000000-0000-0000-0000-000000000001','والحلال فقط') and not app.request_is_health('10000000-0000-0000-0000-000000000001','HALAL'), 'tag word alone (endings, Arabic clitics, case) is still not flagged'),
+ ('MG13', app.strip_tag_scope_terms('10000000-0000-0000-0000-000000000001','halal, peanut allergy') = ' , peanut allergy', 'separators kept; only the tag word is removed');
 create temp table corpus(txt text);
-insert into corpus values ('Halal only please'),('kosher'),('Zabiha'),('Jain meal'),('حلال فقط'),('Pescatarian'),('Kiwi'),
+insert into corpus values ('Halal only please'),('halalpeanut'),('حلالفول سوداني'),('kosher'),('Zabiha'),('Jain meal'),('حلال فقط'),('Pescatarian'),('Kiwi'),
  ('halal, nut allergy'),('severe peanut allergy'),('gluten free'),('diabetic'),('حساسية'),('Window seat'),('Rana'),('coconut');
 insert into r select 'MG09', bool_and(app.message_params_health_hit(jsonb_build_object('guest_first_name', c.txt), '20000000-0000-0000-0000-00000000000a', null)
                                   = app.request_is_health('10000000-0000-0000-0000-000000000001', c.txt)),
   'parity: message hit check = request_is_health on a mixed corpus (one matcher)' from corpus c;
 select case when ok then id || ' PASS ' || label else id || ' FAIL ' || label end from r order by id;
+do $$ begin
+  insert into message_outbox (restaurant_id, template_key, channel, params, status, block_reason)
+  values ('20000000-0000-0000-0000-00000000000a','booking_confirmed','whatsapp','{"guest_first_name":"halalpeanut"}','blocked','legal_signoff_pending');
+  raise notice 'MG14 FAIL glued "halalpeanut" reached the outbox';
+exception when sqlstate '22023' then raise notice 'MG14 PASS outbox guard refuses glued "halalpeanut" (MS40/MS79f)'; end $$;
