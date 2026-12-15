@@ -123,6 +123,8 @@ const FILE = path.resolve(process.argv[2] || path.join(__dirname, 'ipad-host-ful
   ok('13 editor shows the hint "Allergies go in the allergy panel, per seat."', /Allergies go in the allergy panel, per seat\./.test(await p.textContent('#overlay')));
   await p.click('#h-add'); await p.fill('#health .hrow[data-seat="S1"] input[aria-label="Allergy or dietary need"]', 'Coeliac'); await p.click('#overlay .mft .btn.p'); await p.waitForTimeout(80);
   ok('13 Tariq: request text still matches → "Move to allergy panel" offered before confirm, nothing saved yet', await p.isVisible('#fo-move') && await p.isVisible('#fo-save') && await p.evaluate(id => !(__T.S.res.find(x => x.id === id).health || []).length, fx.b));
+  const rc = await p.evaluate(() => (__T.S.healthCalls || []).slice(-1)[0]);
+  ok('13 save-time request warning asks check_health_text with p_context "request"', rc && rc.p_context === 'request' && 'p_restaurant_id' in rc && 'p_text' in rc, JSON.stringify(rc));
   await p.fill('#overlay textarea[placeholder^="What the guest"]', 'Window table please'); await p.click('#overlay .mft .btn.p'); await p.waitForTimeout(100);
   const rb = await p.evaluate(id => { const r = __T.S.res.find(x => x.id === id); return { open: window.reqFlagOpen(r), n: (r.health || []).length }; }, fx.b);
   ok('13 entries moved per seat + request text edited → matcher re-runs, flag cleared', rb.n === 1 && rb.open === false, JSON.stringify(rb));

@@ -762,14 +762,17 @@ function tagIsSpecial(t){var n=healthNorm(String(t||''));return n.split(/[^a-z0-
 function tagIsHealth(t){return t!=='Allergy'&&(ALLERGY_RE.test(String(t||''))||tagIsSpecial(t))}
 function tagsSafe(ts){return (ts||[]).filter(function(t){return !tagIsHealth(t)})}
 /* B3 (Idris; lead 10 Dec): the tag check is the server's union matcher, not a client list.
-   rpc('check_health_text',{p_restaurant_id, p_text}) → boolean. Host+ only, 120/min/user, text ≤2000 (22023 text_too_long),
+   rpc('check_health_text',{p_restaurant_id, p_text, p_context}) → boolean (Idris 32f4eb8; p_context default 'request').
+   'request' = advisory warning, never blocks seating; 'tag' = enforced by the server on save (22023 health_like_tag),
+   so the client tag warning is UX only. Other contexts → 22023 invalid_context. Host+ only, 120/min/user, text ≤2000 (22023 text_too_long),
    P0002 not_found for another restaurant. Until 7b21a93 is pushed and approved, HEALTH_RPC_LIVE=false and the stub below
    answers with the local mirror (tagIsHealth). A failed check refuses the tag (fail closed). */
 var HEALTH_RPC_LIVE=false;
-function healthCheckRequest(text,ctx){return {p_restaurant_id:(rest()&&rest().id)||S.rid,p_text:String(text||''),p_context:ctx||'tag'}}
+function healthCheckRequest(text,ctx){return {p_restaurant_id:(rest()&&rest().id)||S.rid,p_text:String(text||''),p_context:ctx||'request'}}
 var HealthAPI={checkHealthText:function(text,ctx){   // ctx 'tag' | 'request' (lead ruling B, 10 Dec; Idris adds p_context)
   var q=healthCheckRequest(text,ctx);(S.healthCalls=S.healthCalls||[]).push(q);
   if(HEALTH_RPC_LIVE)return Promise.reject(new Error('check_health_text is not wired in this prototype'));   // production: supabase.rpc('check_health_text', q)
+  if(q.p_context!=='tag'&&q.p_context!=='request')return Promise.reject(new Error('invalid_context'));
   if(q.p_text.length>2000)return Promise.reject(new Error('text_too_long'));
   return Promise.resolve(q.p_context==='request'?ALLERGY_RE.test(q.p_text):tagIsHealth(q.p_text));   // halal/kosher/zabiha: tag scope only (lead, 10 Dec 06:40)
 }};
@@ -1045,6 +1048,7 @@ function resForm(pre){
   var selTbl=h('select',{class:'form-input',onchange:function(){v.table=this.value;eT.textContent='';drawDep()}});
   var reqTa=h('textarea',{class:'form-input',rows:2,maxlength:500,placeholder:'What the guest asked for: occasion, seating… (allergies go in the section below)',oninput:function(){v.request=this.value;hint()}});
   var flagOffer=h('div',{id:'flag-offer',role:'alert',style:'display:none;margin-top:6px'}),flagAck=false;
+  var reqChecked=null,reqHit=false;   // last request text checked with check_health_text(…,'request') and its answer
   var alHint=h('div',{id:'al-hint',style:'font-size:11px;color:var(--bad);margin-top:4px'});
   var hp=healthPanel(function(){return v.party}),eH=err();
   var notesTa=h('textarea',{class:'form-input',rows:2,maxlength:500,placeholder:'Internal notes, staff only…',oninput:function(){v.notes=this.value}});
@@ -1095,7 +1099,11 @@ function resForm(pre){
     }
     var hv=hp.validate();eH.textContent=hv;if(hv)bad=true;
     if(bad)return;
-    if(ALLERGY_RE.test(v.request||'')&&!flagAck){
+    var rqt=(v.request||'').trim();
+    if(rqt&&!flagAck&&reqChecked!==rqt){   // advisory: ask the server's matcher; if the call fails, fall back to the local mirror
+      HealthAPI.checkHealthText(rqt,'request').then(function(hit){reqChecked=rqt;reqHit=!!hit;submit()},function(){reqChecked=rqt;reqHit=ALLERGY_RE.test(rqt);submit()});return;
+    }
+    if(rqt&&reqHit&&!flagAck){
       flagOffer.style.display='';put(flagOffer,[h('div',{style:'font-size:12px;color:var(--bad)'},'The request may mention an allergy. Add it per seat in the allergy panel, then edit the request text.'),
         h('div',{class:'row',style:'margin-top:6px'},h('button',{type:'button',class:'tb-btn primary btn-sm',id:'fo-move',onclick:function(){flagOffer.style.display='none';document.getElementById('h-add').click()}},'Move to allergy panel'),
           h('button',{type:'button',class:'tb-btn secondary btn-sm',id:'fo-save',onclick:function(){flagAck=true;submit()}},'Save with flag'))]);return;
