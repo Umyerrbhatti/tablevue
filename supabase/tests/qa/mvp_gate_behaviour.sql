@@ -342,15 +342,17 @@ create or replace function qa.td(p interval) returns timestamptz language sql st
   select least(greatest(now()+p, bs+interval '5 minutes'), bs+interval '1 day'-interval '5 minutes')
     from (select (date_trunc('day',(now() at time zone 'Asia/Riyadh')-interval '4 hours')+interval '4 hours') at time zone 'Asia/Riyadh' bs) x $$;
 grant execute on function qa.td(interval) to authenticated;
-create or replace function qa.cr(p_args text) returns text language plpgsql as $$
+create or replace function qa.cr(p_args text, p_who text default 'a3') returns text language plpgsql as $$
 declare v jsonb; begin
-  perform set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000a3', true);
-  execute 'set local role authenticated';
+  if p_who = 'service' then execute 'set local role service_role';
+  else perform set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000'||p_who, true);
+       execute 'set local role authenticated'; end if;
   begin execute 'select public.create_reservation('||p_args||')' into v;
   exception when others then reset role; return 'ERR '||sqlstate||' '||left(sqlerrm,60); end;
   reset role; return v::text;
 end $$;
-grant execute on function qa.cr(text) to authenticated;
+grant execute on function qa.cr(text,text) to authenticated, service_role;
+grant usage on schema qa to service_role; grant execute on function qa.td(interval) to service_role;
 create temp table qa_crk(k text primary key, v text);
 do $$ declare has bool := exists (select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace
      where n.nspname='public' and p.proname='create_reservation' and 'p_override_reason' = any(p.proargnames));
@@ -376,6 +378,16 @@ begin
   raise notice 'CR6 % [W5] "Severe peanut allergy" IS request_flagged: %', case when coalesce((select guest_request_flagged from public.reservations where id=rid),false) then 'PASS' else 'FAIL' end, left(x,90);
   x := qa.cr(replace(base, '2, p_starts_at', '40, p_starts_at')||$b$, p_idempotency_key => 'qa-cr-key-0007'$b$);
   raise notice 'CR7 % [W1] host is bound by the cover cap (party 40 > cap) without an override: %', case when x like 'ERR%' or x::jsonb->>'result' not in ('created','replay') then 'PASS' else 'FAIL' end, left(x,90);
+  x := qa.cr(replace(replace(base, '2, p_starts_at', '12, p_starts_at'), $b$interval '2 hours'$b$, $b$interval '4 hours'$b$)||$b$, p_idempotency_key => 'qa-cr-key-0008', p_override_reason => 'vip_guest'$b$, 'a6');
+  rid := case when x like '{%' then (x::jsonb->>'reservation_id')::uuid end;
+  raise notice 'CR8 % [W1] manager + reason code books over the cap and the override is recorded: %', case when x::jsonb->>'override'='over_cover_cap'
+     and exists (select 1 from public.reservation_overrides where reservation_id=rid and reason_code='vip_guest') then 'PASS' else 'FAIL' end, left(x,90);
+  x := qa.cr(replace(replace(base, '2, p_starts_at', '12, p_starts_at'), $b$interval '2 hours'$b$, $b$interval '5 hours'$b$)||$b$, p_idempotency_key => 'qa-cr-key-0009'$b$, 'a6');
+  raise notice 'CR9 % [W1] manager over the cap WITHOUT a reason is refused: %', case when x like 'ERR%' then 'PASS' else 'FAIL' end, left(x,90);
+  x := qa.cr(base||$b$, p_idempotency_key => 'qa-cr-key-0010', p_table_ids => array['40000000-0000-0000-0000-000000000001']::uuid[]$b$, 'service');
+  raise notice 'CR10 % [W6] service_role passing p_table_ids is refused (staff-only): %', case when x like 'ERR 22023%' then 'PASS' else 'FAIL' end, left(x,90);
+  x := qa.cr(replace(replace(base, '2, p_starts_at', '12, p_starts_at'), $b$interval '2 hours'$b$, $b$interval '6 hours'$b$)||$b$, p_idempotency_key => 'qa-cr-key-0011'$b$, 'service');
+  raise notice 'CR11 % [W6] service_role import past the cap is created confirmed: %', case when x like '{%' and x::jsonb->>'status'='confirmed' then 'PASS' else 'FAIL' end, left(x,90);
 exception when others then raise notice 'CR0 FAIL harness: % %', sqlstate, sqlerrm;
 end $$;
 

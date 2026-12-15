@@ -473,3 +473,17 @@ Every branch was run at three cluster clocks: **01:22 Riyadh** (real clock, insi
 - **run_qa on the chain alone: 201/1.** TG7d, Idris's chain-only glue gap; his local fix 0007al is not pushed yet.
 - **Not yet covered (gap):** the manager override path (reason code), and W6 service_role imports, which have no cap and are tied to the daily_covers null-period question. Add these when a manager fixture exists.
 - **Verdict:** PASS with drafts. Tariq's privacy re-check is still pending, and the merge is Umair's call.
+
+**CR8–CR11 added** (using the manager fixture a6 from the 0007 fixtures; cases suggested by Karim):
+
+- **CR8:** manager + `vip_guest` books over the cap; `override=over_cover_cap` and the `reservation_overrides` row exists.
+- **CR9:** manager over the cap without a reason → 22023.
+- **CR10:** service_role passing `p_table_ids` → 22023, "staff-only".
+- **CR11:** service_role import past the cap → confirmed (W6).
+
+On a3a6bfb: **run_qa with drafts 276/0.**
+
+**PD01, PD01a and PD01b now SKIP** on trees without N3 (`to_regprocedure('app.business_day_end(uuid,timestamptz)')`), so one qa/ file fits every branch. Verified:
+
+- 7d7624d: the trio skipped; the remaining failures are the expected TG cases.
+- Waitlist 259bd2e with the new file: run_all **408/0**, exit 0.
