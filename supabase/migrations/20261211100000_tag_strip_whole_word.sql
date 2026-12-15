@@ -36,4 +36,26 @@ begin
 end $$;
 revoke all on function app.strip_tag_scope_terms(uuid, text) from public, anon, authenticated;
 
+-- Rami TG7f (Low): a tag-scope word glued INSIDE a token ("nuthalalnut") is not stripped (above) and
+-- was not matched either: allergy_terms patterns are \m-anchored and "nut" is too short for the stem
+-- pass. Fail closed: any tag-scope term found anywhere in a token that was NOT stripped is a hit.
+-- Tag rows only ('all' rows keep their anchors: "coconut" must not match \mnut).
+create or replace function app.tag_scope_glued(p_org uuid, p_text text) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (
+    select 1 from public.allergy_terms a
+     where a.is_active and a.scope = 'tag' and (a.org_id is null or a.org_id = p_org)
+       and regexp_replace(app.strip_tag_scope_terms(p_org, p_text), '[^[:alnum:]]+', '', 'g')
+           ~* regexp_replace(a.pattern, '^\\m', ''))
+$$;
+revoke all on function app.tag_scope_glued(uuid, text) from public, anon, authenticated;
+
+create or replace function app.request_is_health(p_org uuid, p_text text) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select coalesce(btrim(p_text), '') <> ''
+     and (app.tv_has_health_words_org(p_org, app.strip_tag_scope_terms(p_org, p_text))
+          or app.tag_scope_glued(p_org, p_text))
+$$;
+revoke all on function app.request_is_health(uuid, text) from public, anon, authenticated;
+
 commit;
