@@ -145,6 +145,12 @@ select qa.ok('MS79'||chr(96+n::int), 'religious-diet word in a message param sen
   from unnest(array['Halal only please','حلال','Kosher','Zabiha']) with ordinality as t(v,n);
 select qa.ok('MS79f','[control] glued "halalpeanut" is still kept out', qa.send('halalpeanut'), 'kept_out');
 select qa.ok('MS79g','"Jain meal" sends intact (tag scope)', qa.send_ok('Jain meal'), 'queued:Jain meal');
+select qa.ok('MS79h','"Zabih meat" sends intact (tag scope)', qa.send_ok('Zabih meat'), 'queued:Zabih meat');
+do $$ begin
+  insert into public.allergy_terms (org_id, pattern, scope) values ('10000000-0000-0000-0000-0000000000c0','\msattvic','tag');
+exception when undefined_column then raise notice 'MS79i setup: allergy_terms.scope missing on this tree';
+end $$;
+select qa.ok('MS79i','an org tag-scope term ("Sattvic meal") never blocks a message', qa.send_ok('Sattvic meal'), 'queued:Sattvic meal');
 select qa.ok('MS79e','[control] "halal, nut allergy" is still kept out', qa.send('halal, nut allergy'), 'kept_out');
 -- MS40 invariant over everything queued in this run
 select qa.ok('MS40','no queued outbox row carries health text in any param',

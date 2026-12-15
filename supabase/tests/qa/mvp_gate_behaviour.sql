@@ -325,6 +325,11 @@ select qa.ok('TG7b','[lead 06:40] Arabic/kosher/zabiha requests are NOT health-f
   qa.sv($$select bool_or(app.request_is_health('10000000-0000-0000-0000-000000000001',t))::text from unnest(array['حلال فقط من فضلك','Kosher meal if possible','zabiha meat only']) t$$), 'false');
 select qa.ok('TG7c','[F-2 control] "halal, nut allergy" is still flagged',
   qa.sv($$select app.request_is_health('10000000-0000-0000-0000-000000000001','halal, nut allergy')::text$$), 'true');
+select qa.ok('TG7d','[glue] tag-scope word glued to a health word is still flagged (halalpeanut, kosherpeanut, halalnuts, halal_peanut, peanuthalal)',
+  qa.sv($$select coalesce(string_agg(t, ',') filter (where not app.request_is_health('10000000-0000-0000-0000-000000000001',t)),'all flagged')
+          from unnest(array['halalpeanut','kosherpeanut','halalnuts','halal_peanut','peanuthalal']) t$$), 'all flagged');
+select qa.ok('TG7e','[glue, Arabic] "حلالفول سوداني" is still flagged',
+  qa.sv($$select app.request_is_health('10000000-0000-0000-0000-000000000001','حلالفول سوداني')::text$$), 'true');
 reset role;
 select qa.ok('TG6','rename of an existing tag into a health name is refused (even for service_role)',
   (select case when x like 'ERROR%' then 'refused' else x end from (select qa.sv($$update public.tags set name='Shellfish allergy' where org_id='10000000-0000-0000-0000-000000000001' and name='Window seat QA' returning name$$) x) t), 'refused');

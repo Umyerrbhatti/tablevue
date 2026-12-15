@@ -392,3 +392,44 @@ Every branch was run at three cluster clocks: **01:22 Riyadh** (real clock, insi
   - The only non-zero exits come from psql errors (exit 3) and the UTF8 guard (exit 2).
   - Any CI or merge gate that trusts the exit code would pass a red build.
   - The fix: tee the output and finish with `grep -q ' FAIL ' && exit 1`.
+
+## 15 Dec, 23:30 UTC: new branches, a new runner and two corrections
+
+### Corrections to my earlier entries
+
+1. **PA12 was not fully clock-safe at fd0ac8b.** My 9-point check missed **22:45–23:00 UTC**. In that window, `qa.td('-2 hours')` lands at 23:45–24:00 Riyadh, outside the fixture's "All day" service period (00:00–23:45). The booking got no `service_period_id` and dropped out of `daily_covers`.
+   - Fixed by setting `last_seating` to 23:59.
+   - **Verified by a 24-hour sweep every 15 minutes (96 runs): 200/0 every time.**
+2. **MS79 was never inside run_all.** `run_all.sh` runs only `qa/0007_partial_arrivals_behaviour.sql`. It does not run `mvp_gate_behaviour.sql` or `messaging_pdpl_behaviour.sql`. My earlier line "MS79 inside run_all" for 32f4eb8 was wrong; the messaging results below come from the new runner.
+
+### New: `supabase/tests/qa/run_qa.sh [drafts]`
+
+- Runs all three qa/ suites, each in a fresh UTF8 database with the chain (and drafts) applied twice.
+- **Exits non-zero on any FAIL, ERROR or setup failure.**
+- Verified both ways: exit 1 on 7d7624d (190/10) and exit 0 on green trees.
+
+### Results, real clock 23:20 UTC (02:20 Riyadh)
+
+| Tree | run_qa chain | run_qa + drafts |
+|---|---|---|
+| Idris G4c 32f4eb8 | 200/0 | 256/7: MS79a–d red (Karim's message fix is not in this tree; expected) |
+| Karim 5b19996 (guard → `request_is_health`) | **201/1** (TG7d) | **261/4**: TG7d, TG7e, MS79f, MS40 |
+| Karim 584751a (create_reservation wrapper) | **201/1** | **261/4**: same failures as 5b19996 |
+| Idris waitlist 259bd2e, run_all as pushed | 405/1 | (PA12 comes from its stale qa file copy) |
+| Idris slips 2417839, run_all as pushed | 383/1 | (same) |
+
+### NEW: glued tag-scope words escape the health matcher (Medium, PDPL; Idris and Karim)
+
+- After 0009g, the message guard uses `app.request_is_health`.
+- `request_is_health` lets "halalpeanut", "kosherpeanut", "halalnuts" and "halal_peanut" through on the chain alone. On chain + drafts it also lets through the Arabic glued "حلالفول سوداني".
+- **MS79f:** "halalpeanut" now **LEAKS** into a queued message, and **MS40** (no queued row carries health text) breaks.
+- Karim's 0ed880c kept this out (U23, "no glue-word bypass"), so this is a **regression** in the merge unit.
+- `app.tag_name_is_health` refuses all of these, and the chain and drafts configurations disagree (Arabic glued, `halal_peanut`).
+- New tests:
+  - **TG7d** (glued English/underscore forms flagged): fails on the chain alone and on chain + drafts.
+  - **TG7e** (Arabic glued form flagged): passes on the chain alone, fails on chain + drafts.
+- **Fix direction:** make `request_is_health` strip tag-scope words the same way `tag_scope_hit` and 0ed880c do (whole word only), then match the health terms on the de-glued remainder as well.
+
+### Low (product, Idris)
+
+`refresh_daily_covers` ignores reservations with `service_period_id IS NULL`. A booking outside every service period, for example a service_role import, which per 0009h inserts directly, silently vanishes from the covers report. Either assign the nearest period or count those bookings in a "no period" row.
