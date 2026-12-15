@@ -13,7 +13,7 @@
 --   change_party_size(res, size, channel, reason_code, note, approval_code)
 --       -> {result changed|approval_required|approval_invalid|approval_locked|unchanged, reasons, deposit_action, deposit_delta}
 -- Cases that encode a settled ADR/Umair decision stay FAIL until the build matches it.
--- Timing: relative to now(); avoid running 04:00-06:00 Asia/Riyadh (cutoff 04:00) or r02/r03 fall on the previous business day.
+-- Timing: "today" fixtures use qa.td() (clamped into the current business day), so the file is clock-safe at any hour.
 -- Output: every case prints "<ID> PASS ..." or "<ID> FAIL ..." (run_all.sh greps FAIL).
 -- ============================================================================
 \set ON_ERROR_STOP 0
@@ -105,20 +105,25 @@ insert into guests (id,org_id,full_name,phone_e164) values
 --  r01 checking-in walkthrough (A1..A6, Q-rewrites)       r02 completion (A11)      r03 A12 zero arrivals
 --  r04 size changes far from slot (B1..B3, B6)            r05 within 2h (B5/D5)     r06 pacing (B4)
 --  r07 cutoff (D1)  r08 undo (D3/D4)  r09 cancelled (B8)   r10 deposit (C1..C5)      r11 invoice (B8b)
+-- qa.td(offset): now()+offset, clamped into the CURRENT business day (04:00 Asia/Riyadh cutoff), so "today"
+-- fixtures stay on today's business date at any clock time (was: avoid 04:00-06:00 Riyadh; PA12 also broke 01:00-04:00).
+create or replace function qa.td(p interval) returns timestamptz language sql stable as $$
+  select least(greatest(now()+p, bs+interval '5 minutes'), bs+interval '1 day'-interval '5 minutes')
+    from (select (date_trunc('day',(now() at time zone 'Asia/Riyadh')-interval '4 hours')+interval '4 hours') at time zone 'Asia/Riyadh' bs) x $$;
 --  r12 Cielo (E3)
 insert into reservations (id,restaurant_id,guest_id,party_size,starts_at,status) values
- ('60000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-00000000000a','50000000-0000-0000-0000-000000000001',6,now(),'confirmed'),
- ('60000000-0000-0000-0000-000000000002','20000000-0000-0000-0000-00000000000a','50000000-0000-0000-0000-000000000002',6,now()-interval '1 hour','confirmed'),
- ('60000000-0000-0000-0000-000000000003','20000000-0000-0000-0000-00000000000a','50000000-0000-0000-0000-000000000002',6,now()-interval '2 hours','confirmed'),
+ ('60000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-00000000000a','50000000-0000-0000-0000-000000000001',6,qa.td('0'),'confirmed'),
+ ('60000000-0000-0000-0000-000000000002','20000000-0000-0000-0000-00000000000a','50000000-0000-0000-0000-000000000002',6,qa.td('-1 hour'),'confirmed'),
+ ('60000000-0000-0000-0000-000000000003','20000000-0000-0000-0000-00000000000a','50000000-0000-0000-0000-000000000002',6,qa.td('-2 hours'),'confirmed'),
  ('60000000-0000-0000-0000-000000000004','20000000-0000-0000-0000-00000000000a','50000000-0000-0000-0000-000000000001',4,now()+interval '2 days','confirmed'),
- ('60000000-0000-0000-0000-000000000005','20000000-0000-0000-0000-00000000000a','50000000-0000-0000-0000-000000000001',4,now()+interval '90 minutes','confirmed'),
+ ('60000000-0000-0000-0000-000000000005','20000000-0000-0000-0000-00000000000a','50000000-0000-0000-0000-000000000001',4,qa.td('90 minutes'),'confirmed'),
  ('60000000-0000-0000-0000-000000000006','20000000-0000-0000-0000-00000000000a','50000000-0000-0000-0000-000000000002',4,date_trunc('hour',now())+interval '3 days','confirmed'),
  ('60000000-0000-0000-0000-000000000007','20000000-0000-0000-0000-00000000000a','50000000-0000-0000-0000-000000000001',6,(date_trunc('day',(now() at time zone 'Asia/Riyadh')-interval '4 hours')+interval '3 hours') at time zone 'Asia/Riyadh','confirmed'),   -- 03:00 Riyadh just before the current business day's 04:00 cutoff: always the previous business day, 1-25h ago at any clock time (was now()-20h: same business day between 00:00-04:00)
- ('60000000-0000-0000-0000-000000000008','20000000-0000-0000-0000-00000000000a','50000000-0000-0000-0000-000000000002',6,now()+interval '10 minutes','confirmed'),
+ ('60000000-0000-0000-0000-000000000008','20000000-0000-0000-0000-00000000000a','50000000-0000-0000-0000-000000000002',6,qa.td('10 minutes'),'confirmed'),
  ('60000000-0000-0000-0000-000000000009','20000000-0000-0000-0000-00000000000a','50000000-0000-0000-0000-000000000001',4,now()+interval '5 days','cancelled'),
  ('60000000-0000-0000-0000-000000000010','20000000-0000-0000-0000-00000000000a','50000000-0000-0000-0000-000000000002',6,now()+interval '4 days','confirmed'),
- ('60000000-0000-0000-0000-000000000011','20000000-0000-0000-0000-00000000000a','50000000-0000-0000-0000-000000000001',4,now()-interval '3 hours','confirmed'),
- ('60000000-0000-0000-0000-000000000012','20000000-0000-0000-0000-00000000000b','50000000-0000-0000-0000-000000000001',4,now(),'confirmed');
+ ('60000000-0000-0000-0000-000000000011','20000000-0000-0000-0000-00000000000a','50000000-0000-0000-0000-000000000001',4,qa.td('-3 hours'),'confirmed'),
+ ('60000000-0000-0000-0000-000000000012','20000000-0000-0000-0000-00000000000b','50000000-0000-0000-0000-000000000001',4,qa.td('0'),'confirmed');
 insert into reservation_tables (reservation_id,table_id) values
  ('60000000-0000-0000-0000-000000000001','40000000-0000-0000-0000-000000000001'),
  ('60000000-0000-0000-0000-000000000004','40000000-0000-0000-0000-000000000001'),
@@ -257,7 +262,7 @@ select qa.err('PA11c','[D8] status no_show refused once guests have arrived (mus
   $$update reservations set status='no_show' where id='60000000-0000-0000-0000-000000000021'$$, 'arrived|no_show|refused|complete');
 -- D15 (pending Umair): status set to seated with nothing counted = whole party
 insert into reservations (id,restaurant_id,guest_id,party_size,starts_at,status) values
- ('60000000-0000-0000-0000-000000000022','20000000-0000-0000-0000-00000000000a','50000000-0000-0000-0000-000000000002',6,now()+interval '15 minutes','confirmed');
+ ('60000000-0000-0000-0000-000000000022','20000000-0000-0000-0000-00000000000a','50000000-0000-0000-0000-000000000002',6,qa.td('15 minutes'),'confirmed');
 set role service_role;
 insert into qa.kv values ('t22', public.issue_guest_token('60000000-0000-0000-0000-000000000022'));
 reset role;
@@ -455,7 +460,7 @@ select qa.ok('PD01b','[N3] desk path: record_arrival still records the 2 late gu
 reset role;
 -- PD01c: party grows -> issue_guest_token mints a fresh link that replaces the old one
 insert into reservations (id,restaurant_id,guest_id,party_size,starts_at,status) values
- ('60000000-0000-0000-0000-000000000016','20000000-0000-0000-0000-00000000000a','50000000-0000-0000-0000-000000000001',2,now()+interval '30 minutes','confirmed');
+ ('60000000-0000-0000-0000-000000000016','20000000-0000-0000-0000-00000000000a','50000000-0000-0000-0000-000000000001',2,qa.td('30 minutes'),'confirmed');
 set role service_role;
 insert into qa.kv values ('t15a', public.issue_guest_token('60000000-0000-0000-0000-000000000016'));
 update reservations set party_size = 4 where id='60000000-0000-0000-0000-000000000016';
@@ -470,8 +475,8 @@ select qa.ok('PD01e','[N3] party grew: the new link checks in (2 of 4 -> partial
   qa.val($$select qa.scan('20000000-0000-0000-0000-00000000000a',(select v from qa.kv where k='t15b'),2,'scan-r15-new')->>'result'$$), 'partial');
 reset role;
 insert into reservations (id,restaurant_id,guest_id,party_size,starts_at,status) values
- ('60000000-0000-0000-0000-000000000013','20000000-0000-0000-0000-00000000000a','50000000-0000-0000-0000-000000000001',6,now()+interval '20 minutes','confirmed'),
- ('60000000-0000-0000-0000-000000000014','20000000-0000-0000-0000-00000000000a','50000000-0000-0000-0000-000000000001',6,now()+interval '25 minutes','confirmed');
+ ('60000000-0000-0000-0000-000000000013','20000000-0000-0000-0000-00000000000a','50000000-0000-0000-0000-000000000001',6,qa.td('20 minutes'),'confirmed'),
+ ('60000000-0000-0000-0000-000000000014','20000000-0000-0000-0000-00000000000a','50000000-0000-0000-0000-000000000001',6,qa.td('25 minutes'),'confirmed');
 set role service_role;
 insert into qa.kv values ('t13', public.issue_guest_token('60000000-0000-0000-0000-000000000013')),
                          ('t14', public.issue_guest_token('60000000-0000-0000-0000-000000000014'));
@@ -592,7 +597,7 @@ select qa.ok('PI06','[P-6] booking still completed 5/4/1, no table hold revived'
 insert into pos_integrations (id,org_id,restaurant_id,provider,status) values
  ('70000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-00000000000a','foodics','active');
 insert into reservations (id,restaurant_id,guest_id,party_size,starts_at,status) values
- ('60000000-0000-0000-0000-000000000015','20000000-0000-0000-0000-00000000000a','50000000-0000-0000-0000-000000000001',6,now()+interval '30 minutes','confirmed');
+ ('60000000-0000-0000-0000-000000000015','20000000-0000-0000-0000-00000000000a','50000000-0000-0000-0000-000000000001',6,qa.td('30 minutes'),'confirmed');
 insert into reservation_tables (reservation_id,table_id) values ('60000000-0000-0000-0000-000000000015','40000000-0000-0000-0000-000000000004');
 select qa.as('a3') \g /dev/null
 select qa.val($$select qa.arrive('60000000-0000-0000-0000-000000000015',2,'desk-r15-1')::text$$) \g /dev/null

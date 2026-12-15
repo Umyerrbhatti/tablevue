@@ -2,6 +2,20 @@
 # Usage: PGURL=postgres://postgres@localhost:5432 ./run_all.sh   (isolated PG15/16 instance only)
 set -euo pipefail
 cd "$(dirname "$0")"
+# Exit code (Rami, 15 Dec): a case printing FAIL makes run_all exit 1, not only psql errors. The
+# script re-runs itself with its output captured, then scans the log.
+if [ -z "${RUN_ALL_INNER:-}" ]; then
+  LOG=$(mktemp "${TMPDIR:-/tmp}/run_all.XXXXXX.log")
+  set +e
+  RUN_ALL_INNER=1 bash "$0" "$@" 2>&1 | tee "$LOG"
+  rc=${PIPESTATUS[0]}
+  set -e
+  if [ "$rc" -ne 0 ]; then echo "run_all: aborted (exit $rc); log $LOG"; exit "$rc"; fi
+  n=$(grep -cE '(^|[^A-Za-z_])FAIL([^A-Za-z_]|$)' "$LOG" || true)
+  if [ "$n" -gt 0 ]; then echo "run_all: $n FAIL line(s); log $LOG"; exit 1; fi
+  echo "run_all: all cases passed; log $LOG"
+  exit 0
+fi
 # The health matcher uses normalize(), which needs a UTF8 server (Supabase always is). Fail early and clearly.
 enc=$(psql "$PGURL/postgres" -qAtc "show server_encoding")
 if [ "$enc" != "UTF8" ]; then
