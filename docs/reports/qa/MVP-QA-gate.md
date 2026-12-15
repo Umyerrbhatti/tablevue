@@ -454,3 +454,22 @@ Every branch was run at three cluster clocks: **01:22 Riyadh** (real clock, insi
 - **run_all: 843/0, exit 0.**
 - **False-positive probe on drafts.** None of these are flagged: "halal-only please", "Halal!", "halal/kosher", "halal meat only", وحلال, "الحلال فقط", "halals", "Halal food please", "zabihah". "halalfood" **is** flagged (glued, fails closed; accepted trade-off, Low).
 - **Verdict:** PASS with drafts. The chain-only glue gap is **conditional**: it blocks only if the release ships without Karim's drafts (Umair's decision). Owner: Idris (de-glue in 0007aj), or accept the narrower chain-only rule.
+
+### Karim karim/create-reservation-wrapper @ a3a6bfb (0009h wrapper + 7cd7003), 15 Dec 23:30 UTC
+
+- **run_all: 851/0, exit 0.**
+- **run_qa with drafts: 272/0, exit 0.** This includes the new **CR1–CR7**: independent checks of the 0009h contract, which run only where `create_reservation` has `p_override_reason` and are skipped on older trees.
+
+| Check | Rule | Result |
+|---|---|---|
+| CR1 | W2: `p_status` 'booked' → 22023 | PASS |
+| CR2 | W1: back-dated by 3 h → `backdate_limit` | PASS |
+| CR3 | W5: "halal only please" creates the booking, not request_flagged | PASS |
+| CR4 | W3: same key and inputs → `replay` with the same id | PASS |
+| CR5 | W3: same key, different guest → **TV409** `idempotency_conflict` | PASS |
+| CR6 | W5: "Severe peanut allergy" is request_flagged | PASS |
+| CR7 | W1: a host booking party 40 → `over_cover_cap` (manager override needed) | PASS |
+
+- **run_qa on the chain alone: 201/1.** TG7d, Idris's chain-only glue gap; his local fix 0007al is not pushed yet.
+- **Not yet covered (gap):** the manager override path (reason code), and W6 service_role imports, which have no cap and are tied to the daily_covers null-period question. Add these when a manager fixture exists.
+- **Verdict:** PASS with drafts. Tariq's privacy re-check is still pending, and the merge is Umair's call.

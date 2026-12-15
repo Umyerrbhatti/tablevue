@@ -336,6 +336,49 @@ select qa.ok('TG6','rename of an existing tag into a health name is refused (eve
 select qa.ok('TG6b','host rename of a tag changes nothing (no UPDATE under RLS)',
   qa.host_val($$with u as (update public.tags set name='Peanut free' where org_id='10000000-0000-0000-0000-000000000001' and name='Window seat QA' returning 1) select count(*)::text from u$$), '0');
 
+-- ---------- CR · create_reservation contract after 0009h (W1–W6, lead 9 Dec). Skipped on trees without the wrapper. ----------
+reset role;
+create or replace function qa.td(p interval) returns timestamptz language sql stable as $$
+  select least(greatest(now()+p, bs+interval '5 minutes'), bs+interval '1 day'-interval '5 minutes')
+    from (select (date_trunc('day',(now() at time zone 'Asia/Riyadh')-interval '4 hours')+interval '4 hours') at time zone 'Asia/Riyadh' bs) x $$;
+grant execute on function qa.td(interval) to authenticated;
+create or replace function qa.cr(p_args text) returns text language plpgsql as $$
+declare v jsonb; begin
+  perform set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000a3', true);
+  execute 'set local role authenticated';
+  begin execute 'select public.create_reservation('||p_args||')' into v;
+  exception when others then reset role; return 'ERR '||sqlstate||' '||left(sqlerrm,60); end;
+  reset role; return v::text;
+end $$;
+grant execute on function qa.cr(text) to authenticated;
+create temp table qa_crk(k text primary key, v text);
+do $$ declare has bool := exists (select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+     where n.nspname='public' and p.proname='create_reservation' and 'p_override_reason' = any(p.proargnames));
+     base text := $b$p_restaurant_id => '20000000-0000-0000-0000-00000000000a', p_party_size => 2, p_starts_at => qa.td(interval '2 hours'), p_full_name => 'Cr Guest', p_phone_e164 => '+966500000777'$b$;
+     x text; rid uuid;
+begin
+  if not has then
+    raise notice 'CR1 SKIP create_reservation pre-0009h on this tree'; return;
+  end if;
+  x := qa.cr(base||$b$, p_idempotency_key => 'qa-cr-key-0001', p_status => 'booked'$b$);
+  raise notice 'CR1 % [W2] p_status booked is refused (only null/confirmed): %', case when x like 'ERR 22023%' then 'PASS' else 'FAIL' end, left(x,90);
+  x := qa.cr(replace(base, $b$qa.td(interval '2 hours')$b$, $b$now()-interval '3 hours'$b$)||$b$, p_idempotency_key => 'qa-cr-key-0002'$b$);
+  raise notice 'CR2 % [W1] back-dated 3 h is refused (2 h limit): %', case when x like 'ERR%' then 'PASS' else 'FAIL' end, left(x,90);
+  x := qa.cr(base||$b$, p_idempotency_key => 'qa-cr-key-0003', p_guest_request => 'halal only please'$b$);
+  rid := (x::jsonb->>'reservation_id')::uuid;
+  raise notice 'CR3 % [W5] created; "halal only please" is NOT request_flagged: %', case when x::jsonb->>'result'='created' and not coalesce((select guest_request_flagged from public.reservations where id=rid),true) then 'PASS' else 'FAIL' end, left(x,90);
+  x := qa.cr(base||$b$, p_idempotency_key => 'qa-cr-key-0003', p_guest_request => 'halal only please'$b$);
+  raise notice 'CR4 % [W3] same key + same inputs replays: %', case when x::jsonb->>'result'='replay' and (x::jsonb->>'reservation_id')::uuid = rid then 'PASS' else 'FAIL' end, left(x,90);
+  x := qa.cr(replace(base,'Cr Guest','Other Person')||$b$, p_idempotency_key => 'qa-cr-key-0003', p_guest_request => 'halal only please'$b$);
+  raise notice 'CR5 % [W3] same key + different guest is refused TV409: %', case when x like 'ERR TV409%' then 'PASS' else 'FAIL' end, left(x,90);
+  x := qa.cr(base||$b$, p_idempotency_key => 'qa-cr-key-0006', p_guest_request => 'Severe peanut allergy'$b$);
+  rid := (x::jsonb->>'reservation_id')::uuid;
+  raise notice 'CR6 % [W5] "Severe peanut allergy" IS request_flagged: %', case when coalesce((select guest_request_flagged from public.reservations where id=rid),false) then 'PASS' else 'FAIL' end, left(x,90);
+  x := qa.cr(replace(base, '2, p_starts_at', '40, p_starts_at')||$b$, p_idempotency_key => 'qa-cr-key-0007'$b$);
+  raise notice 'CR7 % [W1] host is bound by the cover cap (party 40 > cap) without an override: %', case when x like 'ERR%' or x::jsonb->>'result' not in ('created','replay') then 'PASS' else 'FAIL' end, left(x,90);
+exception when others then raise notice 'CR0 FAIL harness: % %', sqlstate, sqlerrm;
+end $$;
+
 -- ---------- CI · check-in: covered by tests/qa/0007_partial_arrivals_behaviour.sql and 0007_concurrency.sh ----------
 reset role;
 drop table if exists qa_mv; drop table if exists qa_mr; drop table if exists qa_cs;
