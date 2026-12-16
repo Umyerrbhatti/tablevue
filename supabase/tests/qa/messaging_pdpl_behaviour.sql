@@ -146,11 +146,22 @@ select qa.ok('MS79'||chr(96+n::int), 'religious-diet word in a message param sen
 select qa.ok('MS79f','[control] glued "halalpeanut" is still kept out', qa.send('halalpeanut'), 'kept_out');
 select qa.ok('MS79g','"Jain meal" sends intact (tag scope)', qa.send_ok('Jain meal'), 'queued:Jain meal');
 select qa.ok('MS79h','"Zabih meat" sends intact (tag scope)', qa.send_ok('Zabih meat'), 'queued:Zabih meat');
-do $$ begin
-  insert into public.allergy_terms (org_id, pattern, scope) values ('10000000-0000-0000-0000-0000000000c0','\msattvic','tag');
-exception when undefined_column then raise notice 'MS79i setup: allergy_terms.scope missing on this tree';
+-- MS79i: Tariq T-1 (0007ak) makes tag-scope terms global only. Where that constraint exists, an org tag-scope row must be
+-- refused; on older trees (no constraint) an org tag-scope term must at least never block a message.
+do $$ declare global_only bool := exists (select 1 from pg_constraint where conname='allergy_terms_tag_scope_global'); begin
+  if global_only then
+    begin
+      insert into public.allergy_terms (org_id, pattern, scope) values ('10000000-0000-0000-0000-0000000000c0','\msattvic','tag');
+      raise notice 'MS79i FAIL [Tariq T-1] an org tag-scope term was accepted (must be global only)';
+    exception when check_violation then raise notice 'MS79i PASS [Tariq T-1] an org tag-scope term is refused (global only)';
+    end;
+  else
+    begin
+      insert into public.allergy_terms (org_id, pattern, scope) values ('10000000-0000-0000-0000-0000000000c0','\msattvic','tag');
+    exception when undefined_column then null; end;
+    raise notice 'MS79i % an org tag-scope term ("Sattvic meal") never blocks a message', case when qa.send_ok('Sattvic meal')='queued:Sattvic meal' then 'PASS' else 'FAIL' end;
+  end if;
 end $$;
-select qa.ok('MS79i','an org tag-scope term ("Sattvic meal") never blocks a message', qa.send_ok('Sattvic meal'), 'queued:Sattvic meal');
 select qa.ok('MS79j'||chr(96+n::int), 'a guest name containing a tag term sends intact: '||v, qa.send_ok(v), 'queued:'||v)
   from unnest(array['Jainil','Halaly','Kosherov']) with ordinality as t(v,n);
 select qa.ok('MS79e','[control] "halal, nut allergy" is still kept out', qa.send('halal, nut allergy'), 'kept_out');
