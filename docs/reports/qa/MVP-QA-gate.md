@@ -595,3 +595,29 @@ Results on 08d83a7:
 My MS79i hit the same thing and now follows the rule: where the constraint exists, an org tag-scope row must be **refused**; on older trees, it must never block a message. It passes on both trees.
 
 **Stacked verdict:** every qa/ case is green on both configurations at both clock times. The only blocker is Karim's 0009g fixture.
+
+## MERGE UNIT karim/merge-unit @ cd9e9a0, 16 Dec 11:25 UTC: **PASS**
+
+This is Karim's 08d83a7 (messaging, guard and create_reservation wrapper) plus Idris's c3b0e7e (0007ak–0007an). Umair's decision: Karim's drafts ship with the chain.
+
+| Run | 14:22 Riyadh (real) | 01:52 Riyadh (faketime) |
+|---|---|---|
+| run_qa on the chain alone | **206/0**, exit 0 | **206/0**, exit 0 |
+| run_qa with drafts (the release configuration) | **283/0**, exit 0 | **283/0**, exit 0 |
+| run_all, called from the repo root | **1079 PASS**, exit 0 (its "FAIL" count is only the "0 FAIL" summary line) | same |
+
+- **Single matcher.** Karim's 20261211100000 is deleted. By version order, `app.request_is_health` is last defined in Idris's `20261216110000_request_matcher_precise_glue`, and the run_all DRAFT order matches production.
+- **Probe:**
+  - Not flagged: Jainil Patel, Michael Halaly, Mr Kosherov, Shalalah, Rajainder, انحلال, إحلال الطاولة, halalfood, "Halal food please", coconut.
+  - Flagged: halalmilk, jaineggs, jainuts, nuthalalnut, halalpeanut, حلالفول سوداني, peanut.
+- **Covered and green:** TG1–TG7i, MS79a–j (halal, names, the global-only rule), CR1–CR11 (create_reservation contract), and the PD01 trio (N3).
+
+**Remaining before merge (not QA):**
+
+1. Tariq's privacy re-check of the unit.
+2. Umair's merge decision.
+
+**Open, non-blocking:**
+
+- Low: whether `daily_covers` should exclude bookings outside every service period (a design call for the lead).
+- Waitlist and slips need re-gating after they are rebased onto this unit.
