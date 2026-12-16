@@ -96,3 +96,45 @@ do $$ declare a boolean; b boolean; begin
   raise notice 'HT23 %', case when not a and b then 'PASS check_health_text: request context = advisory false, tag context = true'
                               else 'FAIL got request=' || a || ' tag=' || b end;
 end $$;
+-- Tariq T-1 (MUST FIX): an org cannot add tag-scope rows that would strip text before the matcher.
+do $$ begin
+  insert into public.allergy_terms (org_id, pattern, language, scope) values ('10000000-0000-0000-0000-000000000001', '.', 'en', 'tag');
+  raise notice 'HT24 FAIL';
+exception when check_violation then raise notice 'HT24 PASS org-level tag-scope row (''.'') refused: tag-scope terms are global only'; end $$;
+do $$ begin
+  insert into public.allergy_terms (org_id, pattern, language, scope) values ('10000000-0000-0000-0000-000000000001', '\mnut', 'en', 'tag');
+  raise notice 'HT25 FAIL';
+exception when check_violation then raise notice 'HT25 PASS org-level tag-scope row (\mnut) refused'; end $$;
+-- Even if one were slipped in past the constraint, the matchers ignore it.
+alter table public.allergy_terms drop constraint allergy_terms_tag_scope_global;
+insert into public.allergy_terms (org_id, pattern, language, scope) values ('10000000-0000-0000-0000-000000000001', '.', 'en', 'tag');
+select pg_temp.chk('HT26 "nut allergy" is still flagged for that org (an org tag row ''.'' strips nothing)',
+  app.request_is_health('10000000-0000-0000-0000-000000000001', 'nut allergy')::text, 'true');
+delete from public.allergy_terms where org_id is not null and scope = 'tag';
+alter table public.allergy_terms add constraint allergy_terms_tag_scope_global check (scope = 'all' or org_id is null);
+insert into public.allergy_terms (org_id, pattern, language) values ('10000000-0000-0000-0000-000000000001', '\mzzqorgterm', 'en');
+select pg_temp.chk('HT27 an org can still ADD a health term (scope all widens the control)',
+  app.request_is_health('10000000-0000-0000-0000-000000000001', 'zzqorgterm please')::text, 'true');
+-- Rami PDPL (Medium): health words glued to tag-scope words are still flagged; tag words alone are not.
+select pg_temp.chk('HT29 tag words alone still never flag a request',
+  (app.request_is_health(null, 'halal only please') or app.request_is_health(null, 'Kosher meal') or app.request_is_health(null, 'طعام حلال فقط'))::text, 'false');
+-- chain only: with the drafts, Karim's whole-word strip (karim/tag-strip-whole-word, MG10-MG14) owns this.
+select case when to_regprocedure('app.tv_has_health_words_org(uuid,text)') is null then (pg_temp.chk('HT28 glued forms flagged (halalpeanut, kosherpeanut, halalnuts, halal_peanut, peanuthalal, حلالفول سوداني)',
+  (select string_agg(t || '=' || app.request_is_health(null, t)::text, ',' order by t)
+     from unnest(array['halalpeanut','kosherpeanut','halalnuts','halal_peanut','peanuthalal','حلالفول سوداني']) t),
+  (select string_agg(t || '=true', ',' order by t) from unnest(array['halalpeanut','kosherpeanut','halalnuts','halal_peanut','peanuthalal','حلالفول سوداني']) t)))
+  else 'NOTICE HT28 PASS skipped (drafts chain: Karim''s 0009g.1 covers it)' end;
+-- chain only: with the drafts, Karim's whole-word strip (karim/tag-strip-whole-word, MG10-MG14) owns this.
+select case when to_regprocedure('app.tv_has_health_words_org(uuid,text)') is null then (pg_temp.chk('HT30 request rule and tag rule agree on every glued form (no leak between them)',
+  (select count(*)::text from unnest(array['halalpeanut','kosherpeanut','halalnuts','halal_peanut','peanuthalal','حلالفول سوداني']) t
+    where app.request_is_health(null, t) <> app.tag_name_is_health(null, t)), '0'))
+  else 'NOTICE HT30 PASS skipped (drafts chain: Karim''s 0009g.1 covers it)' end;
+-- Rami over-strip check: a tag-scope term glued to other letters fails closed (as Karim's whole-word rule).
+-- 0007am precise rule (Rami TG7h): flagged only when a health word remains once the tag term is removed.
+select pg_temp.chk('HT31 overlap/glue with a health word flagged (jainuts, nuthalalnut); tag word + non-health word not (halalfood)',
+  (select string_agg(x || '=' || app.request_is_health(null, x)::text, ',' order by x)
+     from unnest(array['jainuts','halalfood','nuthalalnut','Zabiha meat','zabihah lamb','Jains welcome']) x),
+  'Jains welcome=false,Zabiha meat=false,halalfood=false,jainuts=true,nuthalalnut=true,zabihah lamb=false');
+select pg_temp.chk('HT32 (TG7h) names that merely contain a tag term are not flagged',
+  (select coalesce(string_agg(x, ',') filter (where app.request_is_health(null, x)), 'none flagged')
+     from unnest(array['Jainil Patel','Rajainder','Michael Halaly','Shalalah','Mr Kosherov','انحلال','إحلال الطاولة']) x), 'none flagged');

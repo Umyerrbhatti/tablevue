@@ -22,10 +22,9 @@ insert into guests (id,org_id,full_name,phone_e164) values
 insert into reservations (id,restaurant_id,guest_id,party_size,starts_at,status) values
  ('60000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-00000000000a','50000000-0000-0000-0000-000000000001',4,now(),'confirmed');
 
--- Org terms: one 'all' (health), one 'tag' (religious/lifestyle diet: tag-scope only)
+-- Org term: one 'all' (health). Tag-scope rows are global only (0007ak, Tariq MUST FIX T-1).
 insert into allergy_terms (org_id, pattern, language, is_active, scope) values
- ('10000000-0000-0000-0000-000000000001', '\mkiwi', 'en', true, 'all'),
- ('10000000-0000-0000-0000-000000000001', '\mpescatarian', 'en', true, 'tag');
+ ('10000000-0000-0000-0000-000000000001', '\mkiwi', 'en', true, 'all');
 do $$ begin
   insert into message_outbox (restaurant_id, template_key, channel, params, status, block_reason)
   values ('20000000-0000-0000-0000-00000000000a','booking_confirmed','whatsapp',jsonb_build_object('guest_first_name', 'Halal only please'),'blocked','legal_signoff_pending');
@@ -37,10 +36,10 @@ do $$ begin
   raise notice 'MG02 PASS outbox guard accepts "Zabih" (global tag row \mzabih, stripped by request_is_health)';
 exception when sqlstate '22023' then raise notice 'MG02 FAIL outbox guard accepts "Zabih" (global tag row \mzabih, stripped by request_is_health)'; end $$;
 do $$ begin
-  insert into message_outbox (restaurant_id, template_key, channel, params, status, block_reason)
-  values ('20000000-0000-0000-0000-00000000000a','booking_confirmed','whatsapp',jsonb_build_object('guest_first_name', 'Pescatarian'),'blocked','legal_signoff_pending');
-  raise notice 'MG03 PASS outbox guard accepts an org tag-scope term';
-exception when sqlstate '22023' then raise notice 'MG03 FAIL outbox guard accepts an org tag-scope term'; end $$;
+  insert into allergy_terms (org_id, pattern, language, is_active, scope)
+  values ('10000000-0000-0000-0000-000000000001', '\mpescatarian', 'en', true, 'tag');
+  raise notice 'MG03 FAIL an org-level tag-scope term was accepted';
+exception when check_violation then raise notice 'MG03 PASS org-level tag-scope terms are refused (global only, 0007ak)'; end $$;
 do $$ begin
   insert into message_outbox (restaurant_id, template_key, channel, params, status, block_reason)
   values ('20000000-0000-0000-0000-00000000000a','booking_confirmed','whatsapp',jsonb_build_object('guest_first_name', 'Kiwi'),'blocked','legal_signoff_pending');
