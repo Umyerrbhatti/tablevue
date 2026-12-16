@@ -540,3 +540,24 @@ G4c 74ffdb8, the two blocking issues:
 2. **With drafts, migration order wins.** The DRAFT list runs after the chain, so the older drafts' `request_is_health` (0009f, c71f17f-era) overwrites 0007al. Idris's glue fix is lost (TG7d, e and f fail), and the old message guard still blocks halal and the names (MS79).
    - The single-owner intent ("one matcher in 0007al") does not hold on chain + drafts.
    - Needed: **one** final definition. The drafts must not redefine `request_is_health`, or 0007al must run after them, and that has to be agreed with Karim's 7cd7003/2780ca0 line.
+
+### Karim karim/tag-strip-whole-word @ 79ecf24 (precise glue rule), 16 Dec 06:15 UTC
+
+**TG7f / TG7g corrected (my error).**
+
+- TG7f had "halalfood" as must-flag. That contradicts the rule I recommended ("flag a glued token only if the remainder is health"): "food", like the "y" in "Halaly", is not health.
+- TG7f is now: jainuts, nuthalalnut, halalmilk and jaineggs must be flagged.
+- "halalfood" has moved to TG7g (must not be flagged).
+
+**Results**
+
+- **run_qa with drafts: 271/0, exit 0.**
+- **run_all: 846/0, exit 0.**
+- **run_qa on the chain alone: 203/2** (TG7d, TG7f). Karim's tree carries Idris's older 32f4eb8 chain rule.
+
+**Probe on drafts:**
+
+- Flagged: halalmilk, jaineggs, jainuts, nuthalalnut, halalpeanut, حلالفول سوداني and peanut.
+- Not flagged: Jainil Patel, Michael Halaly, Mr Kosherov, Shalalah, Rajainder, انحلال, إحلال الطاولة, halalfood, "Halal food please" and coconut.
+
+**Verdict:** the drafts matcher is **correct**. The remaining work is to make the chain rule (Idris's 0007al) identical, or to give it a single owner, so that both configurations behave the same and nothing overwrites anything.
