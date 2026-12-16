@@ -568,3 +568,13 @@ G4c 74ffdb8, the two blocking issues:
 - **run_all: 854/0, exit 0.**
 - run_qa on the chain alone: 203/2 (TG7d, TG7f), from Idris's older chain rule in this base. His local 3382af7 (0007am precise rule, sorted last) is reported to fix it; it is pending Umair's push.
 - **Verdict:** Karim's merge unit is **PASS on drafts**. The pre-merge conditions are Tariq's privacy re-check and the chain-rule alignment (Idris 3382af7). The merge is Umair's call.
+
+**TG7i added** (word anchors):
+
+- Must not flag: "chocolate milkshake", "Milky Way cake", "grilled milkfish", "eggplant moutabal".
+- Must flag: "no milk please", "allergic to eggs".
+
+Results on 08d83a7:
+
+- With drafts: PASS (283/0).
+- Chain alone: FAIL. The base's chain has no milk or eggs terms; Idris's local 0007an adds them anchored (`\mmilk\M`, `\meggs?\M`).
