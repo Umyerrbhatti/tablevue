@@ -405,6 +405,62 @@ begin
 exception when others then raise notice 'CR0 FAIL harness: % %', sqlstate, sqlerrm;
 end $$;
 
+-- ---------- CV · bookings outside every service period (Umair 16 Dec, 0007ao). Skipped on trees without the setting. ----------
+reset role;
+do $$ declare
+  has bool := to_regprocedure('app.covers_outside_service_mode(uuid)') is not null;
+  rq uuid := '20000000-0000-0000-0000-0000000000cf';
+  t_noon timestamptz := (date_trunc('day',(now() at time zone 'Asia/Riyadh')-interval '4 hours')+interval '12 hours') at time zone 'Asia/Riyadh';
+  bd date; n int; x text; keys text;
+begin
+  if not has then raise notice 'CV1 SKIP pre-0007ao tree'; return; end if;
+  insert into restaurants (id,org_id,name,slug,settings) values
+    (rq,'10000000-0000-0000-0000-000000000001','QA Covers','qa-covers','{"business_day_cutoff_hour":4}') on conflict do nothing;
+  insert into service_periods (restaurant_id,name,first_seating,last_seating,covers_cap_per_30) values (rq,'Dinner','18:00','22:00',40);
+  bd := app.business_date(rq, now());
+  -- count (default, setting absent)
+  set local role service_role;
+  insert into reservations (id,restaurant_id,guest_id,party_size,starts_at,status) values
+    ('60000000-0000-0000-0000-0000000000c1',rq,'50000000-0000-0000-0000-000000000001',5,t_noon,'confirmed');
+  reset role;
+  perform public.refresh_daily_covers(rq, bd);
+  select coalesce(sum(booked_covers),0) into n from daily_covers where restaurant_id=rq and business_date=bd and service_period_id is null;
+  raise notice 'CV1 % [count, default] a 12:00 booking outside every period is counted in a no-period row (5 covers): got %', case when n=5 then 'PASS' else 'FAIL' end, n;
+  -- exclude
+  update restaurants set settings = settings || '{"covers_outside_service":"exclude"}' where id=rq;
+  perform public.refresh_daily_covers(rq, bd);
+  select count(*) into n from daily_covers where restaurant_id=rq and business_date=bd and service_period_id is null;
+  raise notice 'CV2 % [exclude] no no-period covers row: got % rows', case when n=0 then 'PASS' else 'FAIL' end, n;
+  perform set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000a1', true); set local role authenticated;
+  select count(*), coalesce(string_agg(distinct k, ','),'') into n, keys
+    from public.get_covers_exceptions(rq, bd) e, jsonb_object_keys(to_jsonb(e)) k;
+  reset role;
+  raise notice 'CV3 % [exclude] owner sees the booking in get_covers_exceptions, with no guest name or contact: rows %, keys %',
+    case when n > 0 and keys !~* 'name|phone|email|guest' then 'PASS' else 'FAIL' end, n, keys;
+  perform set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000a3', true); set local role authenticated;
+  begin perform * from public.get_covers_exceptions(rq, bd); x := 'returned'; exception when others then x := sqlstate; end;
+  reset role;
+  raise notice 'CV4 % a host (no manager role here) cannot list exceptions: %', case when x='P0002' then 'PASS' else 'FAIL' end, x;
+  -- block
+  update restaurants set settings = settings || '{"covers_outside_service":"block"}' where id=rq;
+  set local role service_role;
+  begin insert into reservations (id,restaurant_id,guest_id,party_size,starts_at,status) values
+    ('60000000-0000-0000-0000-0000000000c2',rq,'50000000-0000-0000-0000-000000000001',2,t_noon,'confirmed'); x := 'inserted';
+  exception when others then x := sqlstate||' '||left(sqlerrm,40); end;
+  reset role;
+  raise notice 'CV5 % [block] even a service_role import outside every period is refused (22023 outside_service_period): %', case when x like '22023 outside_service_period%' then 'PASS' else 'FAIL' end, x;
+  set local role service_role;
+  begin insert into reservations (id,restaurant_id,guest_id,party_size,starts_at,status) values
+    ('60000000-0000-0000-0000-0000000000c3',rq,'50000000-0000-0000-0000-000000000001',2,t_noon+interval '7 hours','confirmed'); x := 'inserted';
+  exception when others then x := sqlstate||' '||left(sqlerrm,40); end;
+  reset role;
+  raise notice 'CV6 % [block] a 19:00 booking inside Dinner is still accepted: %', case when x='inserted' then 'PASS' else 'FAIL' end, x;
+  begin update restaurants set settings = settings || '{"covers_outside_service":"sometimes"}' where id=rq; x := 'accepted';
+  exception when check_violation then x := 'refused'; end;
+  raise notice 'CV7 % an unknown setting value is refused: %', case when x='refused' then 'PASS' else 'FAIL' end, x;
+exception when others then raise notice 'CV0 FAIL harness: % %', sqlstate, sqlerrm;
+end $$;
+
 -- ---------- CI · check-in: covered by tests/qa/0007_partial_arrivals_behaviour.sql and 0007_concurrency.sh ----------
 reset role;
 drop table if exists qa_mv; drop table if exists qa_mr; drop table if exists qa_cs;

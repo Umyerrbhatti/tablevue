@@ -621,3 +621,24 @@ This is Karim's 08d83a7 (messaging, guard and create_reservation wrapper) plus I
 
 - Low: whether `daily_covers` should exclude bookings outside every service period (a design call for the lead).
 - Waitlist and slips need re-gating after they are rebased onto this unit.
+
+### Idris workspace/idris-covers-outside-service @ ffb9e26 (0007ao, Umair's per-restaurant rule), 16 Dec 11:40 UTC: **PASS**
+
+- **run_qa on the chain alone: 213/0**, including the new **CV1–CV7** (skipped on trees without 0007ao; cd9e9a0 still gives 206/0).
+- **run_qa with drafts: 263/9.** Only MS79 fails, because Karim's guard is not in this tree; it passes in the merge unit.
+- **run_all from supabase/: 1066, "all cases passed", exit 0.**
+- **Run from the repo root, run_all exits 127.** This is the relative-`$0` bug Karim fixed in cd9e9a0, so this branch needs that fix when it is stacked onto the merge unit.
+
+CV checks, on a QA restaurant whose only period is "Dinner" 18:00–22:00:
+
+| Check | Rule | Result |
+|---|---|---|
+| CV1 | `count` (default): a 12:00 booking → a no-period covers row (5) | PASS |
+| CV2 | `exclude`: no no-period row | PASS |
+| CV3 | `exclude`: the owner sees it in `get_covers_exceptions`; the columns contain no guest name or contact (confirmation_code, local_time, party_size, status, source, counted) | PASS |
+| CV4 | a host cannot list exceptions (P0002) | PASS |
+| CV5 | `block`: a service_role import outside every period → 22023 `outside_service_period` | PASS |
+| CV6 | `block`: a 19:00 booking inside Dinner is accepted | PASS |
+| CV7 | an unknown setting value is refused | PASS |
+
+This closes my Low item on daily_covers. **Next:** stack ffb9e26 onto karim/merge-unit together with the run_all path fix, then re-gate.
