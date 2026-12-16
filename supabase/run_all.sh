@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # Usage: PGURL=postgres://postgres@localhost:5432 ./run_all.sh   (isolated PG15/16 instance only)
 set -euo pipefail
+SELF="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"   # absolute: the re-run below happens after the cd
 cd "$(dirname "$0")"
 # Exit code (Rami, 15 Dec): a case printing FAIL makes run_all exit 1, not only psql errors. The
 # script re-runs itself with its output captured, then scans the log.
 if [ -z "${RUN_ALL_INNER:-}" ]; then
   LOG=$(mktemp "${TMPDIR:-/tmp}/run_all.XXXXXX.log")
   set +e
-  RUN_ALL_INNER=1 bash "$0" "$@" 2>&1 | tee "$LOG"
+  RUN_ALL_INNER=1 bash "$SELF" "$@" 2>&1 | tee "$LOG"
   rc=${PIPESTATUS[0]}
   set -e
   if [ "$rc" -ne 0 ]; then echo "run_all: aborted (exit $rc); log $LOG"; exit "$rc"; fi
