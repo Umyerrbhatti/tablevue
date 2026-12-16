@@ -32,7 +32,7 @@ begin
   n := app.tv_norm_ar(app.tv_norm_text(p, 'i'));
   n := regexp_replace(regexp_replace(n, tag_scope, ' ', 'gi'), tag_scope_ar, '\1 ', 'g');
   return exists (select 1 from public.allergy_terms t
-                  where t.is_active and (t.org_id is null or t.org_id = p_org)
+                  where t.is_active and t.scope = 'all' and (t.org_id is null or t.org_id = p_org)   -- tag-scope rows never flag (Rami TG7h; scope from 0007aj)
                     and (p ~* t.pattern or n ~* t.pattern
                          or regexp_replace(n, '[^[:alnum:]]+', ' ', 'g') ~* t.pattern
                          or regexp_replace(n, '[^[:alnum:]]+', '', 'g') ~* t.pattern));   -- k.i.w.i, k i w i
