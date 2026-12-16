@@ -525,3 +525,18 @@ Results:
 - **New tests:** TG7h (no flag on these names or words) and MS79ja–jc (these first names send intact).
 - **Fix direction:** fail closed on a glued token **only if, after removing the tag term, the remainder still matches a health term**. For example, "nuthalalnut" becomes "nut nut", which is health, so it is flagged; "Jainil" becomes "il" and "Halaly" becomes "y", which are not health, so they are not flagged. This keeps TG7f and fixes TG7h.
 - Idris's local 8d1a290 also makes "glued tag terms fail closed", so it needs the same check.
+
+### Idris's three branches on origin (16 Dec, 06:05 UTC), qa/ at bb64383
+
+| Branch | run_all | run_qa chain | run_qa + drafts | Verdict |
+|---|---|---|---|---|
+| waitlist 0fa3c42 | **408/0, exit 0** | 138/65 | 138/65 | **PASS on scope.** The MVP gate is N/A: the 1bfd6e8 base predates MR, CS, SR, DT, DP, DA and TG. Re-gate after rebasing onto the integration stack. |
+| slips 4f21aa3 | **386/0, exit 0** | 138/65 | 138/65 | **PASS on scope** (same reason; a1f5001 base) |
+| G4c 74ffdb8 | **1042/3, exit 1** (run_all now calls run_qa) | **204/1**: TG7h | **259/13**: TG7d, e, f, h; MS79a–d, g, h, ja–jc | **BLOCKED** |
+
+G4c 74ffdb8, the two blocking issues:
+
+1. **Chain alone.** 0007al adopted the substring glue rule, so the chain now has the same false positives as Karim's drafts. Probe results: "Jainil Patel", "Michael Halaly", "Mr Kosherov", "Shalalah", "Rajainder", انحلال and إحلال are all flagged (TG7h).
+2. **With drafts, migration order wins.** The DRAFT list runs after the chain, so the older drafts' `request_is_health` (0009f, c71f17f-era) overwrites 0007al. Idris's glue fix is lost (TG7d, e and f fail), and the old message guard still blocks halal and the names (MS79).
+   - The single-owner intent ("one matcher in 0007al") does not hold on chain + drafts.
+   - Needed: **one** final definition. The drafts must not redefine `request_is_health`, or 0007al must run after them, and that has to be agreed with Karim's 7cd7003/2780ca0 line.
