@@ -130,8 +130,11 @@ select case when to_regprocedure('app.tv_has_health_words_org(uuid,text)') is nu
     where app.request_is_health(null, t) <> app.tag_name_is_health(null, t)), '0'))
   else 'NOTICE HT30 PASS skipped (drafts chain: Karim''s 0009g.1 covers it)' end;
 -- Rami over-strip check: a tag-scope term glued to other letters fails closed (as Karim's whole-word rule).
-select case when to_regprocedure('app.tv_has_health_words_org(uuid,text)') is null then pg_temp.chk('HT31 glued tag terms fail closed (jainuts, halalfood, nuthalalnut); short endings allowed (Zabiha, zabihah, Jains)',
+-- 0007am precise rule (Rami TG7h): flagged only when a health word remains once the tag term is removed.
+select pg_temp.chk('HT31 overlap/glue with a health word flagged (jainuts, nuthalalnut); tag word + non-health word not (halalfood)',
   (select string_agg(x || '=' || app.request_is_health(null, x)::text, ',' order by x)
      from unnest(array['jainuts','halalfood','nuthalalnut','Zabiha meat','zabihah lamb','Jains welcome']) x),
-  'Jains welcome=false,Zabiha meat=false,halalfood=true,jainuts=true,nuthalalnut=true,zabihah lamb=false')
-  else 'NOTICE HT31 PASS skipped (drafts chain: Karim''s 0009g.1 covers it)' end;
+  'Jains welcome=false,Zabiha meat=false,halalfood=false,jainuts=true,nuthalalnut=true,zabihah lamb=false');
+select pg_temp.chk('HT32 (TG7h) names that merely contain a tag term are not flagged',
+  (select coalesce(string_agg(x, ',') filter (where app.request_is_health(null, x)), 'none flagged')
+     from unnest(array['Jainil Patel','Rajainder','Michael Halaly','Shalalah','Mr Kosherov','انحلال','إحلال الطاولة']) x), 'none flagged');
