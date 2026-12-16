@@ -8,8 +8,10 @@
 -- Arabic egg (بيض) is NOT seeded: without a word boundary it matches أبيض / بيضاء (white).
 -- ============================================================================
 begin;
+-- An earlier local draft seeded an unanchored '\mmilk'; replace it if present.
+delete from public.allergy_terms where org_id is null and pattern = '\mmilk';
 insert into public.allergy_terms (org_id, pattern, language) values
-  (null, '\mmilk',     'en'),
+  (null, '\mmilk\M',   'en'),   -- whole word, as Karim's built-in list: not milkshake / Milky Way / milkfish
   (null, '\meggs?\M',  'en'),
   (null, 'حليب',       'ar')
 on conflict do nothing;
