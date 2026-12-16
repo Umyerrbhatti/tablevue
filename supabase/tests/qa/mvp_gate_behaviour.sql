@@ -336,6 +336,9 @@ select qa.ok('TG7f','[over-strip] overlapping glue fails closed: jainuts, halalf
 select qa.ok('TG7g','[no false positive] Zabiha meat, zabihah lamb, Jains welcome are NOT flagged',
   qa.sv($$select coalesce(string_agg(t, ',') filter (where app.request_is_health('10000000-0000-0000-0000-000000000001',t)),'none flagged')
           from unnest(array['Zabiha meat','zabihah lamb','Jains welcome']) t$$), 'none flagged');
+select qa.ok('TG7h','[false positive] names/words that merely contain a tag term are NOT flagged (Jainil, Rajainder, Halaly, Shalalah, Kosherov, انحلال, إحلال)',
+  qa.sv($$select coalesce(string_agg(t, ',') filter (where app.request_is_health('10000000-0000-0000-0000-000000000001',t)),'none flagged')
+          from unnest(array['Jainil Patel','Rajainder','Michael Halaly','Shalalah','Mr Kosherov','انحلال','إحلال الطاولة']) t$$), 'none flagged');
 reset role;
 select qa.ok('TG6','rename of an existing tag into a health name is refused (even for service_role)',
   (select case when x like 'ERROR%' then 'refused' else x end from (select qa.sv($$update public.tags set name='Shellfish allergy' where org_id='10000000-0000-0000-0000-000000000001' and name='Window seat QA' returning name$$) x) t), 'refused');

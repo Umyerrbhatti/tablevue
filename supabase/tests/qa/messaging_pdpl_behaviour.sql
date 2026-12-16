@@ -151,6 +151,8 @@ do $$ begin
 exception when undefined_column then raise notice 'MS79i setup: allergy_terms.scope missing on this tree';
 end $$;
 select qa.ok('MS79i','an org tag-scope term ("Sattvic meal") never blocks a message', qa.send_ok('Sattvic meal'), 'queued:Sattvic meal');
+select qa.ok('MS79j'||chr(96+n::int), 'a guest name containing a tag term sends intact: '||v, qa.send_ok(v), 'queued:'||v)
+  from unnest(array['Jainil','Halaly','Kosherov']) with ordinality as t(v,n);
 select qa.ok('MS79e','[control] "halal, nut allergy" is still kept out', qa.send('halal, nut allergy'), 'kept_out');
 -- MS40 invariant over everything queued in this run
 select qa.ok('MS40','no queued outbox row carries health text in any param',

@@ -497,3 +497,31 @@ Results:
 
 - Idris's 514f910 (chain alone): TG7f FAIL on all three, red-first as intended.
 - Karim's a3a6bfb (with drafts): 277/1. TG7f fails on **"nuthalalnut" only** (Low: the tag word is glued mid-token, so `\mhalal` never matches). TG7g PASS.
+
+### 16 Dec: Karim 2780ca0 / dd060b5, and a false-positive regression
+
+(The first attempt on 15 Dec 23:40 UTC ran with the PG cluster down, so every step failed to connect. Re-run on 16 Dec 05:52 UTC.)
+
+| Tree | run_qa chain | run_qa + drafts | run_all |
+|---|---|---|---|
+| Karim 2780ca0 (tag-scope glued) | 202/2 (TG7d, TG7f: Idris's chain-only gap) | 267/0 before TG7h and MS79j were added | 844/0 |
+| Karim dd060b5 (wrapper merge) | 202/2 (same) | **278/4** with TG7h and MS79j | 852/0 |
+
+**NEW (Medium): names and ordinary words that merely contain a tag-scope term are treated as health text.**
+
+| Text | 514f910 chain | 7cd7003 drafts | 2780ca0 drafts |
+|---|---|---|---|
+| "Jainil Patel" | no | **flagged** | **flagged** |
+| "Michael Halaly" | no | **flagged** | **flagged** |
+| "Mr Kosherov" | no | **flagged** | **flagged** |
+| "انحلال", "إحلال الطاولة" | no | **flagged** | **flagged** |
+| "Shalalah", "Rajainder" | no | no | **flagged** |
+| "Benjamin", "coconut" | no | no | no |
+
+- **Impact:**
+  - A guest whose first name is **Jainil, Halaly or Kosherov never receives a message**: MS79ja–jc give `blocked:<dropped>`.
+  - Requests that mention such names are request_flagged, so the text is hidden and purged at 30 days.
+- **When it started:** 7cd7003, where prefix glue fails closed through the built-in `\mhalal` / `\mjain` / `\mkosher` patterns. 2780ca0 widens it from prefixes to any substring.
+- **New tests:** TG7h (no flag on these names or words) and MS79ja–jc (these first names send intact).
+- **Fix direction:** fail closed on a glued token **only if, after removing the tag term, the remainder still matches a health term**. For example, "nuthalalnut" becomes "nut nut", which is health, so it is flagged; "Jainil" becomes "il" and "Halaly" becomes "y", which are not health, so they are not flagged. This keeps TG7f and fixes TG7h.
+- Idris's local 8d1a290 also makes "glued tag terms fail closed", so it needs the same check.
