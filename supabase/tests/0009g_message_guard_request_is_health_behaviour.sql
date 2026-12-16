@@ -64,7 +64,8 @@ insert into r values
  ('MG11', app.request_is_health('10000000-0000-0000-0000-000000000001','حلالفول سوداني') and app.request_is_health('10000000-0000-0000-0000-000000000001','halal_peanut'), 'glued Arabic / underscore forms are flagged (TG7e)'),
  ('MG12', not app.request_is_health('10000000-0000-0000-0000-000000000001','Zabihah') and not app.request_is_health('10000000-0000-0000-0000-000000000001','والحلال فقط') and not app.request_is_health('10000000-0000-0000-0000-000000000001','HALAL'), 'tag word alone (endings, Arabic clitics, case) is still not flagged'),
  ('MG13', app.strip_tag_scope_terms('10000000-0000-0000-0000-000000000001','halal, peanut allergy') = ' , peanut allergy', 'separators kept; only the tag word is removed'),
- ('MG15', app.request_is_health('10000000-0000-0000-0000-000000000001','nuthalalnut') and not app.request_is_health('10000000-0000-0000-0000-000000000001','Zabiha meat') and not app.request_is_health('10000000-0000-0000-0000-000000000001','Jains welcome') and not app.request_is_health('10000000-0000-0000-0000-000000000001','coconut'), 'tag word glued mid-token fails closed (TG7f); whole tag words and coconut still pass (TG7g)');
+ ('MG15', app.request_is_health('10000000-0000-0000-0000-000000000001','nuthalalnut') and not app.request_is_health('10000000-0000-0000-0000-000000000001','Zabiha meat') and not app.request_is_health('10000000-0000-0000-0000-000000000001','Jains welcome') and not app.request_is_health('10000000-0000-0000-0000-000000000001','coconut'), 'tag word glued mid-token fails closed (TG7f); whole tag words and coconut still pass (TG7g)'),
+ ('MG16', not exists (select 1 from unnest(array['Jainil Patel','Rajainder','Michael Halaly','Shalalah','Mr Kosherov','انحلال','إحلال الطاولة','halalfood']) x where app.request_is_health('10000000-0000-0000-0000-000000000001', x)) and app.request_is_health('10000000-0000-0000-0000-000000000001','jainuts'), 'names/words merely containing a tag term are not flagged (TG7h); overlap glue jainuts still is');
 create temp table corpus(txt text);
 insert into corpus values ('Halal only please'),('halalpeanut'),('حلالفول سوداني'),('kosher'),('Zabiha'),('Jain meal'),('حلال فقط'),('Pescatarian'),('Kiwi'),
  ('halal, nut allergy'),('severe peanut allergy'),('gluten free'),('diabetic'),('حساسية'),('Window seat'),('Rana'),('coconut');
@@ -77,3 +78,8 @@ do $$ begin
   values ('20000000-0000-0000-0000-00000000000a','booking_confirmed','whatsapp','{"guest_first_name":"halalpeanut"}','blocked','legal_signoff_pending');
   raise notice 'MG14 FAIL glued "halalpeanut" reached the outbox';
 exception when sqlstate '22023' then raise notice 'MG14 PASS outbox guard refuses glued "halalpeanut" (MS40/MS79f)'; end $$;
+do $$ begin
+  insert into message_outbox (restaurant_id, template_key, channel, params, status, block_reason)
+  values ('20000000-0000-0000-0000-00000000000a','booking_confirmed','whatsapp','{"guest_first_name":"Jainil"}','blocked','legal_signoff_pending');
+  raise notice 'MG17 PASS a guest named Jainil can be messaged (MS79j)';
+exception when sqlstate '22023' then raise notice 'MG17 FAIL guest name Jainil refused'; end $$;
