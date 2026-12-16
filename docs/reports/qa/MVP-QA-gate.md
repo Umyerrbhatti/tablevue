@@ -561,3 +561,10 @@ G4c 74ffdb8, the two blocking issues:
 - Not flagged: Jainil Patel, Michael Halaly, Mr Kosherov, Shalalah, Rajainder, انحلال, إحلال الطاولة, halalfood, "Halal food please" and coconut.
 
 **Verdict:** the drafts matcher is **correct**. The remaining work is to make the chain rule (Idris's 0007al) identical, or to give it a single owner, so that both configurations behave the same and nothing overwrites anything.
+
+### Karim karim/create-reservation-wrapper @ 08d83a7 (wrapper + 79ecf24), 16 Dec 06:20 UTC
+
+- **run_qa with drafts: 282/0, exit 0.** This includes CR1–CR11, TG7h and MS79ja–jc.
+- **run_all: 854/0, exit 0.**
+- run_qa on the chain alone: 203/2 (TG7d, TG7f), from Idris's older chain rule in this base. His local 3382af7 (0007am precise rule, sorted last) is reported to fix it; it is pending Umair's push.
+- **Verdict:** Karim's merge unit is **PASS on drafts**. The pre-merge conditions are Tariq's privacy re-check and the chain-rule alignment (Idris 3382af7). The merge is Umair's call.
