@@ -578,3 +578,20 @@ Results on 08d83a7:
 
 - With drafts: PASS (283/0).
 - Chain alone: FAIL. The base's chain has no milk or eggs terms; Idris's local 0007an adds them anchored (`\mmilk\M`, `\meggs?\M`).
+
+## 16 Dec 11:20 UTC: Idris G4c c3b0e7e, and a local stacked merge with Karim 08d83a7
+
+| Tree | run_qa chain | run_qa + drafts | run_all |
+|---|---|---|---|
+| Idris c3b0e7e | **206/0** | 263/10 (MS79a–d, g, h, ja–jc: the old message guard; Karim's guard is not in this tree, expected) | 1046, exit 0 |
+| **Local merge c3b0e7e + 08d83a7** (DRAFT list conflict resolved by version order; not pushed) | **206/0** | **283/0** | **exit 3, aborts** in Karim's `tests/0009g`. At 14:20 and at 01:52 Riyadh: 833 PASS before the abort. |
+
+**Integration conflict (blocks the merge of the two units):**
+
+- Idris's 0007ak (Tariq T-1 MUST FIX) adds `allergy_terms_tag_scope_global`: tag-scope terms must be global.
+- Karim's `tests/0009g_message_guard_request_is_health_behaviour.sql` inserts an **org-level** `scope='tag'` row as a fixture, so on the merged tree it raises a check_violation and run_all aborts.
+- **Karim must change that fixture** to a global row, or assert the refusal.
+
+My MS79i hit the same thing and now follows the rule: where the constraint exists, an org tag-scope row must be **refused**; on older trees, it must never block a message. It passes on both trees.
+
+**Stacked verdict:** every qa/ case is green on both configurations at both clock times. The only blocker is Karim's 0009g fixture.
