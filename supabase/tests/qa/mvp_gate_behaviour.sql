@@ -330,6 +330,15 @@ select qa.ok('TG7d','[glue] tag-scope word glued to a health word is still flagg
           from unnest(array['halalpeanut','kosherpeanut','halalnuts','halal_peanut','peanuthalal']) t$$), 'all flagged');
 select qa.ok('TG7e','[glue, Arabic] "حلالفول سوداني" is still flagged',
   qa.sv($$select app.request_is_health('10000000-0000-0000-0000-000000000001','حلالفول سوداني')::text$$), 'true');
+select qa.ok('TG7f','[over-strip] glue with a real health remainder is flagged: jainuts, nuthalalnut, halalmilk, jaineggs',
+  qa.sv($$select coalesce(string_agg(t, ',') filter (where not app.request_is_health('10000000-0000-0000-0000-000000000001',t)),'all flagged')
+          from unnest(array['jainuts','nuthalalnut','halalmilk','jaineggs']) t$$), 'all flagged');
+select qa.ok('TG7g','[no false positive] Zabiha meat, zabihah lamb, Jains welcome, halalfood are NOT flagged (remainder is not health)',
+  qa.sv($$select coalesce(string_agg(t, ',') filter (where app.request_is_health('10000000-0000-0000-0000-000000000001',t)),'none flagged')
+          from unnest(array['Zabiha meat','zabihah lamb','Jains welcome','halalfood']) t$$), 'none flagged');
+select qa.ok('TG7h','[false positive] names/words that merely contain a tag term are NOT flagged (Jainil, Rajainder, Halaly, Shalalah, Kosherov, انحلال, إحلال)',
+  qa.sv($$select coalesce(string_agg(t, ',') filter (where app.request_is_health('10000000-0000-0000-0000-000000000001',t)),'none flagged')
+          from unnest(array['Jainil Patel','Rajainder','Michael Halaly','Shalalah','Mr Kosherov','انحلال','إحلال الطاولة']) t$$), 'none flagged');
 reset role;
 select qa.ok('TG6','rename of an existing tag into a health name is refused (even for service_role)',
   (select case when x like 'ERROR%' then 'refused' else x end from (select qa.sv($$update public.tags set name='Shellfish allergy' where org_id='10000000-0000-0000-0000-000000000001' and name='Window seat QA' returning name$$) x) t), 'refused');
