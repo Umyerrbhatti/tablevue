@@ -67,13 +67,14 @@ Layla's detailed spec isn't published yet, so this is aligned with her plan and 
 - Arabic messages keep numbers left-to-right (`<bdi dir="ltr">`).
 - `tests/test-staff-form.js` 32/32; screenshots in `tests/staff-form-errors.png` and `tests/staff-form-mobile.png`.
 
-## Roles & permissions (owner, portal; Umair via lead, 17 Dec) — layout only, not wired
-- Settings → "Roles & permissions" (owner only: roles.manage). It lists the built-in Manager and Host (not editable) and custom roles, each with "Assign to staff".
-- "+ New role" / Edit: role name (≤40; reserved names refused: owner, manager, host, admin, platform), an optional Arabic name, and a permission checklist grouped by area, with a live count. Labels are in EN + AR by permission key.
-- Restricted permissions are greyed out and can't be ticked. They carry the note "Only the Manager role holds this" in EN + AR, linked with aria-describedby. Validation also refuses a forced restricted key and drops unknown keys.
-- Save keeps a local draft {restaurant_id, role_key, display_name, display_name_ar, permissions} (`ROLES_RPC_LIVE=false`). The new role then appears in the list and in "Add staff member". Assign keeps a draft {restaurant_id, staff_id, role_key}.
-- The permission catalogue (keys, groups, restricted flags, labels) is a PLACEHOLDER until Idris sends the real one. Still open with Idris: the catalogue source call, create_role / set_role_permissions / assign signatures and errors, and the edit/delete rules for a role in use.
-- `tests/test-roles.js` 23/23; screenshots in `tests/roles-editor.png` and `tests/roles-editor-mobile.png`.
+## Roles & permissions (owner, portal) — built to Idris's contract on main 251ab05, not wired
+- Settings → "Roles & permissions", shown only with roles.manage (org owners). Built-in Manager and Host are read-only; custom roles can be edited, assigned and deleted.
+- The catalogue is read at runtime from public.permission_keys (key, restricted, description): 21 keys, 16 tickable and 5 restricted (contact.reveal_full, health.read_slip_records, health.delete_allergy_data, audit.read_activity, roles.manage). Labels and groups are in the app by key, EN + AR (Bookings and covers, Floor, Guests, Billing, Settings and integrations, Staff, Restricted). A key with no app label shows its server description under "Other".
+- Restricted rows are greyed out and can't be ticked, with "Only the Manager role holds this" (roles.manage: "Only the owner holds this"). They are never sent. staff.assign is tickable, with the hint that holders can't hand out Manager or roles with keys they lack.
+- The role key is generated from the name and must match ^[a-z][a-z0-9_]{1,31}$ (shown as "Role ID"). Reserved names are refused. Arabic custom-role names come with 0007as; until then custom roles show their English name.
+- RPCs (drafts while `ROLES_RPC_LIVE=false`): create_role, set_role_permissions (full replace of the ticked set), rename_role, delete_role, assign_staff_role. Errors map to EN/AR on the right field or the summary: 23505, reserved_role_key/label, restricted_permission, unknown_permission, roles_owner_only, cannot_assign_role, system_role_immutable, role_in_use, not_found.
+- Role in use: editing shows "N staff have this role; changes apply next time". Delete asks for a new role for each holder, then calls assign_staff_role for each, then delete_role.
+- `tests/test-roles.js` 29/29; screenshots in `tests/roles-editor.png` and `tests/roles-editor-mobile.png`.
 
 ## Tests
 - `host-scan-seat/test-mvp.js` 48/48 (adds contract checks: request shape, first name, key reuse on retry, new key on count change, device_id, lockout and unlock; phone search matches trailing 3–4 digits only). Rami's qa/ui/rq-mvp.js 19/19, rq-ipad 16/16, rq-gate 9/9.

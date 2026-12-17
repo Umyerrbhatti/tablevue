@@ -618,7 +618,8 @@ var RESTS={
     services:[svc('lunch','Lunch',720,930,30),svc('dinner','Dinner',1080,1410,40,{model:'per_table',amount:250,minParty:6})],
     rules:Object.assign({},TVCore.DEFAULT_RULES),
     staffRoles:[{role_key:'manager',is_system:true},{role_key:'host',is_system:true}],
-    team:[{staff_id:'st-1',name:'Fatima Hassan',role_key:'host'},{staff_id:'st-2',name:'Tariq Said',role_key:'host'}]},
+    team:[{staff_id:'st-1',name:'Fatima Hassan',role_key:'host'},{staff_id:'st-2',name:'Tariq Said',role_key:'host'}],
+    rolePerms:{manager:['covers.override_cap','covers.view_exceptions','approvals.grant','waitlist.reveal_table_ready','floor.manage_tables','floor.undo_others_seat','guests.unblock','tags.remove_system','reviews.respond','billing.comps','billing.deposits','billing.view_invoices','settings.manage','integrations.view','staff.view','staff.assign','contact.reveal_full'],host:['waitlist.reveal_table_ready','covers.view_exceptions','staff.view']}},   // demo mirror of restaurant_role_permissions
   'bab-al-hara':{id:'bab-al-hara',name:'Bab Al-Hara',closed:{},address:'',mapsQuery:'Bab Al-Hara, Al-Balad, Jeddah',phone:'',linkBase:'https://tablevue.app/r/',
     tables:[mkT('B1',80,70,2,'main','Courtyard'),mkT('B2',160,70,4,'main','Courtyard'),mkT('B3',240,70,4,'main','Courtyard'),mkT('B4',320,70,6,'main','Majlis'),mkT('B5',420,70,8,'private','Majlis room'),
       mkT('B6',80,190,4,'main','Window'),mkT('B7',160,190,4,'main','Window'),mkT('B8',240,190,6,'main','Centre'),mkT('B9',340,190,8,'main','Centre'),mkT('B10',440,190,10,'private','Heritage room')],
@@ -1656,132 +1657,206 @@ function staffForm(){
 }
 document.addEventListener('click',function(e){if(e.target.closest&&e.target.closest('#btn-add-staff'))staffForm()});
 syncStaffEntry();refreshStaffPerms();
-/* ═══ Roles & permissions (owner) — LAYOUT ONLY, not wired (Umair via lead, 17 Dec; option B) ═══
-   Owner creates a custom role, ticks permissions from the catalogue, and assigns the role to staff.
-   Restricted permissions are greyed out ("only the Manager role holds this") and can't be ticked.
-   Gated on 'roles.manage' (org owners only). Saving keeps a local draft (ROLES_RPC_LIVE=false).
-   PLACEHOLDER CATALOGUE below until Idris sends the real one (keys, groups, restricted flags, source call).
-   Production (names from the lead, signatures TBC): create_role, set_role_permissions, assign via staff.assign. */
+/* ═══ Roles & permissions (owner) — built to Idris's contract on main 251ab05, NOT wired (Umair approval pending) ═══
+   • Shown only with 'roles.manage' from get_my_permissions (org owners).
+   • Catalogue read at runtime: select key, restricted, description from public.permission_keys (21 rows, any signed-in user).
+     restricted=true rows are greyed out and never sent (server: 42501 restricted_permission). Labels come from the app by key.
+   • Current state: public.restaurant_roles + public.restaurant_role_permissions (role_key, permission_key).
+   • Writes (RPC only): create_role(p_restaurant_id, p_role_key, p_display_name, p_permissions) · set_role_permissions(…,
+     p_role_key, p_permissions) full replace · rename_role(…, p_role_key, p_display_name) · delete_role(…, p_role_key) ·
+     assign_staff_role(p_staff_id, p_restaurant_id, p_role_key) · revoke_staff_access(p_staff_id, p_restaurant_id).
+   • A role in use: ticks and name can change (apply on the holder's next request); delete is refused while staff hold it
+     (23503 role_in_use), so the owner moves them first. System roles can't be renamed, edited or deleted.
+   • Arabic custom-role names arrive with 0007as (display_name_ar); until then custom roles show their English name. */
 var ROLES_RPC_LIVE=false;
-var ROLE_RESERVED=['owner','manager','host','admin','platform'];   // matches restaurant_roles_reserved_ck (Idris 9d848c0)
-var PERM_GROUPS=[['bookings','Bookings','الحجوزات'],['floor','Floor','الصالة'],['guests','Guests','الضيوف'],['money','Deposits','العربون'],['admin','Settings and team','الإعدادات والفريق']];
-var PERM_CATALOGUE=[   // [key, group, en, ar, restricted]  — PLACEHOLDER, TBC by Idris
-  ['bookings.view','bookings','See bookings','عرض الحجوزات',false],
-  ['bookings.manage','bookings','Create and edit bookings','إنشاء الحجوزات وتعديلها',false],
-  ['bookings.cancel','bookings','Cancel bookings and mark no-shows','إلغاء الحجوزات وتسجيل عدم الحضور',false],
-  ['floor.seat','floor','Check guests in and seat them','تسجيل وصول الضيوف وإجلاسهم',false],
-  ['floor.move','floor','Move and combine tables','نقل الطاولات ودمجها',false],
-  ['floor.layout','floor','Edit the floor plan','تعديل مخطط الصالة',true],
-  ['guests.view','guests','See guest profiles (masked phone)','عرض ملفات الضيوف (رقم مخفي)',false],
-  ['guests.allergy','guests','Record allergies per seat','تسجيل الحساسية لكل مقعد',false],
-  ['guests.contact.reveal','guests','See a guest’s full phone number','رؤية رقم جوال الضيف كاملًا',true],
-  ['deposits.collect','money','Record deposit payments','تسجيل دفع العربون',false],
-  ['deposits.refund','money','Refund or waive deposits','استرداد العربون أو الإعفاء منه',true],
-  ['reports.view','admin','See reports','عرض التقارير',false],
-  ['settings.manage','admin','Change restaurant settings','تغيير إعدادات المطعم',true],
-  ['staff.assign','admin','Change staff roles','تغيير أدوار الموظفين',true]];
-var SYSTEM_ROLE_PERMS={manager:PERM_CATALOGUE.map(function(p){return p[0]}),host:['bookings.view','bookings.manage','floor.seat','guests.view','guests.allergy']};
+var ROLE_KEY_RE=/^[a-z][a-z0-9_]{1,31}$/;
+var ROLE_RESERVED=['owner','manager','host','admin','platform'];
+var PERM_GROUPS=[['bookings','Bookings and covers','الحجوزات والأعداد'],['floor','Floor','الصالة'],['guests','Guests','الضيوف'],['billing','Billing','الفوترة'],
+  ['settings','Settings and integrations','الإعدادات والتكاملات'],['staff','Staff','الموظفون'],['other','Other','أخرى'],['restricted','Restricted','مقيّدة']];
+var PERM_GROUP_OF={'covers.override_cap':'bookings','covers.view_exceptions':'bookings','approvals.grant':'bookings','waitlist.reveal_table_ready':'bookings',
+  'floor.manage_tables':'floor','floor.undo_others_seat':'floor','guests.unblock':'guests','tags.remove_system':'guests','reviews.respond':'guests',
+  'billing.comps':'billing','billing.deposits':'billing','billing.view_invoices':'billing','settings.manage':'settings','integrations.view':'settings',
+  'staff.view':'staff','staff.assign':'staff'};
+var PERM_LABELS={   // app labels by key (EN, AR). Unknown keys fall back to the server description.
+  'covers.override_cap':['Go over the covers limit','تجاوز حد عدد الضيوف'],
+  'covers.view_exceptions':['See covers-limit exceptions','عرض استثناءات حد الضيوف'],
+  'approvals.grant':['Approve requests that need sign-off','الموافقة على الطلبات التي تحتاج اعتمادًا'],
+  'waitlist.reveal_table_ready':['Tell waitlist guests their table is ready','إبلاغ ضيوف الانتظار بجاهزية الطاولة'],
+  'floor.manage_tables':['Add, edit and block tables','إضافة الطاولات وتعديلها وإيقافها'],
+  'floor.undo_others_seat':['Undo another host’s seating','التراجع عن إجلاس قام به مضيف آخر'],
+  'guests.unblock':['Unblock guests','إلغاء حظر الضيوف'],
+  'tags.remove_system':['Remove system tags','إزالة وسوم النظام'],
+  'reviews.respond':['Reply to guest reviews','الرد على تقييمات الضيوف'],
+  'billing.comps':['Give comps','منح الضيافة المجانية'],
+  'billing.deposits':['Manage deposits','إدارة العربون'],
+  'billing.view_invoices':['See invoices','عرض الفواتير'],
+  'settings.manage':['Change restaurant settings','تغيير إعدادات المطعم'],
+  'integrations.view':['See integrations','عرض التكاملات'],
+  'staff.view':['See the staff list','عرض قائمة الموظفين'],
+  'staff.assign':['Change staff roles','تغيير أدوار الموظفين'],
+  'contact.reveal_full':['See a guest’s full phone number','رؤية رقم جوال الضيف كاملًا'],
+  'health.read_slip_records':['Read kitchen allergy slip records','قراءة سجلات قسائم الحساسية للمطبخ'],
+  'health.delete_allergy_data':['Delete allergy data','حذف بيانات الحساسية'],
+  'audit.read_activity':['Read the activity log','قراءة سجل النشاط'],
+  'roles.manage':['Create and edit roles','إنشاء الأدوار وتعديلها']};
+var PERM_HINTS={'staff.assign':['Holders can’t hand out the Manager role, or any role with permissions they don’t have.','لا يستطيع حاملها منح دور المدير، أو أي دور يتضمن صلاحيات لا يملكها.']};
+var RESTRICTED_NOTE={'roles.manage':['Only the owner holds this.','يملك هذه الصلاحية المالك فقط.'],_:['Only the Manager role holds this.','يملك هذه الصلاحية دور المدير فقط.']};
+/* Prototype mirror of public.permission_keys (21 rows). Production reads the table; nothing below is the source of truth. */
+var PERM_KEYS_DEMO=Object.keys(PERM_GROUP_OF).map(function(k){return {key:k,restricted:false,description:null}})
+  .concat(['contact.reveal_full','health.read_slip_records','health.delete_allergy_data','audit.read_activity','roles.manage'].map(function(k){return {key:k,restricted:true,description:null}}));
+var PERM_CATALOGUE=null;   // filled at runtime: [{key, restricted, description}]
 var ROLE_ERR={
   name_required:['Enter a role name.','أدخل اسم الدور.'],
   name_long:['The name is too long (40 characters at most).','الاسم طويل جدًا (40 حرفًا كحد أقصى).'],
-  name_reserved:['This name is reserved. Choose another (not owner, manager, host, admin or platform).','هذا الاسم محجوز. اختر اسمًا آخر (ليس owner أو manager أو host أو admin أو platform).'],
+  reserved_role_label:['This name is reserved. Choose another (not owner, manager, host, admin or platform).','هذا الاسم محجوز. اختر اسمًا آخر (ليس owner أو manager أو host أو admin أو platform).'],
+  reserved_role_key:['This name is reserved. Choose another.','هذا الاسم محجوز. اختر اسمًا آخر.'],
   name_taken:['A role with this name already exists.','يوجد دور بهذا الاسم بالفعل.'],
+  key_invalid:['Use a name that starts with a letter (English letters, numbers or spaces).','استخدم اسمًا يبدأ بحرف (حروف إنجليزية أو أرقام أو مسافات).'],
   perms_required:['Tick at least one permission.','اختر صلاحية واحدة على الأقل.'],
-  restricted:['This permission can’t be given to a custom role.','لا يمكن منح هذه الصلاحية لدور مخصص.'],
+  restricted_permission:['A restricted permission can’t be given to a role.','لا يمكن منح صلاحية مقيّدة لأي دور.'],
+  unknown_permission:['One of these permissions no longer exists. Reload and try again.','إحدى هذه الصلاحيات لم تعد موجودة. أعد التحميل وحاول مرة أخرى.'],
+  roles_owner_only:['Only the owner can manage roles.','يمكن للمالك فقط إدارة الأدوار.'],
+  cannot_assign_role:['You can’t give this role.','لا يمكنك منح هذا الدور.'],
+  system_role_immutable:['Built-in roles can’t be changed.','لا يمكن تغيير الأدوار الأساسية.'],
+  role_in_use:['Staff still have this role. Move them to another role first.','لا يزال موظفون يحملون هذا الدور. انقلهم إلى دور آخر أولًا.'],
+  not_found:['This role or staff member no longer exists. Reload and try again.','هذا الدور أو الموظف لم يعد موجودًا. أعد التحميل وحاول مرة أخرى.'],
   staff_required:['Choose a staff member.','اختر موظفًا.'],
+  move_required:['Choose a new role for each person.','اختر دورًا جديدًا لكل شخص.'],
+  catalogue_failed:['Could not load the permission list. Try again.','تعذّر تحميل قائمة الصلاحيات. حاول مرة أخرى.'],
+  server_error:['Something went wrong. Nothing was saved. Try again.','حدث خطأ. لم يُحفظ شيء. حاول مرة أخرى.'],
   summary:['Please fix the highlighted fields.','يرجى تصحيح الحقول المحددة.']
 };
-var RESTRICTED_NOTE=['Only the Manager role holds this.','يملك هذه الصلاحية دور المدير فقط.'];
-function permOf(k){return PERM_CATALOGUE.filter(function(p){return p[0]===k})[0]}
+var ROLE_ERR_FIELD={reserved_role_label:'name',reserved_role_key:'name',name_taken:'name',restricted_permission:'perms',unknown_permission:'perms'};
+function roleErrCode(e){var m=String((e&&(e.message||e.code))||'');if(e&&e.code==='23505')return 'name_taken';return ROLE_ERR[m]?m:'server_error'}
+function permLabel(row){var l=PERM_LABELS[row.key];return l?[l[0],l[1]]:[row.description||row.key,null]}
+function permGroup(row){return row.restricted?'restricted':(PERM_GROUP_OF[row.key]||'other')}
+function permRow(k){return (PERM_CATALOGUE||[]).filter(function(p){return p.key===k})[0]}
+function roleKeyFrom(name){var k=String(name||'').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'_').replace(/^_+|_+$/g,'').slice(0,32);
+  if(k&&!/^[a-z]/.test(k))k=('r_'+k).slice(0,32);return k}
 function biBlock(en,ar,attrs){return h('div',attrs||null,h('div',{lang:'en'},en),h('div',{lang:'ar',dir:'rtl'},ar))}
 function roleLabel(r){var it=roleItem(r);return it[2]?[it[1],h('span',{style:'margin-left:8px;color:var(--muted)'},h('span',{lang:'ar',dir:'rtl'},it[2]))]:[it[1]]}
-function rolePerms(r){return r.is_system?(SYSTEM_ROLE_PERMS[r.role_key]||[]):(r.permissions||[])}
+function rolePerms(r){var rp=(RESTS[S.rid]||{}).rolePerms||{};return (rp[r.role_key]||r.permissions||[]).slice()}
+function roleHolders(r){return ((RESTS[S.rid]||{}).team||[]).filter(function(t){return t.role_key===r.role_key})}
 function roleValidate(v,roles,editingKey){
-  var e={},n=String(v.name||'').trim().replace(/\s+/g,' '),key=n.toLowerCase().replace(/[^a-z0-9\u0600-\u06FF]+/g,'_').replace(/^_|_$/g,'');
+  var e={},n=String(v.name||'').trim().replace(/\s+/g,' '),key=editingKey||roleKeyFrom(n);
   if(!n)e.name='name_required';else if(n.length>40)e.name='name_long';
-  else if(ROLE_RESERVED.indexOf(n.toLowerCase())>=0||ROLE_RESERVED.indexOf(key)>=0)e.name='name_reserved';
+  else if(ROLE_RESERVED.indexOf(n.toLowerCase())>=0)e.name='reserved_role_label';
+  else if(!editingKey&&ROLE_RESERVED.indexOf(key)>=0)e.name='reserved_role_key';
+  else if(!editingKey&&!ROLE_KEY_RE.test(key))e.name='key_invalid';
   else if((roles||[]).some(function(r){return r.role_key!==editingKey&&(r.role_key===key||String(roleItem(r)[1]).toLowerCase()===n.toLowerCase())}))e.name='name_taken';
-  var perms=(v.perms||[]).filter(function(k){return !!permOf(k)});
-  if(perms.some(function(k){return permOf(k)[4]}))e.perms='restricted';
+  var perms=(v.perms||[]).filter(function(k){return !!permRow(k)});
+  if(perms.some(function(k){return permRow(k).restricted}))e.perms='restricted_permission';
   else if(!perms.length)e.perms='perms_required';
-  return {errors:e,body:{restaurant_id:S.rid,role_key:editingKey||key,display_name:n,display_name_ar:String(v.name_ar||'').trim()||null,permissions:perms}};
+  return {errors:e,role_key:key,name:n,perms:perms};
 }
-function showErrIn(el,map,code){if(!code){el.replaceChildren();return}var m=map[code];put(el,[h('span',{lang:'en'},m[0]),h('span',{lang:'ar',dir:'rtl',style:'display:block'},m[1])])}
+function showErrIn(el,map,code){if(!code){el.replaceChildren();return}var m=map[code]||map.server_error;put(el,[h('span',{lang:'en'},m[0]),h('span',{lang:'ar',dir:'rtl',style:'display:block'},m[1])])}
+function rolesCall(fn,args){
+  if(ROLES_RPC_LIVE)return tvRpc(fn,args);
+  (S.roleDrafts=S.roleDrafts||[]).push({fn:fn,args:JSON.parse(JSON.stringify(args))});return Promise.resolve({draft:true});
+}
 var PortalRolesAPI={
-  saveRole:function(body){   // production: create_role / set_role_permissions (TBC)
-    if(ROLES_RPC_LIVE)return Promise.reject(new Error('not wired'));
-    (S.roleDrafts=S.roleDrafts||[]).push(JSON.parse(JSON.stringify(body)));return Promise.resolve({draft:true});
+  listPermissionKeys:function(){   // production: TV_SUPABASE.from('permission_keys').select('key,restricted,description')
+    if(ROLES_RPC_LIVE){var c=window.TV_SUPABASE;if(!c||!c.from)return Promise.reject(new Error('no_client'));
+      return Promise.resolve(c.from('permission_keys').select('key,restricted,description')).then(function(r){if(r.error)throw new Error(r.error.message);return r.data||[]})}
+    return Promise.resolve(PERM_KEYS_DEMO.map(function(x){return Object.assign({},x)}));
   },
-  assignRole:function(body){ // production: staff.assign path (TBC)
-    if(ROLES_RPC_LIVE)return Promise.reject(new Error('not wired'));
-    (S.assignDrafts=S.assignDrafts||[]).push(JSON.parse(JSON.stringify(body)));return Promise.resolve({draft:true});
-  }
+  createRole:function(rid,key,name,perms){return rolesCall('create_role',{p_restaurant_id:rid,p_role_key:key,p_display_name:name,p_permissions:perms})},
+  setRolePermissions:function(rid,key,perms){return rolesCall('set_role_permissions',{p_restaurant_id:rid,p_role_key:key,p_permissions:perms})},
+  renameRole:function(rid,key,name){return rolesCall('rename_role',{p_restaurant_id:rid,p_role_key:key,p_display_name:name})},
+  deleteRole:function(rid,key){return rolesCall('delete_role',{p_restaurant_id:rid,p_role_key:key})},
+  assignRole:function(staffId,rid,key){return rolesCall('assign_staff_role',{p_staff_id:staffId,p_restaurant_id:rid,p_role_key:key})}
 };
+function loadCatalogue(){return PortalRolesAPI.listPermissionKeys().then(function(rows){PERM_CATALOGUE=rows.filter(function(r){return r&&r.key});return PERM_CATALOGUE})}
 function renderRolesPanel(){
-  var slot=document.getElementById('roles-slot');if(!slot||!PERM_CATALOGUE)return;   // module not loaded yet
+  var slot=document.getElementById('roles-slot');if(!slot||typeof ROLE_ERR==='undefined')return;   // module not loaded yet
   if(!canAddStaff()){slot.replaceChildren();return}           // roles.manage = org owners only
   var R0=RESTS[S.rid]||{},roles=R0.staffRoles||[];
   var rows=roles.map(function(r){
-    var perms=rolePerms(r),draft=!!r.draft;
+    var perms=rolePerms(r),holders=roleHolders(r).length;
     return h('div',{class:'card2 role-row','data-role':r.role_key,style:'padding:10px 12px;margin-bottom:8px'},
       h('div',{style:'display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap'},
-        h('div',null,h('b',null,roleLabel(r)),' ',h('span',{class:'chip',style:'font-size:11px'},r.is_system?'Built-in · أساسي':(draft?'Custom · draft · مسودة':'Custom · مخصص'))),
-        h('div',{style:'display:flex;gap:6px'},
+        h('div',null,h('b',null,roleLabel(r)),' ',h('span',{class:'chip',style:'font-size:11px'},r.is_system?'Built-in · أساسي':(r.draft?'Custom · draft · مسودة':'Custom · مخصص'))),
+        h('div',{style:'display:flex;gap:6px;flex-wrap:wrap'},
           r.is_system?null:h('button',{class:'tb-btn secondary btn-sm',type:'button','data-act':'edit-role',style:'min-height:44px',onclick:function(){roleEditor(r)}},'Edit · تعديل'),
-          h('button',{class:'tb-btn secondary btn-sm',type:'button','data-act':'assign-role',style:'min-height:44px',onclick:function(){assignRoleForm(r)}},'Assign to staff · تعيين لموظف'))),
-      h('div',{style:'font-size:12px;color:var(--muted);margin-top:4px'},perms.length+' permission'+(perms.length===1?'':'s')+' · '+perms.length+' صلاحية'));
+          h('button',{class:'tb-btn secondary btn-sm',type:'button','data-act':'assign-role',style:'min-height:44px',onclick:function(){assignRoleForm(r)}},'Assign to staff · تعيين لموظف'),
+          r.is_system?null:h('button',{class:'tb-btn secondary btn-sm',type:'button','data-act':'delete-role',style:'min-height:44px;color:var(--bad)',onclick:function(){deleteRoleFlow(r)}},'Delete · حذف'))),
+      h('div',{style:'font-size:12px;color:var(--muted);margin-top:4px'},perms.length+' permission'+(perms.length===1?'':'s')+' · '+holders+' staff · '+perms.length+' صلاحية · '+holders+' موظف'));
   });
   put(slot,h('div',{class:'pnl',id:'roles-panel'},
     h('div',{class:'pnl-hd',style:'display:flex;justify-content:space-between;align-items:center;gap:8px'},h('div',{class:'pnl-hd-ttl'},'Roles & permissions · الأدوار والصلاحيات'),
       h('button',{class:'tb-btn primary btn-sm',type:'button',id:'btn-new-role',style:'min-height:36px',onclick:function(){roleEditor(null)}},'+ New role')),
     h('div',{class:'pnl-body'},rows,
-      biBlock('Layout only: saving keeps a local draft. Nothing is sent yet. The permission list is a placeholder until the server list is confirmed.','تصميم فقط: الحفظ يحتفظ بمسودة محلية، ولا يُرسل شيء بعد. قائمة الصلاحيات مؤقتة حتى تأكيد القائمة من الخادم.',{style:'font-size:11px;color:var(--muted)'}))));
+      biBlock('Layout only: saving keeps a local draft. Nothing is sent until the owner approves going live.','تصميم فقط: الحفظ يحتفظ بمسودة محلية، ولا يُرسل شيء حتى يوافق المالك على التشغيل.',{style:'font-size:11px;color:var(--muted)'}))));
 }
 function roleEditor(existing){
   if(!canAddStaff())return;
   var R0=RESTS[S.rid]||{},roles=R0.staffRoles||[];
-  var v={name:existing?roleItem(existing)[1]:'',name_ar:existing?(existing.display_name_ar||''):'',perms:existing?(existing.permissions||[]).slice():[]};
-  var nameI=h('input',{class:'form-input',id:'rf-name',maxlength:'40','aria-describedby':'rf-name-err',value:v.name,oninput:function(){v.name=this.value;showErrIn(nameE,ROLE_ERR,null);nameI.removeAttribute('aria-invalid')}});
+  var v={name:existing?roleItem(existing)[1]:'',perms:existing?rolePerms(existing):[]};
+  var nameI=h('input',{class:'form-input',id:'rf-name',maxlength:'40','aria-describedby':'rf-name-err rf-key',value:v.name,oninput:function(){v.name=this.value;showErrIn(nameE,ROLE_ERR,null);nameI.removeAttribute('aria-invalid');syncKey()}});
   var nameE=h('div',{class:'ferr',id:'rf-name-err',role:'alert'});
-  var arI=h('input',{class:'form-input',id:'rf-name-ar',maxlength:'40',dir:'rtl',lang:'ar',value:v.name_ar,oninput:function(){v.name_ar=this.value}});
+  var keyHint=h('div',{id:'rf-key',style:'font-size:11px;color:var(--muted);margin-top:3px'});
+  function syncKey(){var k=existing?existing.role_key:roleKeyFrom(v.name);keyHint.textContent=k?'Role ID: '+k+(existing?' (fixed)':''):''}
   var permE=h('div',{class:'ferr',id:'rf-perms-err',role:'alert'});
   var count=h('div',{id:'rf-count',role:'status',style:'font-size:12px;color:var(--muted);margin-bottom:6px'});
   function syncCount(){count.textContent=v.perms.length+' selected · '+v.perms.length+' محددة'}
-  var groups=PERM_GROUPS.map(function(g){
-    var items=PERM_CATALOGUE.filter(function(p){return p[1]===g[0]});if(!items.length)return null;
-    return h('fieldset',{class:'perm-group',style:'border:1px solid var(--bdr);border-radius:8px;padding:8px 12px;margin:0 0 10px'},
-      h('legend',{style:'font-size:12px;color:var(--muted);padding:0 4px'},g[1]+' · ',h('span',{lang:'ar',dir:'rtl'},g[2])),
-      items.map(function(p){
-        var id='rf-p-'+p[0].replace(/\./g,'-'),noteId=id+'-note',locked=p[4];
-        var cb=h('input',{type:'checkbox',id:id,value:p[0],disabled:locked,'aria-describedby':locked?noteId:null,checked:!locked&&v.perms.indexOf(p[0])>=0,
-          onchange:function(){var i=v.perms.indexOf(p[0]);if(this.checked&&i<0)v.perms.push(p[0]);if(!this.checked&&i>=0)v.perms.splice(i,1);syncCount();showErrIn(permE,ROLE_ERR,null)}});
-        return h('label',{class:'perm-item'+(locked?' locked':''),for:id,'data-perm':p[0],style:'display:flex;gap:10px;align-items:flex-start;padding:8px 0;min-height:44px;'+(locked?'opacity:.55;cursor:not-allowed':'cursor:pointer')},
-          cb,h('span',{style:'flex:1;min-width:0'},h('span',{style:'display:block'},p[2]),h('span',{lang:'ar',dir:'rtl',style:'display:block;font-size:12px;color:var(--muted)'},p[3]),
-            locked?h('span',{id:noteId,class:'perm-note',style:'display:block;font-size:11px;color:var(--muted);margin-top:2px'},h('span',{lang:'en',style:'display:block'},'🔒 '+RESTRICTED_NOTE[0]),h('span',{lang:'ar',dir:'rtl',style:'display:block'},RESTRICTED_NOTE[1])):null));
-      }));
-  });
+  var permBox=h('div',{id:'rf-perms',role:'group','aria-labelledby':'rf-perms-lbl','aria-describedby':'rf-perms-err'},h('div',{class:'muted',role:'status'},'Loading permissions… · جارٍ تحميل الصلاحيات…'));
   var summary=h('div',{id:'rf-summary',role:'alert',tabindex:'-1',style:'display:none;margin-bottom:12px;padding:10px 12px;border:1px solid var(--bad);border-radius:8px'});
-  function submit(){
-    var res=roleValidate(v,roles,existing&&existing.role_key),e=res.errors;
-    showErrIn(nameE,ROLE_ERR,e.name||null);if(e.name)nameI.setAttribute('aria-invalid','true');else nameI.removeAttribute('aria-invalid');
-    showErrIn(permE,ROLE_ERR,e.perms||null);
-    if(e.name||e.perms){summary.style.display='';showErrIn(summary,ROLE_ERR,'summary');(e.name?nameI:document.querySelector('#rf-perms input:not([disabled])')).focus();return}
-    PortalRolesAPI.saveRole(res.body).then(function(){
-      var row={role_key:res.body.role_key,is_system:false,display_name:res.body.display_name,display_name_ar:res.body.display_name_ar,permissions:res.body.permissions,draft:true};
-      var i=roles.findIndex(function(r){return r.role_key===row.role_key});if(i>=0)roles[i]=row;else roles.push(row);
-      closeModal();renderRolesPanel();toast('Role saved as a draft. Nothing was sent.');
+  var save=h('button',{class:'tb-btn primary',type:'button',id:'rf-save',style:'min-height:44px',disabled:true,onclick:submit},'Save draft');
+  function drawCatalogue(rows){
+    var byGroup={};rows.forEach(function(r){(byGroup[permGroup(r)]=byGroup[permGroup(r)]||[]).push(r)});
+    put(permBox,PERM_GROUPS.map(function(g){
+      var items=byGroup[g[0]];if(!items||!items.length)return null;
+      return h('fieldset',{class:'perm-group','data-group':g[0],style:'border:1px solid var(--bdr);border-radius:8px;padding:8px 12px;margin:0 0 10px'},
+        h('legend',{style:'font-size:12px;color:var(--muted);padding:0 4px'},g[1]+' · ',h('span',{lang:'ar',dir:'rtl'},g[2])),
+        items.map(function(p){
+          var id='rf-p-'+p.key.replace(/\./g,'-'),noteId=id+'-note',locked=!!p.restricted,lab=permLabel(p),hint=PERM_HINTS[p.key],note=RESTRICTED_NOTE[p.key]||RESTRICTED_NOTE._;
+          var cb=h('input',{type:'checkbox',id:id,value:p.key,disabled:locked,'aria-describedby':(locked||hint)?noteId:null,checked:!locked&&v.perms.indexOf(p.key)>=0,
+            onchange:function(){var i=v.perms.indexOf(p.key);if(this.checked&&i<0)v.perms.push(p.key);if(!this.checked&&i>=0)v.perms.splice(i,1);syncCount();showErrIn(permE,ROLE_ERR,null)}});
+          return h('label',{class:'perm-item'+(locked?' locked':''),for:id,'data-perm':p.key,style:'display:flex;gap:10px;align-items:flex-start;padding:8px 0;min-height:44px;'+(locked?'opacity:.55;cursor:not-allowed':'cursor:pointer')},
+            cb,h('span',{style:'flex:1;min-width:0'},h('span',{style:'display:block'},lab[0]),lab[1]?h('span',{lang:'ar',dir:'rtl',style:'display:block;font-size:12px;color:var(--muted)'},lab[1]):null,
+              (locked||hint)?h('span',{id:noteId,class:'perm-note',style:'display:block;font-size:11px;color:var(--muted);margin-top:2px'},
+                h('span',{lang:'en',style:'display:block'},(locked?'🔒 '+note[0]:'ⓘ '+hint[0])),h('span',{lang:'ar',dir:'rtl',style:'display:block'},locked?note[1]:hint[1])):null));
+        }));
+    }));
+    v.perms=v.perms.filter(function(k){var r=permRow(k);return r&&!r.restricted});syncCount();save.disabled=false;
+  }
+  function load(){
+    loadCatalogue().then(drawCatalogue,function(){
+      put(permBox,h('div',null,h('div',{class:'ferr',role:'alert'},h('span',{lang:'en'},ROLE_ERR.catalogue_failed[0]),h('span',{lang:'ar',dir:'rtl',style:'display:block'},ROLE_ERR.catalogue_failed[1])),
+        h('button',{class:'tb-btn secondary btn-sm',type:'button',id:'rf-retry',style:'margin-top:6px;min-height:44px',onclick:function(){put(permBox,h('div',{class:'muted',role:'status'},'Loading permissions… · جارٍ تحميل الصلاحيات…'));load()}},'Try again · حاول مرة أخرى')));
+      save.disabled=true;
     });
   }
-  syncCount();
+  function fieldErr(f,code){
+    if(f==='name'){showErrIn(nameE,ROLE_ERR,code);if(code)nameI.setAttribute('aria-invalid','true');else nameI.removeAttribute('aria-invalid')}
+    if(f==='perms')showErrIn(permE,ROLE_ERR,code);
+  }
+  function submit(){
+    var res=roleValidate(v,roles,existing&&existing.role_key),e=res.errors;
+    fieldErr('name',e.name||null);fieldErr('perms',e.perms||null);
+    if(e.name||e.perms){summary.style.display='';showErrIn(summary,ROLE_ERR,'summary');(e.name?nameI:permBox.querySelector('input:not([disabled])')||nameI).focus();return}
+    summary.style.display='none';save.disabled=true;
+    var rid=S.rid,p;
+    if(!existing)p=PortalRolesAPI.createRole(rid,res.role_key,res.name,res.perms);
+    else p=PortalRolesAPI.setRolePermissions(rid,existing.role_key,res.perms).then(function(){return res.name!==roleItem(existing)[1]?PortalRolesAPI.renameRole(rid,existing.role_key,res.name):null});
+    p.then(function(){
+      var rp=R0.rolePerms=R0.rolePerms||{};rp[res.role_key]=res.perms.slice();
+      var row={role_key:res.role_key,is_system:false,display_name:res.name,display_name_ar:null,draft:true};
+      var i=roles.findIndex(function(r){return r.role_key===row.role_key});if(i>=0)roles[i]=Object.assign(roles[i],row);else roles.push(row);
+      closeModal();renderRolesPanel();toast('Role saved as a draft. Nothing was sent.');
+    },function(err){
+      save.disabled=false;var code=roleErrCode(err),f=ROLE_ERR_FIELD[code];
+      if(f){fieldErr(f,code);summary.style.display='';showErrIn(summary,ROLE_ERR,'summary')}else{summary.style.display='';showErrIn(summary,ROLE_ERR,code)}
+    });
+  }
+  syncKey();syncCount();
   openModal((existing?'Edit role':'New role')+' · '+(existing?'تعديل الدور':'دور جديد'),[
     summary,
-    h('div',{class:'form-row-2'},
-      h('div',{class:'form-row'},h('label',{class:'form-label',for:'rf-name'},'Role name · ',h('span',{lang:'ar',dir:'rtl'},'اسم الدور')),nameI,nameE),
-      h('div',{class:'form-row'},h('label',{class:'form-label',for:'rf-name-ar'},'Arabic name (optional) · ',h('span',{lang:'ar',dir:'rtl'},'الاسم بالعربية (اختياري)')),arI)),
-    h('div',{class:'form-label',id:'rf-perms-lbl'},'Permissions · ',h('span',{lang:'ar',dir:'rtl'},'الصلاحيات')),count,
-    h('div',{id:'rf-perms',role:'group','aria-labelledby':'rf-perms-lbl','aria-describedby':'rf-perms-err'},groups),permE],
-  [h('button',{class:'tb-btn secondary',type:'button',style:'min-height:44px',onclick:closeModal},'Cancel'),
-   h('button',{class:'tb-btn primary',type:'button',id:'rf-save',style:'min-height:44px',onclick:submit},'Save draft')]);
+    h('div',{class:'form-row'},h('label',{class:'form-label',for:'rf-name'},'Role name · ',h('span',{lang:'ar',dir:'rtl'},'اسم الدور')),nameI,keyHint,nameE),
+    existing&&roleHolders(existing).length?biBlock(roleHolders(existing).length+' staff have this role. Changes apply the next time they use the app.',roleHolders(existing).length+' موظف يحملون هذا الدور. تُطبّق التغييرات في المرة القادمة التي يستخدمون فيها التطبيق.',{id:'rf-inuse',style:'font-size:12px;color:var(--muted);margin-bottom:10px'}):null,
+    h('div',{class:'form-label',id:'rf-perms-lbl'},'Permissions · ',h('span',{lang:'ar',dir:'rtl'},'الصلاحيات')),count,permBox,permE],
+  [h('button',{class:'tb-btn secondary',type:'button',style:'min-height:44px',onclick:closeModal},'Cancel'),save]);
+  load();
 }
 function assignRoleForm(role){
   if(!canAddStaff())return;
@@ -1798,9 +1873,35 @@ function assignRoleForm(role){
   [h('button',{class:'tb-btn secondary',type:'button',style:'min-height:44px',onclick:closeModal},'Cancel'),
    h('button',{class:'tb-btn primary',type:'button',id:'ra-save',style:'min-height:44px',disabled:!team.length,onclick:function(){
      if(!pick){showErrIn(err,ROLE_ERR,'staff_required');var f=list.querySelector('input');if(f)f.focus();return}
-     var body={restaurant_id:S.rid,staff_id:pick,role_key:role.role_key};
-     PortalRolesAPI.assignRole(body).then(function(){var t=team.filter(function(x){return x.staff_id===pick})[0];if(t)t.role_key=role.role_key;closeModal();renderRolesPanel();toast('Assignment saved as a draft. Nothing was sent.')});
+     PortalRolesAPI.assignRole(pick,S.rid,role.role_key).then(function(){var t=team.filter(function(x){return x.staff_id===pick})[0];if(t)t.role_key=role.role_key;closeModal();renderRolesPanel();toast('Assignment saved as a draft. Nothing was sent.')},
+       function(e2){showErrIn(err,ROLE_ERR,roleErrCode(e2))});
    }},'Save draft')]);
+}
+function deleteRoleFlow(role){
+  if(!canAddStaff()||role.is_system)return;
+  var R0=RESTS[S.rid]||{},holders=roleHolders(role),others=(R0.staffRoles||[]).filter(function(r){return r.role_key!==role.role_key}),moves={};
+  var err=h('div',{class:'ferr',id:'rd-err',role:'alert'});
+  var body=[];
+  if(holders.length){
+    body.push(biBlock(holders.length+' staff have this role. Choose a new role for each person before deleting it.',holders.length+' موظف يحملون هذا الدور. اختر دورًا جديدًا لكل شخص قبل حذفه.',{id:'rd-count',style:'margin-bottom:10px'}));
+    holders.forEach(function(t){
+      var sel=h('select',{class:'form-input rd-move',id:'rd-'+t.staff_id,'aria-label':'New role for '+t.name,style:'min-height:44px',onchange:function(){moves[t.staff_id]=this.value;err.replaceChildren()}},
+        [h('option',{value:''},'Choose a role… · اختر دورًا…')].concat(others.map(function(r){return h('option',{value:r.role_key},roleItem(r)[1])})));
+      body.push(h('div',{class:'form-row'},h('label',{class:'form-label',for:'rd-'+t.staff_id},t.name),sel));
+    });
+  }else body.push(biBlock('Delete the role “'+roleItem(role)[1]+'”? No staff have it.','حذف الدور «'+roleItem(role)[1]+'»؟ لا يحمله أي موظف.',{id:'rd-count'}));
+  body.push(err);
+  openModal('Delete role · حذف الدور',body,
+  [h('button',{class:'tb-btn secondary',type:'button',style:'min-height:44px',onclick:closeModal},'Cancel'),
+   h('button',{class:'tb-btn primary',type:'button',id:'rd-go',style:'min-height:44px;background:var(--bad);border-color:var(--bad)',onclick:function(){
+     if(holders.some(function(t){return !moves[t.staff_id]})){showErrIn(err,ROLE_ERR,'move_required');var f=document.querySelector('.rd-move');if(f)f.focus();return}
+     var chain=holders.reduce(function(pr,t){return pr.then(function(){return PortalRolesAPI.assignRole(t.staff_id,S.rid,moves[t.staff_id])})},Promise.resolve());
+     chain.then(function(){return PortalRolesAPI.deleteRole(S.rid,role.role_key)}).then(function(){
+       holders.forEach(function(t){t.role_key=moves[t.staff_id]});
+       R0.staffRoles=(R0.staffRoles||[]).filter(function(r){return r.role_key!==role.role_key});if(R0.rolePerms)delete R0.rolePerms[role.role_key];
+       closeModal();renderRolesPanel();toast('Role deletion saved as a draft. Nothing was sent.');
+     },function(e2){showErrIn(err,ROLE_ERR,roleErrCode(e2))});
+   }},holders.length?'Move staff and delete':'Delete role')]);
 }
 renderRolesPanel();
 function guestDetailsPanel(){
