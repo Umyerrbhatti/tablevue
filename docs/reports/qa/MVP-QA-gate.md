@@ -671,3 +671,35 @@ This is cd9e9a0 (Karim's merge unit: messaging, guard, wrapper and Idris's match
 2. Umair's merge decision.
 
 **Not yet gated:** Maya's UI against this server build (her pages still run on the client stub, with `HEALTH_RPC_LIVE=false`), and the guest QR screen (waiting on Layla).
+
+## Idris workspace/idris-dynamic-roles-0007aq @ e10adf5 (per-restaurant roles), 17 Dec 09:30 UTC: **BLOCKED (High, security)**
+
+**Standard gate** (at 12:06 and 01:52 Riyadh): run_qa chain 213/0 and drafts 290/0; run_all from the repo root 1252, exit 0. The day-one equivalence holds for every existing qa/ case.
+
+**NEW (High): privilege escalation through a role named "owner".** Reproduced on the chain plus the 0007 fixtures:
+
+1. The owner a1 calls `create_role(0a, 'owner', 'Owner', '{}')`. **It is accepted:** the role key is not reserved.
+2. The owner creates `deputy` with `{staff.assign, staff.view}` (no restricted keys) and assigns it to host a5.
+3. **The deputy a5, who is not an owner, assigns `owner` to Host B a4. It is accepted.** `can_assign_role` passes because the role has no restricted keys and its empty permission set is a subset of the caller's.
+4. a4 now has:
+   - `get_my_permissions = {}`,
+   - **`has_role(0a,'manager') = true`**,
+   - `accessible_restaurant_ids('owner')` containing 0a,
+
+   because `app.accessible_restaurant_ids` still ranks by `app.role_rank(a.role)`, and `role_rank('owner') = 3`.
+5. **a4 deletes a reservation** through the `res_delete` policy (`accessible_restaurant_ids('owner')`). A plain host gets 0 rows.
+
+`reviews_delete` uses the same policy, so reviews are exposed in the same way.
+
+- **When it started:** introduced by 0007aq. On b477559 no role key other than host or manager can exist, so RX is skipped there and that tree stays 213/0.
+- **New tests RX1–RX5**, red on e10adf5 (213/5):
+  - RX1: the owner cannot create a role keyed "owner".
+  - RX2: a staff.assign holder cannot hand it out.
+  - RX3: Host B does not pass `has_role(manager)`.
+  - RX4: a non-owner cannot delete a reservation.
+  - RX5: no access row carries "owner".
+- **Fix direction (Idris), every point needed:**
+  - (a) Reserve the legacy rank names: `owner`, `manager` and `host` stay system-only, enforced by the guard as well as the RPC.
+  - (b) Make `role_rank` / `accessible_restaurant_ids` stop ranking custom keys. Only system roles carry rank, or these checks are re-pointed to permissions.
+  - (c) Re-point `res_delete` and `reviews_delete` to `is_org_owner` or a permission key.
+  - (d) Audit every remaining `has_role(...)` / `accessible_restaurant_ids(...)` caller that uses a min-role other than host.
