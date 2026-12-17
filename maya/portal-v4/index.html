@@ -616,9 +616,7 @@ var RESTS={
     terms:[{version:1,publishedAt:'2026-11-01 10:00 AM',text:'A deposit secures your table and is deducted from your final bill. Cancel at least 48 hours before your booking for a full refund. Later cancellations and no-shows forfeit the deposit. Moving your booking may change the deposit amount.'}],
     services:[svc('lunch','Lunch',720,930,30),svc('dinner','Dinner',1080,1410,40,{model:'per_table',amount:250,minParty:6})],
     rules:Object.assign({},TVCore.DEFAULT_RULES),
-    staffRoles:[
-      {key:'manager',en:'Manager',ar:'مدير',desc_en:'Full access: bookings, floor, reports and settings. Can see guest phone numbers.',desc_ar:'صلاحية كاملة: الحجوزات والصالة والتقارير والإعدادات. يمكنه رؤية أرقام الضيوف.'},
-      {key:'host',en:'Host',ar:'مضيف',desc_en:'Bookings, check-in and seating. Guest phone numbers stay masked.',desc_ar:'الحجوزات وتسجيل الوصول والإجلاس. تبقى أرقام الضيوف مخفية.'}]},
+    staffRoles:[{role_key:'manager',is_system:true},{role_key:'host',is_system:true}]},
   'bab-al-hara':{id:'bab-al-hara',name:'Bab Al-Hara',closed:{},address:'',mapsQuery:'Bab Al-Hara, Al-Balad, Jeddah',phone:'',linkBase:'https://tablevue.app/r/',
     tables:[mkT('B1',80,70,2,'main','Courtyard'),mkT('B2',160,70,4,'main','Courtyard'),mkT('B3',240,70,4,'main','Courtyard'),mkT('B4',320,70,6,'main','Majlis'),mkT('B5',420,70,8,'private','Majlis room'),
       mkT('B6',80,190,4,'main','Window'),mkT('B7',160,190,4,'main','Window'),mkT('B8',240,190,6,'main','Centre'),mkT('B9',340,190,8,'main','Centre'),mkT('B10',440,190,10,'private','Heritage room')],
@@ -626,9 +624,7 @@ var RESTS={
     terms:[{version:1,publishedAt:'2026-10-15 09:00 AM',text:'Groups of 6 or more pay SAR 100 per guest in advance, deducted from the bill. Full refund if you cancel 24 hours or more before your visit. No-shows forfeit the deposit.'}],
     services:[svc('lunch','Lunch',720,960,24),svc('dinner','Dinner',1110,1410,24)],
     rules:Object.assign({},TVCore.DEFAULT_RULES),
-    staffRoles:[
-      {key:'manager',en:'Manager',ar:'مدير',desc_en:'Full access: bookings, floor, reports and settings. Can see guest phone numbers.',desc_ar:'صلاحية كاملة: الحجوزات والصالة والتقارير والإعدادات. يمكنه رؤية أرقام الضيوف.'},
-      {key:'host',en:'Host',ar:'مضيف',desc_en:'Bookings, check-in and seating. Guest phone numbers stay masked.',desc_ar:'الحجوزات وتسجيل الوصول والإجلاس. تبقى أرقام الضيوف مخفية.'}]}
+    staffRoles:[{role_key:'manager',is_system:true},{role_key:'host',is_system:true}]}
 };
 var S={
   screen:'dashboard',now:20*60+15,tagFilter:'',q:'',rstat:'all',rdate:'today',todayTab:'all',rid:'kilo-jeddah',
@@ -1475,15 +1471,28 @@ function textLinkModal(r,link){
 }
 /* ═══ Staff creation (owner) — built to Idris's PROPOSED contract (17 Dec; 0007as not built), NOT wired ═══
    • Who sees it: permission keys from get_my_permissions(p_restaurant_id) → text[] (UI by keys, not role names).
-     Owner-only per Umair (17 Dec). Key name assumed 'staff.create' (Idris to confirm).
+     Owner-only per Umair (17 Dec): gated on 'roles.manage', which only org owners hold (Idris, 17 Dec).
+     ('staff.assign' = change roles of existing staff, owners + managers; not this form.)
    • Roles: restaurant_roles (host + manager seeded per restaurant; owners may add custom roles). Owners may assign any.
+     System roles are labelled in the app by role_key (SYSTEM_ROLE_LABELS); custom roles carry display_name and
+     display_name_ar (nullable, migration 0007as): Arabic when present, else English.
    • Create: Edge Function POST /functions/v1/staff-invite {restaurant_id, full_name, email, phone_e164?, phone_purpose?,
-     role, mode:'invite'|'handover'} → 201 {staff_id, mode[, temp_password once in handover]}.
+     role, mode:'invite'|'handover'} → 201 invite {staff_id, mode, invite_expires_at (24h)} | handover {staff_id, mode,
+     temp_password, must_change_password:true, expires_at (72h)}. must_change_password is display only (server enforces).
      temp_password is shown once and never stored or logged.
    • Errors {error}: not_owner 403 · duplicate_email 409 · invalid_phone / phone_purpose_required / role_not_allowed /
      invalid_name 422 · rate_limited 429 → mapped to EN/AR below. */
 var STAFF_RPC_LIVE=false;
-var STAFF_CREATE_KEY='staff.create';
+var STAFF_CREATE_KEY='roles.manage';
+var SYSTEM_ROLE_LABELS={
+  manager:{en:'Manager',ar:'مدير',desc_en:'Full access: bookings, floor, reports and settings. Can see guest phone numbers.',desc_ar:'صلاحية كاملة: الحجوزات والصالة والتقارير والإعدادات. يمكنه رؤية أرقام الضيوف.'},
+  host:{en:'Host',ar:'مضيف',desc_en:'Bookings, check-in and seating. Guest phone numbers stay masked.',desc_ar:'الحجوزات وتسجيل الوصول والإجلاس. تبقى أرقام الضيوف مخفية.'}};
+/* restaurant_roles row → picker item [key, en, ar|null, desc_en, desc_ar] */
+function roleItem(r){
+  var sys=r.is_system&&SYSTEM_ROLE_LABELS[r.role_key];
+  if(sys)return [r.role_key,sys.en,sys.ar,sys.desc_en,sys.desc_ar];
+  return [r.role_key,r.display_name||r.role_key,r.display_name_ar||null,r.description||null,r.description_ar||null];
+}
 var STAFF_ERR={
   name_required:['Enter the full name.','أدخل الاسم الكامل.'],
   name_long:['The name is too long (80 characters at most).','الاسم طويل جدًا (80 حرفًا كحد أقصى).'],
@@ -1529,7 +1538,7 @@ var PortalStaffAPI={
   }
 };
 /* Prototype permissions for the signed-in user (production: get_my_permissions). Owner-only today (Umair, 17 Dec). */
-var PORTAL_PERMS=['staff.create','staff.assign','bookings.manage'];
+var PORTAL_PERMS=['roles.manage','staff.assign','bookings.manage'];
 function canAddStaff(){return PORTAL_PERMS.indexOf(STAFF_CREATE_KEY)>=0}
 function syncStaffEntry(){var b=document.getElementById('btn-add-staff');if(b)b.hidden=!canAddStaff()}
 function refreshStaffPerms(){return PortalStaffAPI.myPermissions(S.rid).then(function(k){PORTAL_PERMS=k;syncStaffEntry()},function(){PORTAL_PERMS=[];syncStaffEntry()})}
@@ -1544,7 +1553,7 @@ function staffValidate(v,roles){
   if(!em)e.email='email_required';else if(em.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(em))e.email='email_invalid';
   if(ph&&!staffNormPhone(ph))e.phone='invalid_phone';
   if(ph&&!v.purpose)e.purpose='phone_purpose_required';
-  if(!v.role)e.role='role_required';else if(!(roles||[]).some(function(r){return r.key===v.role}))e.role='role_not_allowed';
+  if(!v.role)e.role='role_required';else if(!(roles||[]).some(function(r){return (r.role_key||r.key)===v.role}))e.role='role_not_allowed';
   if(v.mode!=='invite'&&v.mode!=='handover')e.mode='mode_required';
   var body={restaurant_id:S.rid,full_name:n,email:em,role:v.role,mode:v.mode};
   if(ph){body.phone_e164=staffNormPhone(ph);body.phone_purpose=v.purpose||null}
@@ -1568,12 +1577,15 @@ function radioCards(name,items,onpick){   // items: [key, en, ar, desc_en, desc_
         x[4]?h('span',{lang:'ar',dir:'rtl',style:'display:block;font-size:12px;color:var(--muted)'},x[4]):null));
   });
 }
-function staffTempPassword(name,pw){   // shown once; kept only in this closure and dropped on close; never logged
+function staffExpiry(iso){var d=new Date(iso);return isNaN(d)?null:d.toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}
+function staffTempPassword(name,pw,info){   // shown once; kept only in this closure and dropped on close; never logged
   var shown=h('code',{id:'sf-temp-pw',style:'display:block;font-size:18px;letter-spacing:.06em;padding:12px;border:1px dashed var(--bdr);border-radius:8px;margin:10px 0;user-select:all;direction:ltr'},pw);
   var copy=h('button',{class:'tb-btn secondary btn-sm',type:'button',style:'min-height:44px',onclick:function(){try{navigator.clipboard.writeText(shown.textContent);copy.textContent='Copied · تم النسخ'}catch(e){}}},'Copy · نسخ');
   openModal('One-time password · كلمة مرور لمرة واحدة',[
     h('div',null,h('div',{lang:'en'},'Give this password to '+name+' in person. It will not be shown again.'),h('div',{lang:'ar',dir:'rtl'},'سلّم كلمة المرور هذه إلى الموظف شخصيًا. لن تُعرض مرة أخرى.')),
-    shown,copy],
+    shown,copy,
+    info&&info.must_change_password?h('div',{id:'sf-pw-must',style:'margin-top:10px'},h('div',{lang:'en'},'They must choose a new password the first time they sign in.'),h('div',{lang:'ar',dir:'rtl'},'يجب على الموظف اختيار كلمة مرور جديدة عند أول تسجيل دخول.')):null,
+    info&&staffExpiry(info.expires_at)?h('div',{id:'sf-pw-exp',style:'margin-top:6px;color:var(--muted);font-size:12px'},h('div',{lang:'en'},'This password stops working on '+staffExpiry(info.expires_at)+'.'),h('div',{lang:'ar',dir:'rtl'},'تنتهي صلاحية كلمة المرور هذه في ',h('bdi',{dir:'ltr'},staffExpiry(info.expires_at)),'.')):null],
   [h('button',{class:'tb-btn primary',type:'button',id:'sf-pw-done',style:'min-height:44px',onclick:function(){shown.textContent='';closeModal()}},'Done · تم')]);
 }
 function staffForm(){
@@ -1607,7 +1619,7 @@ function staffForm(){
   function drawRoles(list){
     roles=list;
     if(!list.length){put(roleBox,h('div',{class:'ferr',role:'status'},h('span',{lang:'en'},STAFF_ERR.roles_empty[0]),h('span',{lang:'ar',dir:'rtl',style:'display:block'},STAFF_ERR.roles_empty[1])));save.disabled=true;return}
-    put(roleBox,radioCards('role',list.map(function(r){return [r.key,r.en||r.key,r.ar,r.desc_en,r.desc_ar]}),function(k){v.role=k;showField('role',null)}));
+    put(roleBox,radioCards('role',list.map(roleItem),function(k){v.role=k;showField('role',null)}));
     save.disabled=false;
   }
   function loadRoles(){
@@ -1624,8 +1636,8 @@ function staffForm(){
     PortalStaffAPI.createStaff(res.body).then(function(out){
       save.disabled=false;
       if(out&&out.draft){closeModal();toast('Saved as a draft. Nothing was sent: staff invites go live when the server is connected.');return}
-      var pw=out&&out.temp_password;out=null;                     // never kept beyond the one-time screen
-      if(pw)staffTempPassword(res.body.full_name,pw);else{closeModal();toast('Invite sent to '+res.body.email)}
+      var pw=out&&out.temp_password,info={must_change_password:!!(out&&out.must_change_password),expires_at:out&&out.expires_at},inv=out&&out.invite_expires_at;out=null;   // pw never kept beyond the one-time screen
+      if(pw)staffTempPassword(res.body.full_name,pw,info);else{closeModal();toast('Invite sent to '+res.body.email+(staffExpiry(inv)?'. The link works until '+staffExpiry(inv)+'.':''))}
       pw=null;
     },function(err){
       save.disabled=false;var code=(err&&err.code)||'server_error',f=STAFF_ERR_FIELD[code];

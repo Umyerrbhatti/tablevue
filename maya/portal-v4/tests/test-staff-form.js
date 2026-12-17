@@ -24,8 +24,9 @@ const wait = ms => new Promise(z => setTimeout(z, ms));
   ok('1 "why we keep this number" stays hidden until a mobile is typed; invite is the default mode', !(await p.isVisible('#sf-purpose-row')) && await p.isChecked('#sf-mode-invite'));
   const roles = await p.$$eval('#sf-roles input[type=radio]', a => a.map(x => x.value));
   ok('2 role picker lists this restaurant\'s roles from data (manager, host)', roles.join() === 'manager,host', roles.join());
-  await closeAll(p); await p.evaluate(() => { const { S, RESTS } = window.__T; RESTS[S.rid].staffRoles.push({ key: 'supervisor', en: 'Supervisor', ar: 'مشرف' }); window.__T.staffForm(); }); await p.waitForTimeout(60);
-  ok('2 not hard-coded: a custom role in the restaurant\'s data appears, with its Arabic name', (await p.$$eval('#sf-roles input[type=radio]', a => a.map(x => x.value))).join() === 'manager,host,supervisor' && /مشرف/.test(await p.textContent('#sf-roles')));
+  await closeAll(p); await p.evaluate(() => { const { S, RESTS } = window.__T; RESTS[S.rid].staffRoles.push({ role_key: 'supervisor', display_name: 'Supervisor', display_name_ar: 'مشرف' }, { role_key: 'barista', display_name: 'Barista', display_name_ar: null }); window.__T.staffForm(); }); await p.waitForTimeout(60);
+  ok('2 not hard-coded: custom roles in restaurant_roles appear (display_name_ar shown when present)', (await p.$$eval('#sf-roles input[type=radio]', a => a.map(x => x.value))).join() === 'manager,host,supervisor,barista' && /مشرف/.test(await p.textContent('#sf-roles')));
+  ok('2 system roles are labelled by role_key in EN + AR; a custom role without Arabic falls back to English only', await p.evaluate(() => { const t = id => document.querySelector('label[for=sf-role-' + id + ']').textContent; return /Manager/.test(t('manager')) && /مدير/.test(t('manager')) && /Host/.test(t('host')) && /مضيف/.test(t('host')) && /^Barista$/.test(t('barista').trim()); }));
   // empty submit
   await p.click('#sf-save'); await p.waitForTimeout(40);
   const e1 = await p.evaluate(() => { const g = id => document.getElementById(id); const two = el => !!el && !!el.querySelector('[lang=en]') && !!el.querySelector('[lang=ar][dir=rtl]') && /[\u0600-\u06FF]/.test(el.querySelector('[lang=ar]').textContent);
@@ -46,14 +47,14 @@ const wait = ms => new Promise(z => setTimeout(z, ms));
   ok('4 mobile accepts 05…, +966 5…, Arabic digits and 00966; landlines refused', norm.slice(0, 4).every(x => x === '+966551234567') && norm[4] === null, JSON.stringify(norm));
   await p.fill('#sf-name', 'Sara<img src=x onerror=window.__x=1>'); await p.click('#sf-save'); await p.waitForTimeout(40);
   ok('4 markup in the name is refused as text and never rendered', /letters, spaces/.test(await p.textContent('#sf-name-err')) && !(await p.evaluate(() => window.__x)) && !(await p.$('#overlay img')));
-  const lg = await p.evaluate(() => window.__T.staffValidate({ name: 'x'.repeat(81), email: 'a@b.co', role: 'host', mode: 'invite' }, [{ key: 'host' }]).errors);
+  const lg = await p.evaluate(() => window.__T.staffValidate({ name: 'x'.repeat(81), email: 'a@b.co', role: 'host', mode: 'invite' }, [{ role_key: 'host' }]).errors);
   ok('4 name longer than 80 characters is refused (server limit 1–80)', lg.name === 'name_long', JSON.stringify(lg));
   // valid draft: body shape per contract
   await p.fill('#sf-name', 'فاطمة الحربي'); await p.fill('#sf-email', 'Fatima.H@Example.com'); await p.fill('#sf-phone', '055 123 4567'); await p.check('#sf-purpose-emergency_callout'); await p.check('#sf-mode-handover'); await p.click('#sf-save'); await p.waitForTimeout(60);
   const d = await p.evaluate(() => ({ drafts: window.__T.S.staffDrafts, open: document.getElementById('overlay').classList.contains('on'), toast: document.getElementById('toast').textContent }));
   ok('5 valid save (not wired) keeps a local draft with the staff-invite body: restaurant_id, full_name, email, phone_e164, phone_purpose, role, mode',
     d.drafts && d.drafts.length === 1 && JSON.stringify(d.drafts[0]) === JSON.stringify({ restaurant_id: 'kilo-jeddah', full_name: 'فاطمة الحربي', email: 'fatima.h@example.com', role: 'host', mode: 'handover', phone_e164: '+966551234567', phone_purpose: 'emergency_callout' }) && !d.open && /Nothing was sent/.test(d.toast), JSON.stringify(d));
-  const noPh = await p.evaluate(() => window.__T.staffValidate({ name: 'Ali', email: 'a@b.co', role: 'host', mode: 'invite' }, [{ key: 'host' }]).body);
+  const noPh = await p.evaluate(() => window.__T.staffValidate({ name: 'Ali', email: 'a@b.co', role: 'host', mode: 'invite' }, [{ role_key: 'host' }]).body);
   ok('5 without a mobile the body has no phone_e164 or phone_purpose', !('phone_e164' in noPh) && !('phone_purpose' in noPh), JSON.stringify(noPh));
   // live path with a fake Edge Function client: server errors map to fields, EN + AR
   async function liveTry(answer, fill) {
@@ -70,28 +71,29 @@ const wait = ms => new Promise(z => setTimeout(z, ms));
   const call = await p.evaluate(() => window.__calls[0]);
   ok('6 live call is functions.invoke("staff-invite", {body})', call && call[0] === 'staff-invite' && call[1].email === 'omar@example.com' && call[1].mode === 'invite', JSON.stringify(call));
   // handover: one-time password shown once, never kept or logged
-  await liveTry({ data: { staff_id: 's-1', mode: 'handover', temp_password: 'Tmp-7Q9x-Kp2' }, error: null }, { mode: 'handover' });
+  await liveTry({ data: { staff_id: 's-1', mode: 'handover', temp_password: 'Tmp-7Q9x-Kp2', must_change_password: true, expires_at: '2026-12-20T09:00:00Z' }, error: null }, { mode: 'handover' });
   const pw = await p.evaluate(() => ({ shown: (document.getElementById('sf-temp-pw') || {}).textContent, drafts: JSON.stringify(window.__T.S.staffDrafts || []), state: JSON.stringify(window.__T.S).includes('Tmp-7Q9x') }));
   ok('7 handover: the one-time password is shown once on its own screen', pw.shown === 'Tmp-7Q9x-Kp2', JSON.stringify(pw));
+  ok('7 handover screen says they must change it at first sign-in and when it stops working (EN + AR)', await p.evaluate(() => { const m = document.getElementById('sf-pw-must'), e = document.getElementById('sf-pw-exp'); return !!m && /first time they sign in/.test(m.textContent) && /أول تسجيل دخول/.test(m.textContent) && !!e && /20 Dec/.test(e.textContent) && /تنتهي صلاحية/.test(e.textContent); }));
   ok('7 the password is not kept in app state or drafts, and not logged to the console', !pw.state && !pw.drafts.includes('Tmp-7Q9x') && !logs.some(l => l.includes('Tmp-7Q9x')), JSON.stringify(pw));
   await p.click('#sf-pw-done'); await p.waitForTimeout(30);
   ok('7 "Done" closes it and the password is gone from the page', !(await p.$('#sf-temp-pw')) && !(await p.evaluate(() => document.body.innerText.includes('Tmp-7Q9x'))));
-  await liveTry({ data: { staff_id: 's-2', mode: 'invite' }, error: null }, {});
-  ok('7 invite: closes and confirms the email was sent', !(await p.evaluate(() => document.getElementById('overlay').classList.contains('on'))) && /Invite sent to omar@example.com/.test(await p.textContent('#toast')));
+  await liveTry({ data: { staff_id: 's-2', mode: 'invite', invite_expires_at: '2026-12-18T09:00:00Z' }, error: null }, {});
+  ok('7 invite: closes and confirms the email was sent', !(await p.evaluate(() => document.getElementById('overlay').classList.contains('on'))) && /Invite sent to omar@example.com\. The link works until 18 Dec/.test(await p.textContent('#toast')));
   await p.evaluate(() => { window.__T.setLive(false); window.TV_SUPABASE = null; });
   // roles: empty and failing
   await closeAll(p); await p.evaluate(() => { const { S, RESTS } = window.__T; RESTS[S.rid].staffRoles = []; window.__T.staffForm(); }); await p.waitForTimeout(40);
   ok('8 no roles: says so (EN + AR) and Save is disabled', /no roles set up/.test(await p.textContent('#sf-roles')) && /لم يتم إعداد/.test(await p.textContent('#sf-roles')) && await p.isDisabled('#sf-save'));
   await closeAll(p); await p.evaluate(() => { window.__orig = window.__T.PortalStaffAPI.listStaffRoles; window.__T.PortalStaffAPI.listStaffRoles = () => Promise.reject(new Error('x')); window.__T.staffForm(); }); await p.waitForTimeout(40);
   ok('8 roles fail to load: error (EN + AR) with "Try again"; Save disabled', await p.isVisible('#sf-roles-retry') && /تعذّر/.test(await p.textContent('#sf-roles')) && await p.isDisabled('#sf-save'));
-  await p.evaluate(() => { const { S, RESTS } = window.__T; RESTS[S.rid].staffRoles = [{ key: 'host', en: 'Host', ar: 'مضيف' }]; window.__T.PortalStaffAPI.listStaffRoles = window.__orig; }); await p.click('#sf-roles-retry'); await p.waitForTimeout(40);
+  await p.evaluate(() => { const { S, RESTS } = window.__T; RESTS[S.rid].staffRoles = [{ role_key: 'host', is_system: true }]; window.__T.PortalStaffAPI.listStaffRoles = window.__orig; }); await p.click('#sf-roles-retry'); await p.waitForTimeout(40);
   ok('8 "Try again" reloads the roles', (await p.$$eval('#sf-roles input[type=radio]', a => a.length)) === 1 && !(await p.isDisabled('#sf-save')));
   // permission keys, not role names
-  await closeAll(p); await p.evaluate(() => { window.__T.setPerms(['staff.assign', 'bookings.manage']); window.__T.staffForm(); });
+  await closeAll(p); await p.evaluate(() => { window.__T.setPerms(['staff.assign', 'bookings.manage']); /* a manager: can assign, cannot create */ window.__T.staffForm(); });
   const gate = await p.evaluate(() => ({ hidden: document.getElementById('btn-add-staff').hidden, modal: !!document.getElementById('sf-name') }));
-  ok('9 gated by permission key: without "staff.create" the entry point is hidden and the form will not open', gate.hidden && !gate.modal, JSON.stringify(gate));
-  await p.evaluate(() => { window.__T.setPerms(['staff.create']); });
-  ok('9 with "staff.create" the entry point shows', !(await p.evaluate(() => document.getElementById('btn-add-staff').hidden)));
+  ok('9 gated by permission key: without "roles.manage" (e.g. a manager holding only staff.assign) the entry point is hidden and the form will not open', gate.hidden && !gate.modal, JSON.stringify(gate));
+  await p.evaluate(() => { window.__T.setPerms(['roles.manage']); });
+  ok('9 with "roles.manage" (owner) the entry point shows', !(await p.evaluate(() => document.getElementById('btn-add-staff').hidden)));
   await p.evaluate(async () => { window.__T.PortalStaffAPI.myPermissions = () => Promise.reject(new Error('down')); await window.__T.refreshStaffPerms(); });
   ok('9 if permissions cannot be loaded, the entry point stays hidden (fail closed)', await p.evaluate(() => document.getElementById('btn-add-staff').hidden));
   // phone width
