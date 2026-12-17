@@ -8,7 +8,7 @@ const res = []; const ok = (n, c, d) => { res.push(!!c); console.log((c ? 'PASS 
   async function open(vw) {
     const p = await (await b.newContext({ viewport: vw })).newPage(); p.on('pageerror', e => errs.push(e.message));
     let html = fs.readFileSync(FILE, 'utf8'); const k = html.lastIndexOf('})();');
-    html = html.slice(0, k) + 'window.__T={S:S,RESTS:RESTS,PortalStaffAPI:PortalStaffAPI,staffForm:staffForm,staffValidate:staffValidate,staffNormPhone:staffNormPhone};\n' + html.slice(k);
+    html = html.slice(0, k) + 'window.__T={setOrgRole:function(r){PORTAL_ORG_ROLE=r;syncStaffEntry()},S:S,RESTS:RESTS,PortalStaffAPI:PortalStaffAPI,staffForm:staffForm,staffValidate:staffValidate,staffNormPhone:staffNormPhone};\n' + html.slice(k);
     await p.route('file://' + FILE, r => r.fulfill({ contentType: 'text/html', body: html })); await p.route(/fonts|google/, r => r.abort());
     await p.route(/tablevue-core\.js|qrcode\.js/, r => r.fulfill({ contentType: 'text/javascript', body: fs.readFileSync(path.join(path.dirname(FILE), r.request().url().split('/').pop())) }));
     await p.goto('file://' + FILE); await p.waitForTimeout(300); return p;
@@ -64,6 +64,11 @@ const res = []; const ok = (n, c, d) => { res.push(!!c); console.log((c ? 'PASS 
   ok('7 phone width (390px): no horizontal overflow; controls are touch-sized', lay.ov <= 1 && lay.small.length === 0, JSON.stringify(lay));
   await m.screenshot({ path: path.join(__dirname, 'staff-form-mobile.png') });
   await p.evaluate(() => window.__T.staffForm()); await p.waitForTimeout(40); await p.click('#sf-save'); await p.waitForTimeout(40); await p.screenshot({ path: path.join(__dirname, 'staff-form-errors.png') });
+  await p.evaluate(() => { const o = document.getElementById('overlay'); o.classList.remove('on'); o.replaceChildren(); window.__T.setOrgRole('manager'); window.__T.staffForm(); });
+  const mg = await p.evaluate(() => ({ btnHidden: document.getElementById('btn-add-staff').hidden, modal: !!document.getElementById('sf-name') }));
+  ok('8 owner only: for a manager the entry point is hidden and the form will not open', mg.btnHidden && !mg.modal, JSON.stringify(mg));
+  await p.evaluate(() => window.__T.setOrgRole('owner'));
+  ok('8 owner sees the entry point', !(await p.evaluate(() => document.getElementById('btn-add-staff').hidden)));
   ok('0 no JS errors', !errs.length, errs[0]);
   await b.close(); console.log('FAILS: ' + res.filter(x => !x).length + ' / ' + res.length);
 })();

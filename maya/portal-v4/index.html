@@ -1478,6 +1478,11 @@ function textLinkModal(r,link){
    Prototype: reads RESTS[rid].staffRoles. Production: the restaurant's roles from the server (server today only
    allows 'manager' | 'host'; Idris to confirm the roles source and the create RPC). Saving keeps a local draft only. */
 var STAFF_RPC_LIVE=false;
+/* Umair (17 Dec, via lead): owner-only. Managers cannot add staff, hosts included. PORTAL_ORG_ROLE comes from
+   staff_profiles.org_role at sign-in in production; the server must enforce the same (app.owned_org_ids). */
+var PORTAL_ORG_ROLE='owner';
+function canAddStaff(){return PORTAL_ORG_ROLE==='owner'}
+function syncStaffEntry(){var b=document.getElementById('btn-add-staff');if(b)b.hidden=!canAddStaff()}
 var STAFF_ERR={
   name_required:['Enter the full name.','أدخل الاسم الكامل.'],
   name_short:['The name is too short (at least 2 letters).','الاسم قصير جدًا (حرفان على الأقل).'],
@@ -1525,6 +1530,7 @@ function staffShowErr(el,code){
   put(el,[h('span',{lang:'en'},m[0]),h('span',{lang:'ar',dir:'rtl',style:'display:block;font-family:inherit'},m[1])]);
 }
 function staffForm(){
+  if(!canAddStaff())return;   // second guard: the entry point is hidden too
   var rid=S.rid,R0=RESTS[rid]||{},team=(R0.team||[]),roles=null,v={name:'',email:'',phone:'',role:''};
   function inp(id,label,ar,type,extra){
     var i=h('input',Object.assign({class:'form-input',id:id,type:type,autocomplete:'off','aria-describedby':id+'-err',oninput:function(){v[id.slice(3)]=this.value;showField(id.slice(3),null)}},extra||{}));
@@ -1582,6 +1588,7 @@ function staffForm(){
   loadRoles();
 }
 document.addEventListener('click',function(e){if(e.target.closest&&e.target.closest('#btn-add-staff'))staffForm()});
+syncStaffEntry();
 function guestDetailsPanel(){
   var R0=rest(),v={address:R0.address||'',mapsQuery:R0.mapsQuery||'',phone:R0.phone||''},pe=h('div',{class:'ferr'});
   function f(k,label,ph,extra){return h('div',{class:'form-row'},h('label',{class:'form-label'},label),h('input',Object.assign({class:'form-input',value:v[k],placeholder:ph,maxlength:160,'aria-label':label,'data-gkey':k,oninput:function(){v[k]=this.value;pe.textContent=''}},extra||{})))}
