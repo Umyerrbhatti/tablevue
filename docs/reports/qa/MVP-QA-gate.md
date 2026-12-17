@@ -714,3 +714,33 @@ On e10adf5:
 - **RX6 PASS:** 23503, the `staff_restaurant_access_role_fk` to `restaurant_roles`, as Idris stated.
 - **RX7 PASS:** 42501 `cannot_assign_role`.
 - RX1–RX5 still FAIL, as expected until 9d848c0 (local, pending Umair's push) is on origin.
+
+### Idris workspace/idris-dynamic-roles-0007aq @ 9d848c0 (escalation fix), 17 Dec 13:45 UTC: **PASS**
+
+| Run | 16:37 Riyadh (real) | 01:52 Riyadh (faketime) |
+|---|---|---|
+| run_qa on the chain alone | **220/0** | **220/0** |
+| run_qa with drafts | **297/0** | **297/0** |
+| run_all from the repo root | **1277 PASS, exit 0** | same |
+
+**RX1–RX7 all PASS:**
+
+- RX1: `reserved_role_key`.
+- RX2: `cannot_assign_role`.
+- RX3: `has_role(manager)` = false.
+- RX4: 0 rows deleted.
+- RX5: no "owner" access rows.
+- RX6: 23503 from the FK.
+- RX7: `cannot_assign_role`.
+
+**The manual repro from e10adf5 was re-run on 9d848c0:**
+
+- Step 1 (create role "owner") → 22023.
+- Step 2 (the deputy assigns "owner") → 42501.
+- Host B has no owner or manager rank.
+- **No policy or function still checks `accessible_restaurant_ids` or `has_role` with manager/owner.**
+- Host B deletes 0 reservations; the owner can still delete (behaviour preserved).
+
+**Verdict:** the High escalation is fixed and the escalation finding is cleared.
+
+**Still to come:** Idris's local Tariq-hygiene commit (RL55–RL58), pending Umair's push, and Tariq's own security sign-off. The merge is Umair's call.
