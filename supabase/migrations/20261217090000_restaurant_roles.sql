@@ -323,6 +323,19 @@ alter table public.restaurant_roles add constraint restaurant_roles_reserved_ck 
        else not (role_key = any (array['owner','manager','host','admin','service','service_role',
                                        'authenticated','anon','none','postgres'])) end);
 
+-- Tariq (17 Dec, hygiene): a custom role's label may not read as a system or rank name, in EN or AR,
+-- after NFKC normalisation, trimming and case folding ("Owner", "ＯＷＮＥＲ", " مالك "). Labels never
+-- grant anything; this only stops a misleading picker entry. System roles keep their own labels.
+create or replace function app.role_label_is_reserved(p_label text) returns boolean
+language sql immutable set search_path = '' as $$
+  select lower(btrim(normalize(coalesce(p_label, ''), NFKC))) = any (array[
+    'owner','manager','host','admin','administrator','super admin','superadmin',
+    'مالك','المالك','مدير','المدير','مضيف','المضيف','مشرف عام'])
+$$;
+alter table public.restaurant_roles drop constraint if exists restaurant_roles_label_ck;
+alter table public.restaurant_roles add constraint restaurant_roles_label_ck
+  check (is_system or not app.role_label_is_reserved(display_name));
+
 -- Backfill every existing restaurant, then tie assignments to a role of the same restaurant.
 do $$ declare r uuid; begin for r in select id from public.restaurants loop perform app.seed_restaurant_roles(r); end loop; end $$;
 alter table public.staff_restaurant_access drop constraint if exists staff_restaurant_access_role_check;
@@ -390,6 +403,7 @@ begin
   if p_role_key = any (array['owner','manager','host','admin','service','service_role','authenticated','anon','none','postgres']) then
     raise exception 'reserved_role_key' using errcode = '22023';
   end if;
+  if app.role_label_is_reserved(p_display_name) then raise exception 'reserved_role_label' using errcode = '22023'; end if;
   perform app.check_role_keys(p_permissions);
   insert into public.restaurant_roles (restaurant_id, org_id, role_key, display_name)
   values (p_restaurant_id, v_org, p_role_key, btrim(p_display_name));
@@ -423,6 +437,7 @@ begin
   if not app.is_org_owner((select org_id from public.restaurants where id = p_restaurant_id)) then
     raise exception 'roles_owner_only' using errcode = '42501';
   end if;
+  if app.role_label_is_reserved(p_display_name) then raise exception 'reserved_role_label' using errcode = '22023'; end if;
   update public.restaurant_roles set display_name = btrim(p_display_name)
    where restaurant_id = p_restaurant_id and role_key = p_role_key;
   if not found then raise exception 'not_found' using errcode = 'P0002'; end if;
@@ -481,7 +496,8 @@ grant execute on function public.get_my_permissions(uuid), public.create_role(uu
   public.revoke_staff_access(uuid, uuid) to authenticated, service_role;
 grant execute on function app.has_permission(uuid, text), app.permitted_restaurant_ids(text),
   app.user_has_permission(uuid, uuid, text), app.is_org_owner(uuid), app.caller_permissions(uuid),
-  app.role_permissions(uuid, text), app.can_assign_role(uuid, text), app.role_rank(text)
+  app.role_permissions(uuid, text), app.can_assign_role(uuid, text), app.role_rank(text),
+  app.role_label_is_reserved(text)
   to authenticated, service_role;
 
 commit;

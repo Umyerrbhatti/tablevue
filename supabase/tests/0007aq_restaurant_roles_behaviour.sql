@@ -229,7 +229,7 @@ select pg_temp.chk('RL48 owner cannot create a custom role keyed owner / manager
   '22023 reserved_role_key,22023 reserved_role_key,22023 reserved_role_key,22023 reserved_role_key');
 select pg_temp.chk('RL49 the CHECK holds even past the RPC (custom role keyed owner)',
   test.raw_exec($$insert into public.restaurant_roles (restaurant_id, org_id, role_key, display_name)
-                 values ('21000000-0000-0000-0000-00000000000a','11000000-0000-0000-0000-000000000001','owner','Owner')$$),
+                 values ('21000000-0000-0000-0000-00000000000a','11000000-0000-0000-0000-000000000001','owner','Neutral label')$$),
   '23514 new row for relation "restaurant_roles" violates check constraint "restaurant_roles_reserved_ck"');
 select pg_temp.chk('RL50 a client cannot create a system role (trigger)',
   test.raw_exec($$insert into public.restaurant_roles (restaurant_id, org_id, role_key, display_name, is_system)
@@ -263,6 +263,37 @@ select pg_temp.chk('RL54 the owner still can',
   pg_temp.try($$delete from reservations where id = '61000000-0000-0000-0000-000000000001'$$), 'ok');
 reset role;
 select set_config('request.jwt.claim.sub', '', false) \g /dev/null
+
+-- Tariq (17 Dec): reserved labels (NFKC, EN/AR), immutable role keys, deactivation needs no Edge Function.
+set role authenticated;
+select pg_temp.as_user('b1') \g /dev/null
+select pg_temp.chk('RL55 labels that read as a rank are refused (EN, full-width, AR, padded)',
+  (select string_agg(pg_temp.try(format($$select public.create_role('21000000-0000-0000-0000-00000000000a','lbl_%s',%L,'{}')$$, i, l)), ',')
+     from unnest(array['Owner','ＭＡＮＡＧＥＲ',' مالك ','المدير']) with ordinality t(l, i)),
+  '22023 reserved_role_label,22023 reserved_role_label,22023 reserved_role_label,22023 reserved_role_label');
+select pg_temp.chk('RL56 rename cannot turn a custom label into a rank name; the CHECK holds past the RPC',
+  pg_temp.try($$select public.rename_role('21000000-0000-0000-0000-00000000000a','shift_lead','Owner')$$) || '/' ||
+  test.raw_exec($$update public.restaurant_roles set display_name = 'مالك'
+                  where restaurant_id = '21000000-0000-0000-0000-00000000000a' and role_key = 'shift_lead'$$),
+  '22023 reserved_role_label/23514 new row for relation "restaurant_roles" violates check constraint "restaurant_roles_label_ck"');
+select pg_temp.chk('RL57 a role key cannot be renamed (identity immutable)',
+  test.raw_exec($$update public.restaurant_roles set role_key = 'shift_boss'
+                  where restaurant_id = '21000000-0000-0000-0000-00000000000a' and role_key = 'shift_lead'$$),
+  '42501 role_identity_immutable');
+reset role;
+select set_config('request.jwt.claim.sub', '', false) \g /dev/null
+update staff_profiles set is_active = false where id = '31000000-0000-0000-0000-000000000002';
+set role authenticated;
+select pg_temp.as_user('b2') \g /dev/null
+select pg_temp.chk('RL58 deactivation alone (old JWT still presented, assignments still present) cuts all access at once',
+  app.has_role('21000000-0000-0000-0000-00000000000a','host')::text || '/' ||
+  (select count(*) from (select app.accessible_restaurant_ids('host')) x)::text || '/' ||
+  (select count(*) from (select app.permitted_restaurant_ids('covers.view_exceptions')) x)::text || '/' ||
+  coalesce(array_to_string(public.get_my_permissions('21000000-0000-0000-0000-00000000000a'), ','), '') || '/' ||
+  (select count(*) from restaurants)::text, 'false/0/0//0');
+reset role;
+select set_config('request.jwt.claim.sub', '', false) \g /dev/null
+update staff_profiles set is_active = true where id = '31000000-0000-0000-0000-000000000002';
 
 -- Audit: every change is logged, append-only, with ids and keys only.
 select pg_temp.chk('RL45 audit rows for role create, permission change and assignment',
