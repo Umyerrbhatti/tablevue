@@ -744,3 +744,27 @@ On e10adf5:
 **Verdict:** the High escalation is fixed and the escalation finding is cleared.
 
 **Still to come:** Idris's local Tariq-hygiene commit (RL55–RL58), pending Umair's push, and Tariq's own security sign-off. The merge is Umair's call.
+
+### Roles branch head @ e3a64ec (9d848c0 + Tariq's hygiene: label check, RL55–RL58), 17 Dec 14:05 UTC: **PASS**, with one Low
+
+| Run | 16:48 Riyadh (real) | 01:52 Riyadh (faketime) |
+|---|---|---|
+| run_qa on the chain alone | **220/0** (RX1–RX7 PASS) | **220/0** |
+| run_qa with drafts | **297/0** | **297/0** |
+| run_all from the repo root | **1285 PASS, exit 0** | same |
+
+**Low (cosmetic; non-blocking; Tariq's "misleading picker entry" item): the reserved-label check is exact-match only.** Probe of `app.role_label_is_reserved`:
+
+| Label | Result |
+|---|---|
+| "Owner", "OWNER", " owner ", "Ｏｗｎｅｒ" (full-width), "Admin", "Administrator", "مدير" | refused |
+| "Оwner" (Cyrillic О), "Own\u200Ber" (zero-width), "Owner.", "Owner!", "Owner (acting)", "Co-owner" | **allowed** |
+| "General Manager", "Restaurant Manager", "Manager 2" | **allowed** |
+| "مُدير" (with tashkeel), "مدیر" (Persian ی), "المدير العام", "مالك المطعم" | **allowed** |
+
+- **Impact:** labels grant nothing (rights come only from permission keys, as RX1–RX7 confirm). The risk is only a misleading role name in the staff picker.
+- **Suggestion:** reuse the client health matcher's normalisation:
+  - strip invisible characters, punctuation and tashkeel;
+  - fold Arabic letter variants and homoglyphs;
+  - then match reserved words as **whole words** anywhere in the label, not only the exact label.
+- This is Tariq's and Umair's call; not gated.
