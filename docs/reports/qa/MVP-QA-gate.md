@@ -768,3 +768,25 @@ On e10adf5:
   - fold Arabic letter variants and homoglyphs;
   - then match reserved words as **whole words** anywhere in the label, not only the exact label.
 - This is Tariq's and Umair's call; not gated.
+
+### Roles branch head @ 251ab05 (Tariq L-g/L-i, AR label normalisation), 17 Dec 14:20 UTC: **PASS**
+
+Umair approved the push in Idris's session.
+
+| Run | 17:08 Riyadh (real) | 01:52 Riyadh (faketime) |
+|---|---|---|
+| run_qa on the chain alone | **220/0** (RX1–RX7 PASS) | **220/0** |
+| run_qa with drafts | **297/0** | **297/0** |
+| run_all from the repo root | **1293 PASS, exit 0** | same |
+
+**Label probe re-run:**
+
+| Label | Result |
+|---|---|
+| "Own\u200Ber", "Owner.", "Owner!", "مُدير", "مدیر" | **now refused** (fixed) |
+| "Owner", "Ｏｗｎｅｒ", "Admin", "مدير" | still refused |
+| Cyrillic "Оwner" | allowed (by design, per Idris) |
+| Phrases: "Owner (acting)", "Co-owner", "General Manager", "Restaurant Manager", "Manager 2", "المدير العام", "مالك المطعم" | allowed (by design, per Idris) |
+
+- Labels grant no rights (RX1–RX7), so whether to refuse homoglyphs and rank-word phrases is a product call for Umair. The remaining residual is **cosmetic only**.
+- **Verdict:** the roles branch is QA PASS at 251ab05. The merge is Umair's call.
