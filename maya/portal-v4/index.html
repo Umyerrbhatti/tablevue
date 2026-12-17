@@ -1473,122 +1473,175 @@ function textLinkModal(r,link){
     h('div',{style:'font-size:11px;color:var(--muted)'},'Prototype: the message is logged on the booking, not actually sent.')],
   [h('button',{class:'tb-btn secondary',type:'button',onclick:closeModal},'Back'),send]);
 }
-/* ═══ Staff creation (owner) — LAYOUT ONLY, not wired (lead 17 Dec; waits on Idris's RPC) ═══
-   Roles are data, not code: PortalAPI.listStaffRoles(restaurant) → [{key,en,ar,desc_en,desc_ar}].
-   Prototype: reads RESTS[rid].staffRoles. Production: the restaurant's roles from the server (server today only
-   allows 'manager' | 'host'; Idris to confirm the roles source and the create RPC). Saving keeps a local draft only. */
+/* ═══ Staff creation (owner) — built to Idris's PROPOSED contract (17 Dec; 0007as not built), NOT wired ═══
+   • Who sees it: permission keys from get_my_permissions(p_restaurant_id) → text[] (UI by keys, not role names).
+     Owner-only per Umair (17 Dec). Key name assumed 'staff.create' (Idris to confirm).
+   • Roles: restaurant_roles (host + manager seeded per restaurant; owners may add custom roles). Owners may assign any.
+   • Create: Edge Function POST /functions/v1/staff-invite {restaurant_id, full_name, email, phone_e164?, phone_purpose?,
+     role, mode:'invite'|'handover'} → 201 {staff_id, mode[, temp_password once in handover]}.
+     temp_password is shown once and never stored or logged.
+   • Errors {error}: not_owner 403 · duplicate_email 409 · invalid_phone / phone_purpose_required / role_not_allowed /
+     invalid_name 422 · rate_limited 429 → mapped to EN/AR below. */
 var STAFF_RPC_LIVE=false;
-/* Umair (17 Dec, via lead): owner-only. Managers cannot add staff, hosts included. PORTAL_ORG_ROLE comes from
-   staff_profiles.org_role at sign-in in production; the server must enforce the same (app.owned_org_ids). */
-var PORTAL_ORG_ROLE='owner';
-function canAddStaff(){return PORTAL_ORG_ROLE==='owner'}
-function syncStaffEntry(){var b=document.getElementById('btn-add-staff');if(b)b.hidden=!canAddStaff()}
+var STAFF_CREATE_KEY='staff.create';
 var STAFF_ERR={
   name_required:['Enter the full name.','أدخل الاسم الكامل.'],
-  name_short:['The name is too short (at least 2 letters).','الاسم قصير جدًا (حرفان على الأقل).'],
   name_long:['The name is too long (80 characters at most).','الاسم طويل جدًا (80 حرفًا كحد أقصى).'],
   name_chars:['Use letters, spaces, hyphens or apostrophes only.','استخدم الحروف والمسافات والشرطات والفواصل العلوية فقط.'],
+  invalid_name:['The server did not accept this name. Check it and try again.','لم يقبل الخادم هذا الاسم. تحقق منه وحاول مرة أخرى.'],
   email_required:['Enter an email address.','أدخل البريد الإلكتروني.'],
   email_invalid:['Enter a valid email address, like name@example.com.','أدخل بريدًا إلكترونيًا صحيحًا، مثل name@example.com.'],
-  email_taken:['Someone on this team already uses this email.','هذا البريد مستخدم من قِبل أحد أعضاء الفريق.'],
-  phone_required:['Enter a mobile number.','أدخل رقم الجوال.'],
-  phone_invalid:['Enter a Saudi mobile number: 05XXXXXXXX or +9665XXXXXXXX.','أدخل رقم جوال سعودي: ‎05XXXXXXXX‎ أو ‎+9665XXXXXXXX‎.'],
+  duplicate_email:['Someone already uses this email. Use a different one.','هذا البريد مستخدم بالفعل. استخدم بريدًا آخر.'],
+  invalid_phone:['Enter a Saudi mobile number: 05XXXXXXXX or +9665XXXXXXXX, or leave it empty.','أدخل رقم جوال سعودي: \u206605XXXXXXXX\u2069 أو \u2066+9665XXXXXXXX\u2069، أو اتركه فارغًا.'],
+  phone_purpose_required:['Choose why we keep this number.','اختر سبب الاحتفاظ بهذا الرقم.'],
   role_required:['Choose a role.','اختر الدور.'],
-  role_unknown:['This role is not available for this restaurant. Choose another.','هذا الدور غير متاح لهذا المطعم. اختر دورًا آخر.'],
+  role_not_allowed:['This role can’t be given here. Choose another.','لا يمكن منح هذا الدور هنا. اختر دورًا آخر.'],
+  mode_required:['Choose how they get access.','اختر طريقة حصولهم على الوصول.'],
+  not_owner:['Only the owner can add staff.','يمكن للمالك فقط إضافة الموظفين.'],
+  rate_limited:['Too many attempts. Wait a minute and try again.','محاولات كثيرة. انتظر دقيقة وحاول مرة أخرى.'],
+  server_error:['Something went wrong. Nothing was saved. Try again.','حدث خطأ. لم يُحفظ شيء. حاول مرة أخرى.'],
   summary:['Please fix the highlighted fields.','يرجى تصحيح الحقول المحددة.'],
   roles_failed:['Could not load roles. Try again.','تعذّر تحميل الأدوار. حاول مرة أخرى.'],
   roles_empty:['This restaurant has no roles set up yet.','لم يتم إعداد أي أدوار لهذا المطعم بعد.']
 };
+/* server error code → field it belongs to ('' = whole form) */
+var STAFF_ERR_FIELD={invalid_name:'name',duplicate_email:'email',invalid_phone:'phone',phone_purpose_required:'purpose',role_not_allowed:'role',not_owner:'',rate_limited:''};
+var STAFF_PURPOSES=[['shift_contact','Shift contact','للتواصل بشأن المناوبات'],['emergency_callout','Emergency call-out','للاستدعاء في الطوارئ']];
+var STAFF_MODES=[['invite','Send an email invite','إرسال دعوة بالبريد','They set their own password from the email.','يعيّن الموظف كلمة المرور بنفسه من البريد.'],
+                 ['handover','Hand over in person','التسليم شخصيًا','You get a one-time password to give them. It is shown once.','تحصل على كلمة مرور لمرة واحدة لتسليمها. تُعرض مرة واحدة فقط.']];
 var PortalStaffAPI={
-  listStaffRoles:function(rid){   // production: supabase.rpc('list_staff_roles',{p_restaurant_id}) (name TBC by Idris)
+  myPermissions:function(rid){   // production: supabase.rpc('get_my_permissions',{p_restaurant_id}) → text[]
+    if(STAFF_RPC_LIVE)return tvRpc('get_my_permissions',{p_restaurant_id:rid}).then(function(d){return Array.isArray(d)?d:[]});
+    return Promise.resolve(PORTAL_PERMS.slice());
+  },
+  listStaffRoles:function(rid){  // production: select from restaurant_roles (key, labels, description)
     var r=RESTS[rid];return Promise.resolve(r&&Array.isArray(r.staffRoles)?r.staffRoles.slice():[]);
   },
-  createStaff:function(payload){  // production: supabase.rpc('create_staff_member', payload) (name TBC by Idris)
-    if(STAFF_RPC_LIVE)return tvRpc('create_staff_member',payload);
-    (S.staffDrafts=S.staffDrafts||[]).push(payload);return Promise.resolve({result:'draft'});
+  createStaff:function(body){    // production: TV_SUPABASE.functions.invoke('staff-invite',{body}) → POST /functions/v1/staff-invite
+    if(STAFF_RPC_LIVE){
+      var c=window.TV_SUPABASE;if(!c||!c.functions||typeof c.functions.invoke!=='function')return Promise.reject(Object.assign(new Error('no_client'),{code:'server_error'}));
+      return Promise.resolve(c.functions.invoke('staff-invite',{body:body})).then(function(r){
+        if(r&&r.error){var code=(r.data&&r.data.error)||(r.error.context&&r.error.context.error)||'server_error';throw Object.assign(new Error(code),{code:code})}
+        return r.data;
+      });
+    }
+    var d=Object.assign({},body);(S.staffDrafts=S.staffDrafts||[]).push(d);return Promise.resolve({draft:true});
   }
 };
+/* Prototype permissions for the signed-in user (production: get_my_permissions). Owner-only today (Umair, 17 Dec). */
+var PORTAL_PERMS=['staff.create','staff.assign','bookings.manage'];
+function canAddStaff(){return PORTAL_PERMS.indexOf(STAFF_CREATE_KEY)>=0}
+function syncStaffEntry(){var b=document.getElementById('btn-add-staff');if(b)b.hidden=!canAddStaff()}
+function refreshStaffPerms(){return PortalStaffAPI.myPermissions(S.rid).then(function(k){PORTAL_PERMS=k;syncStaffEntry()},function(){PORTAL_PERMS=[];syncStaffEntry()})}
 function staffNormPhone(v){
   var d=String(v||'').replace(/[\s\-()]/g,'').replace(/[٠-٩]/g,function(c){return String(c.charCodeAt(0)-1632)});
   if(/^\+9665\d{8}$/.test(d))return d;if(/^009665\d{8}$/.test(d))return '+'+d.slice(2);
   if(/^05\d{8}$/.test(d))return '+966'+d.slice(1);if(/^5\d{8}$/.test(d))return '+966'+d;return null;
 }
-function staffValidate(v,roles,team){
-  var e={},n=String(v.name||'').trim().replace(/\s+/g,' '),em=String(v.email||'').trim().toLowerCase();
-  if(!n)e.name='name_required';else if(n.replace(/[^\p{L}]/gu,'').length<2)e.name='name_short';else if(n.length>80)e.name='name_long';
-  else if(!/^[\p{L}\p{M}][\p{L}\p{M} '’\-.]*$/u.test(n))e.name='name_chars';
+function staffValidate(v,roles){
+  var e={},n=String(v.name||'').trim().replace(/\s+/g,' '),em=String(v.email||'').trim().toLowerCase(),ph=String(v.phone||'').trim();
+  if(!n)e.name='name_required';else if(n.length>80)e.name='name_long';else if(!/^[\p{L}\p{M}][\p{L}\p{M} '’\-.]*$/u.test(n))e.name='name_chars';
   if(!em)e.email='email_required';else if(em.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(em))e.email='email_invalid';
-  else if((team||[]).some(function(t){return String(t.email||'').toLowerCase()===em}))e.email='email_taken';
-  if(!String(v.phone||'').trim())e.phone='phone_required';else if(!staffNormPhone(v.phone))e.phone='phone_invalid';
-  if(!v.role)e.role='role_required';else if(!(roles||[]).some(function(r){return r.key===v.role}))e.role='role_unknown';
-  return {errors:e,clean:{name:n,email:em,phone:staffNormPhone(v.phone),role:v.role}};
+  if(ph&&!staffNormPhone(ph))e.phone='invalid_phone';
+  if(ph&&!v.purpose)e.purpose='phone_purpose_required';
+  if(!v.role)e.role='role_required';else if(!(roles||[]).some(function(r){return r.key===v.role}))e.role='role_not_allowed';
+  if(v.mode!=='invite'&&v.mode!=='handover')e.mode='mode_required';
+  var body={restaurant_id:S.rid,full_name:n,email:em,role:v.role,mode:v.mode};
+  if(ph){body.phone_e164=staffNormPhone(ph);body.phone_purpose=v.purpose||null}
+  return {errors:e,body:body};
 }
 function staffErrEl(id){return h('div',{class:'ferr staff-err',id:id,role:'alert'})}
 function staffShowErr(el,code){
   if(!code){el.replaceChildren();return}
-  var m=STAFF_ERR[code]||[code,code];
-  put(el,[h('span',{lang:'en'},m[0]),h('span',{lang:'ar',dir:'rtl',style:'display:block;font-family:inherit'},m[1])]);
+  var m=STAFF_ERR[code]||STAFF_ERR.server_error;
+  var ar=h('span',{lang:'ar',dir:'rtl',style:'display:block;font-family:inherit'});
+  m[1].split(/\u2066([^\u2069]*)\u2069/).forEach(function(part,i){ar.appendChild(i%2?h('bdi',{dir:'ltr'},part):document.createTextNode(part))});   // numbers stay left-to-right
+  put(el,[h('span',{lang:'en'},m[0]),ar]);
+}
+function bi(en,ar){return [en+' · ',h('span',{lang:'ar',dir:'rtl'},ar)]}
+function radioCards(name,items,onpick){   // items: [key, en, ar, desc_en, desc_ar]
+  return items.map(function(x){var id='sf-'+name+'-'+x[0];
+    return h('label',{class:'card2 sf-'+name,for:id,style:'display:flex;gap:10px;align-items:flex-start;padding:10px 12px;cursor:pointer;min-height:44px'},
+      h('input',{type:'radio',name:'sf-'+name,id:id,value:x[0],style:'margin-top:3px',onchange:function(){onpick(x[0])}}),
+      h('span',null,h('b',null,x[1]),x[2]?h('span',{style:'margin-left:10px;color:var(--muted)'},h('span',{lang:'ar',dir:'rtl'},x[2])):null,
+        x[3]?h('span',{style:'display:block;font-size:12px;color:var(--muted);margin-top:2px'},x[3]):null,
+        x[4]?h('span',{lang:'ar',dir:'rtl',style:'display:block;font-size:12px;color:var(--muted)'},x[4]):null));
+  });
+}
+function staffTempPassword(name,pw){   // shown once; kept only in this closure and dropped on close; never logged
+  var shown=h('code',{id:'sf-temp-pw',style:'display:block;font-size:18px;letter-spacing:.06em;padding:12px;border:1px dashed var(--bdr);border-radius:8px;margin:10px 0;user-select:all;direction:ltr'},pw);
+  var copy=h('button',{class:'tb-btn secondary btn-sm',type:'button',style:'min-height:44px',onclick:function(){try{navigator.clipboard.writeText(shown.textContent);copy.textContent='Copied · تم النسخ'}catch(e){}}},'Copy · نسخ');
+  openModal('One-time password · كلمة مرور لمرة واحدة',[
+    h('div',null,h('div',{lang:'en'},'Give this password to '+name+' in person. It will not be shown again.'),h('div',{lang:'ar',dir:'rtl'},'سلّم كلمة المرور هذه إلى الموظف شخصيًا. لن تُعرض مرة أخرى.')),
+    shown,copy],
+  [h('button',{class:'tb-btn primary',type:'button',id:'sf-pw-done',style:'min-height:44px',onclick:function(){shown.textContent='';closeModal()}},'Done · تم')]);
 }
 function staffForm(){
   if(!canAddStaff())return;   // second guard: the entry point is hidden too
-  var rid=S.rid,R0=RESTS[rid]||{},team=(R0.team||[]),roles=null,v={name:'',email:'',phone:'',role:''};
-  function inp(id,label,ar,type,extra){
-    var i=h('input',Object.assign({class:'form-input',id:id,type:type,autocomplete:'off','aria-describedby':id+'-err',oninput:function(){v[id.slice(3)]=this.value;showField(id.slice(3),null)}},extra||{}));
-    return {i:i,row:h('div',{class:'form-row'},h('label',{class:'form-label',for:id},label+' · ',h('span',{lang:'ar',dir:'rtl'},ar)),i,staffErrEl(id+'-err'))};
+  var rid=S.rid,roles=null,v={name:'',email:'',phone:'',purpose:'',role:'',mode:'invite'};
+  function inp(key,label,ar,type,extra){
+    var id='sf-'+key,i=h('input',Object.assign({class:'form-input',id:id,type:type,autocomplete:'off','aria-describedby':id+'-err',oninput:function(){v[key]=this.value;showField(key,null);if(key==='phone')syncPurpose()}},extra||{}));
+    return {i:i,row:h('div',{class:'form-row'},h('label',{class:'form-label',for:id},bi(label,ar)),i,staffErrEl(id+'-err'))};
   }
-  var fName=inp('sf-name','Full name','الاسم الكامل','text',{maxlength:'120',autocomplete:'name'});
-  var fEmail=inp('sf-email','Email','البريد الإلكتروني','email',{maxlength:'254',inputmode:'email',autocomplete:'email',dir:'ltr'});
-  var fPhone=inp('sf-phone','Mobile number','رقم الجوال','tel',{maxlength:'20',inputmode:'tel',placeholder:'05XXXXXXXX',dir:'ltr'});
+  var fName=inp('name','Full name','الاسم الكامل','text',{maxlength:'80',autocomplete:'name'});
+  var fEmail=inp('email','Email','البريد الإلكتروني','email',{maxlength:'254',inputmode:'email',autocomplete:'email',dir:'ltr'});
+  var fPhone=inp('phone','Mobile number (optional)','رقم الجوال (اختياري)','tel',{maxlength:'20',inputmode:'tel',placeholder:'05XXXXXXXX',dir:'ltr'});
+  var purposeBox=h('div',{id:'sf-purposes',role:'radiogroup','aria-labelledby':'sf-purpose-lbl','aria-describedby':'sf-purpose-err',style:'display:grid;gap:8px'},
+    radioCards('purpose',STAFF_PURPOSES,function(k){v.purpose=k;showField('purpose',null)}));
+  var purposeRow=h('div',{class:'form-row',id:'sf-purpose-row',hidden:true},h('div',{class:'form-label',id:'sf-purpose-lbl'},bi('Why we keep this number','سبب الاحتفاظ بالرقم')),purposeBox,staffErrEl('sf-purpose-err'));
+  function syncPurpose(){var on=!!String(v.phone||'').trim();purposeRow.hidden=!on;if(!on){v.purpose='';purposeBox.querySelectorAll('input').forEach(function(x){x.checked=false});showField('purpose',null)}}
   var roleBox=h('div',{id:'sf-roles',role:'radiogroup','aria-labelledby':'sf-role-lbl','aria-describedby':'sf-role-err',style:'display:grid;gap:8px'},h('div',{class:'muted',role:'status'},'Loading roles… · جارٍ تحميل الأدوار…'));
-  var roleRow=h('div',{class:'form-row'},h('div',{class:'form-label',id:'sf-role-lbl'},'Role · ',h('span',{lang:'ar',dir:'rtl'},'الدور')),roleBox,staffErrEl('sf-role-err'));
+  var roleRow=h('div',{class:'form-row'},h('div',{class:'form-label',id:'sf-role-lbl'},bi('Role','الدور')),roleBox,staffErrEl('sf-role-err'));
+  var modeBox=h('div',{id:'sf-modes',role:'radiogroup','aria-labelledby':'sf-mode-lbl','aria-describedby':'sf-mode-err',style:'display:grid;gap:8px'},radioCards('mode',STAFF_MODES,function(k){v.mode=k;showField('mode',null)}));
+  modeBox.querySelector('#sf-mode-invite').checked=true;
+  var modeRow=h('div',{class:'form-row'},h('div',{class:'form-label',id:'sf-mode-lbl'},bi('How they get access','طريقة الوصول')),modeBox,staffErrEl('sf-mode-err'));
   var summary=h('div',{id:'sf-summary',role:'alert',tabindex:'-1',style:'display:none;margin-bottom:12px;padding:10px 12px;border:1px solid var(--bad);border-radius:8px'});
-  var save=h('button',{class:'tb-btn primary',type:'button',id:'sf-save',style:'min-height:44px',disabled:true,onclick:submit},'Save draft');
-  var fields={name:fName.i,email:fEmail.i,phone:fPhone.i};
+  var save=h('button',{class:'tb-btn primary',type:'button',id:'sf-save',style:'min-height:44px',disabled:true,onclick:submit},STAFF_RPC_LIVE?'Add staff member':'Save draft');
+  var fields={name:fName.i,email:fEmail.i,phone:fPhone.i},groups={role:roleBox,purpose:purposeBox,mode:modeBox};
   function showField(k,code){
     var el=document.getElementById('sf-'+k+'-err');if(el)staffShowErr(el,code);
-    if(fields[k]){if(code)fields[k].setAttribute('aria-invalid','true');else fields[k].removeAttribute('aria-invalid')}
-    if(k==='role')roleBox.setAttribute('aria-invalid',code?'true':'false');
+    var t=fields[k]||groups[k];if(t){if(code)t.setAttribute('aria-invalid','true');else t.removeAttribute('aria-invalid')}
   }
+  function showSummary(code){if(!code){summary.style.display='none';summary.replaceChildren();return}summary.style.display='';staffShowErr(summary,code);summary.focus()}
+  function focusField(k){var t=fields[k]||(groups[k]&&groups[k].querySelector('input'));if(t)t.focus()}
   function drawRoles(list){
     roles=list;
     if(!list.length){put(roleBox,h('div',{class:'ferr',role:'status'},h('span',{lang:'en'},STAFF_ERR.roles_empty[0]),h('span',{lang:'ar',dir:'rtl',style:'display:block'},STAFF_ERR.roles_empty[1])));save.disabled=true;return}
-    put(roleBox,list.map(function(r){
-      var id='sf-role-'+r.key;
-      return h('label',{class:'card2 sf-role',for:id,style:'display:flex;gap:10px;align-items:flex-start;padding:10px 12px;cursor:pointer;min-height:44px'},
-        h('input',{type:'radio',name:'sf-role',id:id,value:r.key,style:'margin-top:3px',onchange:function(){v.role=r.key;showField('role',null)}}),
-        h('span',null,h('b',null,r.en||r.key),r.ar?h('span',{style:'margin-left:10px;color:var(--muted)'},h('span',{lang:'ar',dir:'rtl'},r.ar)):null,
-          r.desc_en?h('span',{style:'display:block;font-size:12px;color:var(--muted);margin-top:2px'},r.desc_en):null,
-          r.desc_ar?h('span',{lang:'ar',dir:'rtl',style:'display:block;font-size:12px;color:var(--muted)'},r.desc_ar):null));
-    }));
+    put(roleBox,radioCards('role',list.map(function(r){return [r.key,r.en||r.key,r.ar,r.desc_en,r.desc_ar]}),function(k){v.role=k;showField('role',null)}));
     save.disabled=false;
   }
   function loadRoles(){
     PortalStaffAPI.listStaffRoles(rid).then(drawRoles,function(){
       put(roleBox,h('div',null,h('div',{class:'ferr',role:'alert'},h('span',{lang:'en'},STAFF_ERR.roles_failed[0]),h('span',{lang:'ar',dir:'rtl',style:'display:block'},STAFF_ERR.roles_failed[1])),
-        h('button',{class:'tb-btn secondary btn-sm',type:'button',id:'sf-roles-retry',style:'margin-top:6px',onclick:function(){put(roleBox,h('div',{class:'muted',role:'status'},'Loading roles… · جارٍ تحميل الأدوار…'));loadRoles()}},'Try again · حاول مرة أخرى')));
+        h('button',{class:'tb-btn secondary btn-sm',type:'button',id:'sf-roles-retry',style:'margin-top:6px;min-height:44px',onclick:function(){put(roleBox,h('div',{class:'muted',role:'status'},'Loading roles… · جارٍ تحميل الأدوار…'));loadRoles()}},'Try again · حاول مرة أخرى')));
     });
   }
   function submit(){
-    var res=staffValidate(v,roles,team),e=res.errors,keys=['name','email','phone','role'],first=null;
-    keys.forEach(function(k){showField(k,e[k]||null);if(e[k]&&!first)first=k});
-    if(first){
-      summary.style.display='';staffShowErr(summary,'summary');
-      var tgt=first==='role'?roleBox.querySelector('input'):fields[first];if(tgt)tgt.focus();return;
-    }
-    summary.style.display='none';
-    var payload={p_restaurant_id:rid,p_full_name:res.clean.name,p_email:res.clean.email,p_phone_e164:res.clean.phone,p_role:res.clean.role};
-    PortalStaffAPI.createStaff(payload).then(function(){closeModal();toast('Saved as a draft. Nothing was sent: the staff invite goes live when the server is connected.')});
+    var res=staffValidate(v,roles),e=res.errors,first=null;
+    ['name','email','phone','purpose','role','mode'].forEach(function(k){showField(k,e[k]||null);if(e[k]&&!first)first=k});
+    if(first){showSummary('summary');focusField(first);return}
+    showSummary(null);save.disabled=true;
+    PortalStaffAPI.createStaff(res.body).then(function(out){
+      save.disabled=false;
+      if(out&&out.draft){closeModal();toast('Saved as a draft. Nothing was sent: staff invites go live when the server is connected.');return}
+      var pw=out&&out.temp_password;out=null;                     // never kept beyond the one-time screen
+      if(pw)staffTempPassword(res.body.full_name,pw);else{closeModal();toast('Invite sent to '+res.body.email)}
+      pw=null;
+    },function(err){
+      save.disabled=false;var code=(err&&err.code)||'server_error',f=STAFF_ERR_FIELD[code];
+      if(f){showField(f,code);showSummary('summary');focusField(f)}else showSummary(STAFF_ERR[code]?code:'server_error');
+    });
   }
   openModal('Add staff member · إضافة موظف',[
     summary,
     h('div',{class:'form-row-2'},fName.row,fEmail.row),
-    fPhone.row,roleRow,
-    h('div',{style:'font-size:11px;color:var(--muted)'},h('div',{lang:'en'},'Layout only: saving keeps a local draft. No invite is sent yet.'),h('div',{lang:'ar',dir:'rtl'},'تصميم فقط: الحفظ يحتفظ بمسودة محلية، ولن تُرسل أي دعوة بعد.'))],
+    fPhone.row,purposeRow,roleRow,modeRow,
+    STAFF_RPC_LIVE?null:h('div',{style:'font-size:11px;color:var(--muted)'},h('div',{lang:'en'},'Layout only: saving keeps a local draft. No invite is sent yet.'),h('div',{lang:'ar',dir:'rtl'},'تصميم فقط: الحفظ يحتفظ بمسودة محلية، ولن تُرسل أي دعوة بعد.'))],
   [h('button',{class:'tb-btn secondary',type:'button',style:'min-height:44px',onclick:closeModal},'Cancel'),save]);
   loadRoles();
 }
 document.addEventListener('click',function(e){if(e.target.closest&&e.target.closest('#btn-add-staff'))staffForm()});
-syncStaffEntry();
+syncStaffEntry();refreshStaffPerms();
 function guestDetailsPanel(){
   var R0=rest(),v={address:R0.address||'',mapsQuery:R0.mapsQuery||'',phone:R0.phone||''},pe=h('div',{class:'ferr'});
   function f(k,label,ph,extra){return h('div',{class:'form-row'},h('label',{class:'form-label'},label),h('input',Object.assign({class:'form-input',value:v[k],placeholder:ph,maxlength:160,'aria-label':label,'data-gkey':k,oninput:function(){v[k]=this.value;pe.textContent=''}},extra||{})))}

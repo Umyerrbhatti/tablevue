@@ -57,13 +57,15 @@ Layla's detailed spec isn't published yet, so this is aligned with her plan and 
 - The client term lists are aligned with the server union matcher (app.tv_has_health_words). `applyAllergyTerms()` / `ALLERGY_TERMS_LIVE=false` will load get_allergy_terms() as the single source once Idris ships it.
 - Any existing health-like tag shows only as "! Health tag · see allergy panel" (rows, lists, drawer, guest profile), and it is left out of search and of the returning-guest hint. Same on the iPad and the portal. The plain "Allergy" marker tag is unchanged.
 
-## Staff creation form (owner, portal; lead 17 Dec) — layout only
-- Settings → Team Access → "+ Add staff member" opens a form with full name, email, Saudi mobile and role.
-- The role picker comes from data: `PortalStaffAPI.listStaffRoles(restaurant)` (prototype: `RESTS[rid].staffRoles`, each with English and Arabic names and descriptions). It handles loading, empty (Save disabled) and failed (Try again) states. The server today only allows 'manager' | 'host' (a CHECK constraint), so Idris's RPC needs to supply the restaurant's roles.
-- Validation messages are shown in English with Arabic (rtl) under each field, plus a summary. They use role=alert, aria-invalid and aria-describedby, and focus moves to the first bad field. The mobile number accepts 05…, +966 5…, 00966 and Arabic digits, and is normalised to E.164.
-- Not wired (`STAFF_RPC_LIVE=false`): Save keeps a local draft and says nothing was sent. The draft payload is {p_restaurant_id, p_full_name, p_email, p_phone_e164, p_role}, for Idris to confirm.
-- Owner only (Umair, 17 Dec): for any other org role the entry point is hidden and the form refuses to open; the server must enforce the same.
-- `tests/test-staff-form.js` 20/20; screenshots in `tests/staff-form-errors.png` and `tests/staff-form-mobile.png`.
+## Staff creation form (owner, portal) — built to Idris's proposed staff-invite contract, not wired
+- Settings → Team Access → "+ Add staff member": full name (1–80), email, optional Saudi mobile, role, and access mode.
+- If a mobile is given, "why we keep this number" (shift contact / emergency call-out) is required (phone_purpose). Clearing the mobile clears it.
+- Access mode: email invite (default) or hand over in person. Handover shows the one-time password once on its own screen, with Copy and Done. It is never kept in app state or drafts, never logged, and Done wipes it from the page.
+- Roles come from data (`PortalStaffAPI.listStaffRoles` → restaurant_roles; host and manager are seeded, owners may add custom ones), with loading, empty and failed states.
+- The entry point is shown by permission key, not role name: `get_my_permissions(p_restaurant_id)` → text[], with "staff.create" assumed (Idris to confirm). It is owner-only per Umair (17 Dec). If the permissions fail to load, it stays hidden (fail closed), and the form also refuses to open without the key.
+- Live path (`STAFF_RPC_LIVE=false`): `TV_SUPABASE.functions.invoke('staff-invite', {body})` with {restaurant_id, full_name, email, phone_e164?, phone_purpose?, role, mode}. Server errors map to fields in EN/AR: duplicate_email → email, role_not_allowed → role, invalid_name → name, invalid_phone → mobile, phone_purpose_required → purpose; not_owner, rate_limited and unknown errors go to the summary. Off here: Save keeps a local draft and says nothing was sent.
+- Arabic messages keep numbers left-to-right (`<bdi dir="ltr">`).
+- `tests/test-staff-form.js` 30/30; screenshots in `tests/staff-form-errors.png` and `tests/staff-form-mobile.png`.
 
 ## Tests
 - `host-scan-seat/test-mvp.js` 48/48 (adds contract checks: request shape, first name, key reuse on retry, new key on count change, device_id, lockout and unlock; phone search matches trailing 3–4 digits only). Rami's qa/ui/rq-mvp.js 19/19, rq-ipad 16/16, rq-gate 9/9.
