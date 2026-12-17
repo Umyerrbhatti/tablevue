@@ -642,3 +642,32 @@ CV checks, on a QA restaurant whose only period is "Dinner" 18:00–22:00:
 | CV7 | an unknown setting value is refused | PASS |
 
 This closes my Low item on daily_covers. **Next:** stack ffb9e26 onto karim/merge-unit together with the run_all path fix, then re-gate.
+
+## COMBINED MERGE CANDIDATE workspace/idris-waitlist-slips-merged @ b477559, 17 Dec 08:25 UTC: **PASS**
+
+This is cd9e9a0 (Karim's merge unit: messaging, guard, wrapper and Idris's matcher) → f603f3f (waitlist and slips, renumbered and reconciled in 0007ap) → dd500a7 (covers rule 0007ao) → b477559 (qa/ 7747008).
+
+(The 16 Dec 14:14 run tested nothing: my gate script was broken. Re-run today.)
+
+| Run | 11:20 Riyadh (real) | 01:52 Riyadh (faketime) |
+|---|---|---|
+| run_qa on the chain alone | **213/0**, exit 0 | **213/0**, exit 0 |
+| run_qa with drafts (the release configuration) | **290/0**, exit 0 | **290/0**, exit 0 |
+| run_all from the repo root | **1150 PASS**, exit 0 | **1150 PASS**, exit 0 |
+
+**Covered and green:**
+
+- AV, MV, MR, CS, SR, DT, PG, DP and DA (the MVP gate);
+- TG1–TG7i (tags, halal, glue, names, anchors);
+- CR1–CR11 (create_reservation);
+- CV1–CV7 (covers outside service periods);
+- MS01–MS79 (messaging);
+- the 0007 partial-arrivals suite, including N3 and clock-safe fixtures;
+- Idris's WP15–17 (waitlist seating through create_staff_reservation: cover cap and manager override).
+
+**Remaining, outside QA:**
+
+1. Tariq's privacy re-check of the combined unit.
+2. Umair's merge decision.
+
+**Not yet gated:** Maya's UI against this server build (her pages still run on the client stub, with `HEALTH_RPC_LIVE=false`), and the guest QR screen (waiting on Layla).
