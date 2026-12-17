@@ -790,3 +790,12 @@ Umair approved the push in Idris's session.
 
 - Labels grant no rights (RX1–RX7), so whether to refuse homoglyphs and rank-word phrases is a product call for Umair. The remaining residual is **cosmetic only**.
 - **Verdict:** the roles branch is QA PASS at 251ab05. The merge is Umair's call.
+
+## main moved forward: 8cdf8f5 → 251ab05 (17 Dec ~14:20 UTC; Umair's typed approval, done by Idris)
+
+- Verified on origin: `main = 251ab05`, a fast-forward from 8cdf8f5.
+- **This is the same commit QA-gated PASS above:** run_qa 220/0 on the chain and 297/0 with drafts, run_all 1293, at both clock times.
+- main now contains b477559 (the combined merge candidate), cd9e9a0 (Karim's merge unit) and c3b0e7e (Idris's matcher).
+- **Not in main:** Maya's UI branch feat/mvp-floor-search-checkin (last gated 4a8a128, all green against the client stub).
+- **Next QA step:** an end-to-end check of the iPad and portal against the server RPCs on main (`HEALTH_RPC_LIVE=true`, `check_health_text`, `create_reservation`), then the guest QR screen when Layla publishes it.
+- **Open product call (Umair):** whether role labels that are homoglyphs or phrases ("General Manager", "Co-owner", "Оwner") should be refused. Cosmetic only.
