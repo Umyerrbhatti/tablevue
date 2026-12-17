@@ -67,6 +67,14 @@ Layla's detailed spec isn't published yet, so this is aligned with her plan and 
 - Arabic messages keep numbers left-to-right (`<bdi dir="ltr">`).
 - `tests/test-staff-form.js` 32/32; screenshots in `tests/staff-form-errors.png` and `tests/staff-form-mobile.png`.
 
+## Roles & permissions (owner, portal; Umair via lead, 17 Dec) — layout only, not wired
+- Settings → "Roles & permissions" (owner only: roles.manage). It lists the built-in Manager and Host (not editable) and custom roles, each with "Assign to staff".
+- "+ New role" / Edit: role name (≤40; reserved names refused: owner, manager, host, admin, platform), an optional Arabic name, and a permission checklist grouped by area, with a live count. Labels are in EN + AR by permission key.
+- Restricted permissions are greyed out and can't be ticked. They carry the note "Only the Manager role holds this" in EN + AR, linked with aria-describedby. Validation also refuses a forced restricted key and drops unknown keys.
+- Save keeps a local draft {restaurant_id, role_key, display_name, display_name_ar, permissions} (`ROLES_RPC_LIVE=false`). The new role then appears in the list and in "Add staff member". Assign keeps a draft {restaurant_id, staff_id, role_key}.
+- The permission catalogue (keys, groups, restricted flags, labels) is a PLACEHOLDER until Idris sends the real one. Still open with Idris: the catalogue source call, create_role / set_role_permissions / assign signatures and errors, and the edit/delete rules for a role in use.
+- `tests/test-roles.js` 23/23; screenshots in `tests/roles-editor.png` and `tests/roles-editor-mobile.png`.
+
 ## Tests
 - `host-scan-seat/test-mvp.js` 48/48 (adds contract checks: request shape, first name, key reuse on retry, new key on count change, device_id, lockout and unlock; phone search matches trailing 3–4 digits only). Rami's qa/ui/rq-mvp.js 19/19, rq-ipad 16/16, rq-gate 9/9.
 - Existing suites: test-server-flow 44/44, test-pdpl-health 56/56, embed 17/17, dismiss 6/6, print 8/8, servers-tab 0, parity 9/9, portal pdpl 26/26, test-conf 97/97 (with GUEST=host-patches/guest-patched.html), test-v4 54/54, checkin-limit 9/9, core 110, v3-regression 0 fails; audits clean (the one 24px Services input was already there).
