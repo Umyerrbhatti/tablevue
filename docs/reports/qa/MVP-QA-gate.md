@@ -703,3 +703,14 @@ This is cd9e9a0 (Karim's merge unit: messaging, guard, wrapper and Idris's match
   - (b) Make `role_rank` / `accessible_restaurant_ids` stop ranking custom keys. Only system roles carry rank, or these checks are re-pointed to permissions.
   - (c) Re-point `res_delete` and `reviews_delete` to `is_org_owner` or a permission key.
   - (d) Audit every remaining `has_role(...)` / `accessible_restaurant_ids(...)` caller that uses a min-role other than host.
+
+**RX6 / RX7 added** (direct writes that bypass the RPC):
+
+- **RX6:** an owner direct-writes an access row with role "owner" → refused, or no manager rank.
+- **RX7:** a staff.assign holder direct-writes a nonexistent role → refused.
+
+On e10adf5:
+
+- **RX6 PASS:** 23503, the `staff_restaurant_access_role_fk` to `restaurant_roles`, as Idris stated.
+- **RX7 PASS:** 42501 `cannot_assign_role`.
+- RX1–RX5 still FAIL, as expected until 9d848c0 (local, pending Umair's push) is on origin.

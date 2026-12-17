@@ -493,6 +493,14 @@ begin
   -- RX5: the legacy rank must not be reachable via any assigned role (no staff_restaurant_access row may carry owner)
   select count(*) into n from staff_restaurant_access where role in ('owner');
   raise notice 'RX5 % no staff_restaurant_access row carries the role "owner": %', case when n=0 then 'PASS' else 'FAIL' end, n;
+  -- RX6: direct sra write (no RPC) by the owner with a role that must never carry rank: refused at schema level or rankless
+  x := qa.as_u('a1', $q$insert into staff_restaurant_access (staff_id,restaurant_id,org_id,role) values ('30000000-0000-0000-0000-000000000007','20000000-0000-0000-0000-00000000000b','10000000-0000-0000-0000-000000000001','owner') returning role$q$);
+  y := qa.as_u('a7', $q$select ('20000000-0000-0000-0000-00000000000b' in (select app.accessible_restaurant_ids('manager')))::text$q$);
+  raise notice 'RX6 % owner direct-writes an access row with role "owner": refused, or no manager rank (write: %, manager rank: %)',
+    case when x like 'ERR%' or y='false' then 'PASS' else 'FAIL' end, x, y;
+  -- RX7: direct sra write by a staff.assign holder with a nonexistent role: refused
+  x := qa.as_u('a5', $q$insert into staff_restaurant_access (staff_id,restaurant_id,org_id,role) values ('30000000-0000-0000-0000-000000000004','20000000-0000-0000-0000-00000000000b','10000000-0000-0000-0000-000000000001','qa_ghost_role') returning role$q$);
+  raise notice 'RX7 % a staff.assign holder cannot direct-write an access row with a nonexistent role: %', case when x like 'ERR%' then 'PASS' else 'FAIL' end, x;
 exception when others then raise notice 'RX0 FAIL harness: % %', sqlstate, sqlerrm;
 end $$;
 
