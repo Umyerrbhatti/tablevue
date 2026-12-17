@@ -43,20 +43,26 @@ begin execute stmt; return 'ok';
 exception when others then return sqlstate || ' ' || split_part(sqlerrm, ':', 1); end $$;
 grant usage on schema test to authenticated;
 grant execute on function test.raw_exec(text) to authenticated;
+-- Test-only readers (L-g revoked the app helpers from clients): inspect any user's keys from a client session.
+create or replace function test.uhp(u uuid, r uuid, k text) returns boolean language sql stable security definer
+  set search_path = '' as $$ select app.user_has_permission(u, r, k) $$;
+create or replace function test.rp(r uuid, k text) returns text[] language sql stable security definer
+  set search_path = '' as $$ select app.role_permissions(r, k) $$;
+grant execute on function test.uhp(uuid, uuid, text), test.rp(uuid, text) to authenticated;
 
 -- Seeding
 select pg_temp.chk('RL01 every restaurant gets the system roles host and manager',
   (select string_agg(role_key || '/' || is_system, ',' order by role_key) from restaurant_roles
     where restaurant_id = '21000000-0000-0000-0000-00000000000a'), 'host/true,manager/true');
 select pg_temp.chk('RL02 defaults: host holds only the table_ready waitlist reveal',
-  array_to_string(app.role_permissions('21000000-0000-0000-0000-00000000000a','host'), ','), 'waitlist.reveal_table_ready');
+  array_to_string(test.rp('21000000-0000-0000-0000-00000000000a','host'), ','), 'waitlist.reveal_table_ready');
 select pg_temp.chk('RL03 defaults: manager holds every key except roles.manage',
   (select string_agg(key, ',' order by key) from permission_keys
     where not (key = any (app.role_permissions('21000000-0000-0000-0000-00000000000a','manager')))), 'roles.manage');
 
 -- Equivalence with today (manager / owner = old has_role 'manager'; host = membership only).
 create temp table m as
-select u.u, k.key, app.user_has_permission(('00000000-0000-0000-0000-0000000000' || u.u)::uuid,
+select u.u, k.key, test.uhp(('00000000-0000-0000-0000-0000000000' || u.u)::uuid,
                                             '21000000-0000-0000-0000-00000000000a', k.key) as got
   from (values ('b1'),('b2'),('b3'),('b4'),('b5'),('b6'),('b7')) u(u), permission_keys k;
 select pg_temp.chk('RL04 owner holds every key at every restaurant of the org',
@@ -68,7 +74,7 @@ select pg_temp.chk('RL06 host holds only the table_ready reveal',
 select pg_temp.chk('RL07 fail closed: manager of B, other org owner, deactivated manager and unassigned staff hold nothing at A',
   (select count(*) filter (where got)::text from m where u in ('b4','b5','b6','b7')), '0');
 select pg_temp.chk('RL08 fail closed: an unknown key is false, even for the owner',
-  app.user_has_permission('00000000-0000-0000-0000-0000000000b1','21000000-0000-0000-0000-00000000000a','contact.reveal_al')::text, 'false');
+  test.uhp('00000000-0000-0000-0000-0000000000b1','21000000-0000-0000-0000-00000000000a','contact.reveal_al')::text, 'false');
 select pg_temp.chk('RL09 every key used by a function or policy exists in the catalogue',
   coalesce((select string_agg(distinct k, ',') from (
      select (regexp_matches(p.prosrc, '(?:has_permission|permitted_restaurant_ids|user_has_permission)\([^)]*''([a-z]+\.[a-z_]+)''', 'g'))[1] k
@@ -120,7 +126,7 @@ select pg_temp.chk('RL19 manager cannot change their own access',
 select pg_temp.chk('RL20 manager can assign the host role to new staff (today''s right)',
   pg_temp.try($$select public.assign_staff_role('31000000-0000-0000-0000-000000000007','21000000-0000-0000-0000-00000000000a','host')$$), 'ok');
 select pg_temp.chk('RL21 the new host is a member and holds the host defaults',
-  (select app.user_has_permission('00000000-0000-0000-0000-0000000000b7','21000000-0000-0000-0000-00000000000a','waitlist.reveal_table_ready')::text
+  (select test.uhp('00000000-0000-0000-0000-0000000000b7','21000000-0000-0000-0000-00000000000a','waitlist.reveal_table_ready')::text
        || '/' || ('21000000-0000-0000-0000-00000000000a' in (select r from (select app.accessible_restaurant_ids('host') r) x))::text), 'true/true');
 
 -- Owner: custom roles, restricted keys stay migration-only
@@ -172,16 +178,16 @@ select pg_temp.chk('RL36 get_my_permissions at a restaurant with no access is em
 select pg_temp.as_user('b1') \g /dev/null
 select public.assign_staff_role('31000000-0000-0000-0000-000000000007','21000000-0000-0000-0000-00000000000a','floor_manager') \g /dev/null
 select pg_temp.chk('RL37 floor_manager: cover override yes, phone reveal and slip records no',
-  app.user_has_permission('00000000-0000-0000-0000-0000000000b7','21000000-0000-0000-0000-00000000000a','covers.override_cap')::text || '/' ||
-  app.user_has_permission('00000000-0000-0000-0000-0000000000b7','21000000-0000-0000-0000-00000000000a','contact.reveal_full')::text || '/' ||
-  app.user_has_permission('00000000-0000-0000-0000-0000000000b7','21000000-0000-0000-0000-00000000000a','health.read_slip_records')::text,
+  test.uhp('00000000-0000-0000-0000-0000000000b7','21000000-0000-0000-0000-00000000000a','covers.override_cap')::text || '/' ||
+  test.uhp('00000000-0000-0000-0000-0000000000b7','21000000-0000-0000-0000-00000000000a','contact.reveal_full')::text || '/' ||
+  test.uhp('00000000-0000-0000-0000-0000000000b7','21000000-0000-0000-0000-00000000000a','health.read_slip_records')::text,
   'true/false/false');
 select pg_temp.chk('RL38a owner takes covers.override_cap back from floor_manager',
   pg_temp.try($$select public.set_role_permissions('21000000-0000-0000-0000-00000000000a','floor_manager',
                  array['covers.view_exceptions'])$$), 'ok');
 select pg_temp.chk('RL38b the holder loses it at once; restricted keys on manager are untouched',
-  app.user_has_permission('00000000-0000-0000-0000-0000000000b7','21000000-0000-0000-0000-00000000000a','covers.override_cap')::text || '/' ||
-  app.user_has_permission('00000000-0000-0000-0000-0000000000b2','21000000-0000-0000-0000-00000000000a','contact.reveal_full')::text,
+  test.uhp('00000000-0000-0000-0000-0000000000b7','21000000-0000-0000-0000-00000000000a','covers.override_cap')::text || '/' ||
+  test.uhp('00000000-0000-0000-0000-0000000000b2','21000000-0000-0000-0000-00000000000a','contact.reveal_full')::text,
   'false/true');
 
 -- The triggers bite even when an RPC's own checks are bypassed (test.raw_exec, session role authenticated).
@@ -217,7 +223,7 @@ select pg_temp.chk('RL43 a new restaurant is seeded with host and manager and th
   (cardinality(app.default_role_permissions('host')) + cardinality(app.default_role_permissions('manager')))::text);
 update staff_profiles set is_active = false where id = '31000000-0000-0000-0000-000000000002';
 select pg_temp.chk('RL44 a deactivated manager holds no key',
-  app.user_has_permission('00000000-0000-0000-0000-0000000000b2','21000000-0000-0000-0000-00000000000a','covers.view_exceptions')::text, 'false');
+  test.uhp('00000000-0000-0000-0000-0000000000b2','21000000-0000-0000-0000-00000000000a','covers.view_exceptions')::text, 'false');
 update staff_profiles set is_active = true where id = '31000000-0000-0000-0000-000000000002';
 
 -- Rami RX (17 Dec): no escalation through rank-bearing role names.
@@ -269,8 +275,11 @@ set role authenticated;
 select pg_temp.as_user('b1') \g /dev/null
 select pg_temp.chk('RL55 labels that read as a rank are refused (EN, full-width, AR, padded)',
   (select string_agg(pg_temp.try(format($$select public.create_role('21000000-0000-0000-0000-00000000000a','lbl_%s',%L,'{}')$$, i, l)), ',')
-     from unnest(array['Owner','ＭＡＮＡＧＥＲ',' مالك ','المدير']) with ordinality t(l, i)),
-  '22023 reserved_role_label,22023 reserved_role_label,22023 reserved_role_label,22023 reserved_role_label');
+     from unnest(array['Owner','ＭＡＮＡＧＥＲ',' مالك ','المدير','مَالِك','مـديـر',
+                       'Own' || chr(8203) || 'er','Owner.','مدیر','مُدير']) with ordinality t(l, i)),
+  '22023 reserved_role_label,22023 reserved_role_label,22023 reserved_role_label,22023 reserved_role_label,22023 reserved_role_label,22023 reserved_role_label,22023 reserved_role_label,22023 reserved_role_label,22023 reserved_role_label,22023 reserved_role_label');
+select pg_temp.chk('RL55b ordinary labels containing a rank word are allowed (Senior host, مدير وردية)',
+  pg_temp.try($$select public.create_role('21000000-0000-0000-0000-00000000000a','senior_host','Senior host','{}')$$), 'ok');
 select pg_temp.chk('RL56 rename cannot turn a custom label into a rank name; the CHECK holds past the RPC',
   pg_temp.try($$select public.rename_role('21000000-0000-0000-0000-00000000000a','shift_lead','Owner')$$) || '/' ||
   test.raw_exec($$update public.restaurant_roles set display_name = 'مالك'
@@ -294,6 +303,27 @@ select pg_temp.chk('RL58 deactivation alone (old JWT still presented, assignment
 reset role;
 select set_config('request.jwt.claim.sub', '', false) \g /dev/null
 update staff_profiles set is_active = true where id = '31000000-0000-0000-0000-000000000002';
+
+-- Tariq L-g / L-i (17 Dec)
+set role authenticated;
+select pg_temp.as_user('b3') \g /dev/null
+select pg_temp.chk('RL59a a client cannot query another user''s permissions (no oracle)',
+  pg_temp.try($$select app.user_has_permission('00000000-0000-0000-0000-0000000000b1','21000000-0000-0000-0000-00000000000a','contact.reveal_full')$$)
+  || '/' || pg_temp.try($$select app.role_permissions('21000000-0000-0000-0000-00000000000b','manager')$$),
+  '42501 permission denied for function user_has_permission/42501 permission denied for function role_permissions');
+select pg_temp.chk('RL59b get_my_permissions still works for the caller',
+  array_to_string(public.get_my_permissions('21000000-0000-0000-0000-00000000000a'), ','), 'waitlist.reveal_table_ready');
+reset role;
+select set_config('request.jwt.claim.sub', '', false) \g /dev/null
+select pg_temp.chk('RL59c the guards'' trigger-depth exemption: only the reviewed seed writes the roles tables from trigger code',
+  coalesce((select string_agg(p.proname, ',' order by p.proname)
+     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname in ('app','public')
+      and p.prosrc ~* '(insert\s+into|update|delete\s+from)\s+(public\.)?(restaurant_roles|restaurant_role_permissions|staff_restaurant_access)\M'
+      and p.proname not in ('seed_restaurant_roles',               -- restaurant insert trigger (reviewed)
+                            'create_role','set_role_permissions','rename_role','delete_role',
+                            'assign_staff_role','revoke_staff_access')),   -- RPCs: depth 0, fully guarded
+     'none'), 'none');
 
 -- Audit: every change is logged, append-only, with ids and keys only.
 select pg_temp.chk('RL45 audit rows for role create, permission change and assignment',

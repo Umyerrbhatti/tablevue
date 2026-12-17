@@ -214,6 +214,10 @@ $$;
 -- ---------------------------------------------------------------------------
 -- 4. Guards (second line of defence behind the RPCs; also cover direct writes)
 --    Service context and nested trigger actions (seeding, cascades) pass: pg_trigger_depth() > 1.
+--    Tariq L-i (17 Dec): the depth exemption is safe only while the ONLY trigger code that writes these
+--    tables is app.seed_restaurant_roles (restaurant insert) and FK cascades. Any new trigger function
+--    that writes restaurant_roles, restaurant_role_permissions or staff_restaurant_access must be
+--    reviewed; test RL59 fails until it is added to that test's allowlist.
 -- ---------------------------------------------------------------------------
 create or replace function app.restaurant_roles_guard() returns trigger
 language plpgsql security definer set search_path = '' as $$
@@ -328,7 +332,15 @@ alter table public.restaurant_roles add constraint restaurant_roles_reserved_ck 
 -- grant anything; this only stops a misleading picker entry. System roles keep their own labels.
 create or replace function app.role_label_is_reserved(p_label text) returns boolean
 language sql immutable set search_path = '' as $$
-  select lower(btrim(normalize(coalesce(p_label, ''), NFKC))) = any (array[
+  -- Tariq (b) / Rami (17 Dec): after NFKC, strip Arabic tashkeel (U+064B-U+065F, U+0670), tatweel (U+0640)
+  -- and invisible format characters (U+200B-U+200F, U+2060, U+FEFF); fold Persian yeh/kaf to Arabic; trim
+  -- surrounding punctuation and spaces ("مَالِك", "Own<ZWSP>er", "Owner.", "مدیر"). Homoglyphs from other
+  -- scripts and phrases that merely contain a rank word ("General Manager") are not caught: labels grant
+  -- nothing, and whole-word refusal is a product choice left to Umair.
+  select lower(regexp_replace(translate(regexp_replace(normalize(coalesce(p_label, ''), NFKC),
+                                    '[\u064B-\u065F\u0670\u0640\u200B-\u200F\u2060\uFEFF]', '', 'g'),
+                                    'یک', 'يك'),
+                              '^[[:space:][:punct:]]+|[[:space:][:punct:]]+$', '', 'g')) = any (array[
     'owner','manager','host','admin','administrator','super admin','superadmin',
     'مالك','المالك','مدير','المدير','مضيف','المضيف','مشرف عام'])
 $$;
@@ -495,9 +507,13 @@ grant execute on function public.get_my_permissions(uuid), public.create_role(uu
   public.delete_role(uuid, text), public.assign_staff_role(uuid, uuid, text),
   public.revoke_staff_access(uuid, uuid) to authenticated, service_role;
 grant execute on function app.has_permission(uuid, text), app.permitted_restaurant_ids(text),
-  app.user_has_permission(uuid, uuid, text), app.is_org_owner(uuid), app.caller_permissions(uuid),
-  app.role_permissions(uuid, text), app.can_assign_role(uuid, text), app.role_rank(text),
-  app.role_label_is_reserved(text)
+  app.is_org_owner(uuid), app.role_rank(text), app.role_label_is_reserved(text)
   to authenticated, service_role;
+-- Tariq L-g (17 Dec): helpers that take another user or any restaurant are not a client oracle. They run
+-- only inside SECURITY DEFINER code (has_permission, the RPCs, the guards), which executes as the owner.
+revoke execute on function app.user_has_permission(uuid, uuid, text), app.caller_permissions(uuid),
+  app.role_permissions(uuid, text), app.can_assign_role(uuid, text) from public, anon, authenticated;
+grant execute on function app.user_has_permission(uuid, uuid, text), app.caller_permissions(uuid),
+  app.role_permissions(uuid, text), app.can_assign_role(uuid, text) to service_role;
 
 commit;
