@@ -57,6 +57,13 @@ Layla's detailed spec isn't published yet, so this is aligned with her plan and 
 - The client term lists are aligned with the server union matcher (app.tv_has_health_words). `applyAllergyTerms()` / `ALLERGY_TERMS_LIVE=false` will load get_allergy_terms() as the single source once Idris ships it.
 - Any existing health-like tag shows only as "! Health tag · see allergy panel" (rows, lists, drawer, guest profile), and it is left out of search and of the returning-guest hint. Same on the iPad and the portal. The plain "Allergy" marker tag is unchanged.
 
+## Staff creation form (owner, portal; lead 17 Dec) — layout only
+- Settings → Team Access → "+ Add staff member" opens a form with full name, email, Saudi mobile and role.
+- The role picker comes from data: `PortalStaffAPI.listStaffRoles(restaurant)` (prototype: `RESTS[rid].staffRoles`, each with English and Arabic names and descriptions). It handles loading, empty (Save disabled) and failed (Try again) states. The server today only allows 'manager' | 'host' (a CHECK constraint), so Idris's RPC needs to supply the restaurant's roles.
+- Validation messages are shown in English with Arabic (rtl) under each field, plus a summary. They use role=alert, aria-invalid and aria-describedby, and focus moves to the first bad field. The mobile number accepts 05…, +966 5…, 00966 and Arabic digits, and is normalised to E.164.
+- Not wired (`STAFF_RPC_LIVE=false`): Save keeps a local draft and says nothing was sent. The draft payload is {p_restaurant_id, p_full_name, p_email, p_phone_e164, p_role}, for Idris to confirm.
+- `tests/test-staff-form.js` 18/18; screenshots in `tests/staff-form-errors.png` and `tests/staff-form-mobile.png`.
+
 ## Tests
 - `host-scan-seat/test-mvp.js` 48/48 (adds contract checks: request shape, first name, key reuse on retry, new key on count change, device_id, lockout and unlock; phone search matches trailing 3–4 digits only). Rami's qa/ui/rq-mvp.js 19/19, rq-ipad 16/16, rq-gate 9/9.
 - Existing suites: test-server-flow 44/44, test-pdpl-health 56/56, embed 17/17, dismiss 6/6, print 8/8, servers-tab 0, parity 9/9, portal pdpl 26/26, test-conf 97/97 (with GUEST=host-patches/guest-patched.html), test-v4 54/54, checkin-limit 9/9, core 110, v3-regression 0 fails; audits clean (the one 24px Services input was already there).

@@ -265,6 +265,7 @@ html,body{height:100%;background:var(--bg);color:var(--txt);font-family:'Inter',
 .sel-in{background:var(--card);border:1px solid var(--bdr);border-radius:8px;padding:6px 10px;font-size:12px;color:var(--txt);font-family:inherit;outline:none}
 .sel-in:focus{border-color:var(--gold)}
 .ferr{color:var(--bad);font-size:11px;margin-top:3px}
+@media (pointer:coarse),(max-width:600px){.xbtn{min-width:44px;min-height:44px}}
 .form-input.err{border-color:var(--bad)}
 .req-card{background:var(--info-dim);border:1px solid rgba(91,156,246,.35);border-left:3px solid var(--info);border-radius:8px;padding:10px 12px;font-size:12px;color:#cfe0fb;line-height:1.5}
 .req-card .k{font-size:10px;text-transform:uppercase;letter-spacing:.08em;color:var(--info);margin-bottom:4px;font-weight:600}
@@ -465,7 +466,7 @@ a.tb-btn{text-decoration:none;display:inline-flex;align-items:center;min-height:
                 <div style="display:flex;justify-content:space-between;align-items:center"><span style="font-size:13px;color:var(--txt)">Guest reviews</span><span style="color:var(--muted);font-size:12px;font-weight:600">○ Off</span></div>
               </div>
             </div></div>
-            <div class="pnl"><div class="pnl-hd"><div class="pnl-hd-ttl">Team Access</div></div><div class="pnl-body">
+            <div class="pnl"><div class="pnl-hd" style="display:flex;justify-content:space-between;align-items:center;gap:8px"><div class="pnl-hd-ttl">Team Access</div><button class="tb-btn primary btn-sm" type="button" id="btn-add-staff" style="min-height:36px">+ Add staff member</button></div><div class="pnl-body">
               <table class="gtable" style="width:100%"><thead><tr><th>Name</th><th>Role</th><th>Access</th></tr></thead><tbody>
                 <tr><td><div class="guest-cell"><div class="guest-av">👤</div>Umair Nikhath</div></td><td><span style="color:var(--gold)">Manager</span></td><td>Full</td></tr>
                 <tr><td><div class="guest-cell"><div class="guest-av">👤</div>Fatima Hassan</div></td><td>Host</td><td>Bookings</td></tr>
@@ -614,14 +615,20 @@ var RESTS={
     policy:{model:'per_cover',amount:150,minParty:4,refundHours:48,forfeitNoShow:true},
     terms:[{version:1,publishedAt:'2026-11-01 10:00 AM',text:'A deposit secures your table and is deducted from your final bill. Cancel at least 48 hours before your booking for a full refund. Later cancellations and no-shows forfeit the deposit. Moving your booking may change the deposit amount.'}],
     services:[svc('lunch','Lunch',720,930,30),svc('dinner','Dinner',1080,1410,40,{model:'per_table',amount:250,minParty:6})],
-    rules:Object.assign({},TVCore.DEFAULT_RULES)},
+    rules:Object.assign({},TVCore.DEFAULT_RULES),
+    staffRoles:[
+      {key:'manager',en:'Manager',ar:'مدير',desc_en:'Full access: bookings, floor, reports and settings. Can see guest phone numbers.',desc_ar:'صلاحية كاملة: الحجوزات والصالة والتقارير والإعدادات. يمكنه رؤية أرقام الضيوف.'},
+      {key:'host',en:'Host',ar:'مضيف',desc_en:'Bookings, check-in and seating. Guest phone numbers stay masked.',desc_ar:'الحجوزات وتسجيل الوصول والإجلاس. تبقى أرقام الضيوف مخفية.'}]},
   'bab-al-hara':{id:'bab-al-hara',name:'Bab Al-Hara',closed:{},address:'',mapsQuery:'Bab Al-Hara, Al-Balad, Jeddah',phone:'',linkBase:'https://tablevue.app/r/',
     tables:[mkT('B1',80,70,2,'main','Courtyard'),mkT('B2',160,70,4,'main','Courtyard'),mkT('B3',240,70,4,'main','Courtyard'),mkT('B4',320,70,6,'main','Majlis'),mkT('B5',420,70,8,'private','Majlis room'),
       mkT('B6',80,190,4,'main','Window'),mkT('B7',160,190,4,'main','Window'),mkT('B8',240,190,6,'main','Centre'),mkT('B9',340,190,8,'main','Centre'),mkT('B10',440,190,10,'private','Heritage room')],
     policy:{model:'per_cover',amount:100,minParty:6,refundHours:24,forfeitNoShow:true},
     terms:[{version:1,publishedAt:'2026-10-15 09:00 AM',text:'Groups of 6 or more pay SAR 100 per guest in advance, deducted from the bill. Full refund if you cancel 24 hours or more before your visit. No-shows forfeit the deposit.'}],
     services:[svc('lunch','Lunch',720,960,24),svc('dinner','Dinner',1110,1410,24)],
-    rules:Object.assign({},TVCore.DEFAULT_RULES)}
+    rules:Object.assign({},TVCore.DEFAULT_RULES),
+    staffRoles:[
+      {key:'manager',en:'Manager',ar:'مدير',desc_en:'Full access: bookings, floor, reports and settings. Can see guest phone numbers.',desc_ar:'صلاحية كاملة: الحجوزات والصالة والتقارير والإعدادات. يمكنه رؤية أرقام الضيوف.'},
+      {key:'host',en:'Host',ar:'مضيف',desc_en:'Bookings, check-in and seating. Guest phone numbers stay masked.',desc_ar:'الحجوزات وتسجيل الوصول والإجلاس. تبقى أرقام الضيوف مخفية.'}]}
 };
 var S={
   screen:'dashboard',now:20*60+15,tagFilter:'',q:'',rstat:'all',rdate:'today',todayTab:'all',rid:'kilo-jeddah',
@@ -1466,6 +1473,115 @@ function textLinkModal(r,link){
     h('div',{style:'font-size:11px;color:var(--muted)'},'Prototype: the message is logged on the booking, not actually sent.')],
   [h('button',{class:'tb-btn secondary',type:'button',onclick:closeModal},'Back'),send]);
 }
+/* ═══ Staff creation (owner) — LAYOUT ONLY, not wired (lead 17 Dec; waits on Idris's RPC) ═══
+   Roles are data, not code: PortalAPI.listStaffRoles(restaurant) → [{key,en,ar,desc_en,desc_ar}].
+   Prototype: reads RESTS[rid].staffRoles. Production: the restaurant's roles from the server (server today only
+   allows 'manager' | 'host'; Idris to confirm the roles source and the create RPC). Saving keeps a local draft only. */
+var STAFF_RPC_LIVE=false;
+var STAFF_ERR={
+  name_required:['Enter the full name.','أدخل الاسم الكامل.'],
+  name_short:['The name is too short (at least 2 letters).','الاسم قصير جدًا (حرفان على الأقل).'],
+  name_long:['The name is too long (80 characters at most).','الاسم طويل جدًا (80 حرفًا كحد أقصى).'],
+  name_chars:['Use letters, spaces, hyphens or apostrophes only.','استخدم الحروف والمسافات والشرطات والفواصل العلوية فقط.'],
+  email_required:['Enter an email address.','أدخل البريد الإلكتروني.'],
+  email_invalid:['Enter a valid email address, like name@example.com.','أدخل بريدًا إلكترونيًا صحيحًا، مثل name@example.com.'],
+  email_taken:['Someone on this team already uses this email.','هذا البريد مستخدم من قِبل أحد أعضاء الفريق.'],
+  phone_required:['Enter a mobile number.','أدخل رقم الجوال.'],
+  phone_invalid:['Enter a Saudi mobile number: 05XXXXXXXX or +9665XXXXXXXX.','أدخل رقم جوال سعودي: ‎05XXXXXXXX‎ أو ‎+9665XXXXXXXX‎.'],
+  role_required:['Choose a role.','اختر الدور.'],
+  role_unknown:['This role is not available for this restaurant. Choose another.','هذا الدور غير متاح لهذا المطعم. اختر دورًا آخر.'],
+  summary:['Please fix the highlighted fields.','يرجى تصحيح الحقول المحددة.'],
+  roles_failed:['Could not load roles. Try again.','تعذّر تحميل الأدوار. حاول مرة أخرى.'],
+  roles_empty:['This restaurant has no roles set up yet.','لم يتم إعداد أي أدوار لهذا المطعم بعد.']
+};
+var PortalStaffAPI={
+  listStaffRoles:function(rid){   // production: supabase.rpc('list_staff_roles',{p_restaurant_id}) (name TBC by Idris)
+    var r=RESTS[rid];return Promise.resolve(r&&Array.isArray(r.staffRoles)?r.staffRoles.slice():[]);
+  },
+  createStaff:function(payload){  // production: supabase.rpc('create_staff_member', payload) (name TBC by Idris)
+    if(STAFF_RPC_LIVE)return tvRpc('create_staff_member',payload);
+    (S.staffDrafts=S.staffDrafts||[]).push(payload);return Promise.resolve({result:'draft'});
+  }
+};
+function staffNormPhone(v){
+  var d=String(v||'').replace(/[\s\-()]/g,'').replace(/[٠-٩]/g,function(c){return String(c.charCodeAt(0)-1632)});
+  if(/^\+9665\d{8}$/.test(d))return d;if(/^009665\d{8}$/.test(d))return '+'+d.slice(2);
+  if(/^05\d{8}$/.test(d))return '+966'+d.slice(1);if(/^5\d{8}$/.test(d))return '+966'+d;return null;
+}
+function staffValidate(v,roles,team){
+  var e={},n=String(v.name||'').trim().replace(/\s+/g,' '),em=String(v.email||'').trim().toLowerCase();
+  if(!n)e.name='name_required';else if(n.replace(/[^\p{L}]/gu,'').length<2)e.name='name_short';else if(n.length>80)e.name='name_long';
+  else if(!/^[\p{L}\p{M}][\p{L}\p{M} '’\-.]*$/u.test(n))e.name='name_chars';
+  if(!em)e.email='email_required';else if(em.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(em))e.email='email_invalid';
+  else if((team||[]).some(function(t){return String(t.email||'').toLowerCase()===em}))e.email='email_taken';
+  if(!String(v.phone||'').trim())e.phone='phone_required';else if(!staffNormPhone(v.phone))e.phone='phone_invalid';
+  if(!v.role)e.role='role_required';else if(!(roles||[]).some(function(r){return r.key===v.role}))e.role='role_unknown';
+  return {errors:e,clean:{name:n,email:em,phone:staffNormPhone(v.phone),role:v.role}};
+}
+function staffErrEl(id){return h('div',{class:'ferr staff-err',id:id,role:'alert'})}
+function staffShowErr(el,code){
+  if(!code){el.replaceChildren();return}
+  var m=STAFF_ERR[code]||[code,code];
+  put(el,[h('span',{lang:'en'},m[0]),h('span',{lang:'ar',dir:'rtl',style:'display:block;font-family:inherit'},m[1])]);
+}
+function staffForm(){
+  var rid=S.rid,R0=RESTS[rid]||{},team=(R0.team||[]),roles=null,v={name:'',email:'',phone:'',role:''};
+  function inp(id,label,ar,type,extra){
+    var i=h('input',Object.assign({class:'form-input',id:id,type:type,autocomplete:'off','aria-describedby':id+'-err',oninput:function(){v[id.slice(3)]=this.value;showField(id.slice(3),null)}},extra||{}));
+    return {i:i,row:h('div',{class:'form-row'},h('label',{class:'form-label',for:id},label+' · ',h('span',{lang:'ar',dir:'rtl'},ar)),i,staffErrEl(id+'-err'))};
+  }
+  var fName=inp('sf-name','Full name','الاسم الكامل','text',{maxlength:'120',autocomplete:'name'});
+  var fEmail=inp('sf-email','Email','البريد الإلكتروني','email',{maxlength:'254',inputmode:'email',autocomplete:'email',dir:'ltr'});
+  var fPhone=inp('sf-phone','Mobile number','رقم الجوال','tel',{maxlength:'20',inputmode:'tel',placeholder:'05XXXXXXXX',dir:'ltr'});
+  var roleBox=h('div',{id:'sf-roles',role:'radiogroup','aria-labelledby':'sf-role-lbl','aria-describedby':'sf-role-err',style:'display:grid;gap:8px'},h('div',{class:'muted',role:'status'},'Loading roles… · جارٍ تحميل الأدوار…'));
+  var roleRow=h('div',{class:'form-row'},h('div',{class:'form-label',id:'sf-role-lbl'},'Role · ',h('span',{lang:'ar',dir:'rtl'},'الدور')),roleBox,staffErrEl('sf-role-err'));
+  var summary=h('div',{id:'sf-summary',role:'alert',tabindex:'-1',style:'display:none;margin-bottom:12px;padding:10px 12px;border:1px solid var(--bad);border-radius:8px'});
+  var save=h('button',{class:'tb-btn primary',type:'button',id:'sf-save',style:'min-height:44px',disabled:true,onclick:submit},'Save draft');
+  var fields={name:fName.i,email:fEmail.i,phone:fPhone.i};
+  function showField(k,code){
+    var el=document.getElementById('sf-'+k+'-err');if(el)staffShowErr(el,code);
+    if(fields[k]){if(code)fields[k].setAttribute('aria-invalid','true');else fields[k].removeAttribute('aria-invalid')}
+    if(k==='role')roleBox.setAttribute('aria-invalid',code?'true':'false');
+  }
+  function drawRoles(list){
+    roles=list;
+    if(!list.length){put(roleBox,h('div',{class:'ferr',role:'status'},h('span',{lang:'en'},STAFF_ERR.roles_empty[0]),h('span',{lang:'ar',dir:'rtl',style:'display:block'},STAFF_ERR.roles_empty[1])));save.disabled=true;return}
+    put(roleBox,list.map(function(r){
+      var id='sf-role-'+r.key;
+      return h('label',{class:'card2 sf-role',for:id,style:'display:flex;gap:10px;align-items:flex-start;padding:10px 12px;cursor:pointer;min-height:44px'},
+        h('input',{type:'radio',name:'sf-role',id:id,value:r.key,style:'margin-top:3px',onchange:function(){v.role=r.key;showField('role',null)}}),
+        h('span',null,h('b',null,r.en||r.key),r.ar?h('span',{style:'margin-left:10px;color:var(--muted)'},h('span',{lang:'ar',dir:'rtl'},r.ar)):null,
+          r.desc_en?h('span',{style:'display:block;font-size:12px;color:var(--muted);margin-top:2px'},r.desc_en):null,
+          r.desc_ar?h('span',{lang:'ar',dir:'rtl',style:'display:block;font-size:12px;color:var(--muted)'},r.desc_ar):null));
+    }));
+    save.disabled=false;
+  }
+  function loadRoles(){
+    PortalStaffAPI.listStaffRoles(rid).then(drawRoles,function(){
+      put(roleBox,h('div',null,h('div',{class:'ferr',role:'alert'},h('span',{lang:'en'},STAFF_ERR.roles_failed[0]),h('span',{lang:'ar',dir:'rtl',style:'display:block'},STAFF_ERR.roles_failed[1])),
+        h('button',{class:'tb-btn secondary btn-sm',type:'button',id:'sf-roles-retry',style:'margin-top:6px',onclick:function(){put(roleBox,h('div',{class:'muted',role:'status'},'Loading roles… · جارٍ تحميل الأدوار…'));loadRoles()}},'Try again · حاول مرة أخرى')));
+    });
+  }
+  function submit(){
+    var res=staffValidate(v,roles,team),e=res.errors,keys=['name','email','phone','role'],first=null;
+    keys.forEach(function(k){showField(k,e[k]||null);if(e[k]&&!first)first=k});
+    if(first){
+      summary.style.display='';staffShowErr(summary,'summary');
+      var tgt=first==='role'?roleBox.querySelector('input'):fields[first];if(tgt)tgt.focus();return;
+    }
+    summary.style.display='none';
+    var payload={p_restaurant_id:rid,p_full_name:res.clean.name,p_email:res.clean.email,p_phone_e164:res.clean.phone,p_role:res.clean.role};
+    PortalStaffAPI.createStaff(payload).then(function(){closeModal();toast('Saved as a draft. Nothing was sent: the staff invite goes live when the server is connected.')});
+  }
+  openModal('Add staff member · إضافة موظف',[
+    summary,
+    h('div',{class:'form-row-2'},fName.row,fEmail.row),
+    fPhone.row,roleRow,
+    h('div',{style:'font-size:11px;color:var(--muted)'},h('div',{lang:'en'},'Layout only: saving keeps a local draft. No invite is sent yet.'),h('div',{lang:'ar',dir:'rtl'},'تصميم فقط: الحفظ يحتفظ بمسودة محلية، ولن تُرسل أي دعوة بعد.'))],
+  [h('button',{class:'tb-btn secondary',type:'button',style:'min-height:44px',onclick:closeModal},'Cancel'),save]);
+  loadRoles();
+}
+document.addEventListener('click',function(e){if(e.target.closest&&e.target.closest('#btn-add-staff'))staffForm()});
 function guestDetailsPanel(){
   var R0=rest(),v={address:R0.address||'',mapsQuery:R0.mapsQuery||'',phone:R0.phone||''},pe=h('div',{class:'ferr'});
   function f(k,label,ph,extra){return h('div',{class:'form-row'},h('label',{class:'form-label'},label),h('input',Object.assign({class:'form-input',value:v[k],placeholder:ph,maxlength:160,'aria-label':label,'data-gkey':k,oninput:function(){v[k]=this.value;pe.textContent=''}},extra||{})))}
