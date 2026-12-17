@@ -4,7 +4,7 @@
 --
 -- Every live has_role(..., 'manager') / accessible_restaurant_ids('manager') check (12 functions,
 -- 21 policies; sra_write moved in 0007aq) now reads the per-restaurant permission set instead of a
--- role name. Seeded defaults (0007aq) give the system roles exactly today's rights, so behaviour is
+-- role name. The two 'owner'-rank policies (res_delete, reviews_delete) read org ownership (Rami RX4). Seeded defaults (0007aq) give the system roles exactly today's rights, so behaviour is
 -- unchanged on day one. Membership checks (has_role(..., 'host')) are unchanged: any assignment
 -- is membership.
 -- Generated from the 0007ap function definitions; only the role test was substituted.
@@ -631,5 +631,22 @@ drop policy if exists sra_select on public.staff_restaurant_access;
 create policy sra_select on public.staff_restaurant_access as permissive for select to authenticated
   using ((restaurant_id IN ( SELECT app.permitted_restaurant_ids('staff.view'::text) AS permitted_restaurant_ids))
          OR (staff_id IN ( SELECT app.my_staff_ids() AS my_staff_ids)));
+
+-- ---------------------------------------------------------------------------
+-- 4. Rami RX4 (17 Dec): the two owner-rank policies read real org ownership, not a rank that an
+--    assignment could carry. Same behaviour: owner rank only ever came from org_role = 'owner'.
+-- ---------------------------------------------------------------------------
+create or replace function app.owned_restaurant_ids() returns setof uuid
+language sql stable security definer set search_path = '' as $$
+  select r.id from public.restaurants r where r.org_id in (select app.owned_org_ids())
+$$;
+grant execute on function app.owned_restaurant_ids() to authenticated, service_role;
+
+drop policy if exists res_delete on public.reservations;
+create policy res_delete on public.reservations as permissive for delete to authenticated
+  using ((restaurant_id IN ( SELECT app.owned_restaurant_ids() AS owned_restaurant_ids)));
+drop policy if exists reviews_delete on public.reviews;
+create policy reviews_delete on public.reviews as permissive for delete to authenticated
+  using ((restaurant_id IN ( SELECT app.owned_restaurant_ids() AS owned_restaurant_ids)));
 
 commit;

@@ -64,6 +64,12 @@ create table if not exists public.restaurant_roles (
   created_at     timestamptz not null default now(),
   primary key (restaurant_id, role_key),
   constraint restaurant_roles_org_uq unique (org_id, restaurant_id, role_key),
+  -- Rami RX1 (17 Dec): legacy rank names are system-only. Only host/manager may be system roles, and no
+  -- custom role may take a rank-bearing or platform name.
+  constraint restaurant_roles_reserved_ck check (
+    case when is_system then role_key in ('host','manager')
+         else not (role_key = any (array['owner','manager','host','admin','service','service_role',
+                                         'authenticated','anon','none','postgres'])) end),
   foreign key (org_id, restaurant_id) references public.restaurants (org_id, id) on delete cascade
 );
 
@@ -113,12 +119,30 @@ begin perform app.seed_restaurant_roles(new.id); return null; end $$;
 -- ---------------------------------------------------------------------------
 -- 3. Permission helpers (fail closed)
 -- ---------------------------------------------------------------------------
--- Any assignment row is restaurant membership (rank 1). 'manager' (2) and 'owner' (3) keep their rank
--- for legacy has_role() callers; 0007ar removes every has_role(...,'manager') check.
+-- Legacy ranks for has_role()/accessible_restaurant_ids() callers (0007ar removes every 'manager' check).
+-- Rami RX3 (17 Dec): an assignment never carries owner rank (that comes only from org_role = 'owner'),
+-- and only the SYSTEM manager role carries manager rank. Any other assignment is membership (rank 1).
 create or replace function app.role_rank(p_role text) returns int
 language sql immutable set search_path = '' as $$
   select case when p_role is null or p_role = '' then 0
               when p_role = 'owner' then 3 when p_role = 'manager' then 2 else 1 end
+$$;
+
+create or replace function app.accessible_restaurant_ids(p_min text default 'host')
+returns setof uuid language sql stable security definer set search_path = '' as $$
+  select r.id
+  from public.restaurants r
+  join public.staff_profiles s
+    on s.org_id = r.org_id and s.user_id = (select auth.uid()) and s.is_active
+  where s.org_role = 'owner'
+  union
+  select a.restaurant_id
+  from public.staff_restaurant_access a
+  join public.staff_profiles s
+    on s.id = a.staff_id and s.org_id = a.org_id and s.user_id = (select auth.uid()) and s.is_active
+  join public.restaurant_roles rr
+    on rr.restaurant_id = a.restaurant_id and rr.role_key = a.role
+  where (case when rr.is_system and rr.role_key = 'manager' then 2 else 1 end) >= app.role_rank(p_min)
 $$;
 
 create or replace function app.user_has_permission(p_user uuid, p_restaurant uuid, p_key text)
@@ -293,6 +317,12 @@ create or replace trigger staff_access_audit after insert or update or delete on
 create or replace trigger restaurants_seed_roles after insert on public.restaurants
   for each row execute function app.restaurants_seed_roles();
 
+alter table public.restaurant_roles drop constraint if exists restaurant_roles_reserved_ck;
+alter table public.restaurant_roles add constraint restaurant_roles_reserved_ck check (
+  case when is_system then role_key in ('host','manager')
+       else not (role_key = any (array['owner','manager','host','admin','service','service_role',
+                                       'authenticated','anon','none','postgres'])) end);
+
 -- Backfill every existing restaurant, then tie assignments to a role of the same restaurant.
 do $$ declare r uuid; begin for r in select id from public.restaurants loop perform app.seed_restaurant_roles(r); end loop; end $$;
 alter table public.staff_restaurant_access drop constraint if exists staff_restaurant_access_role_check;
@@ -357,6 +387,9 @@ declare v_org uuid;
 begin
   select org_id into v_org from public.restaurants where id = p_restaurant_id;
   if v_org is null or not app.is_org_owner(v_org) then raise exception 'roles_owner_only' using errcode = '42501'; end if;
+  if p_role_key = any (array['owner','manager','host','admin','service','service_role','authenticated','anon','none','postgres']) then
+    raise exception 'reserved_role_key' using errcode = '22023';
+  end if;
   perform app.check_role_keys(p_permissions);
   insert into public.restaurant_roles (restaurant_id, org_id, role_key, display_name)
   values (p_restaurant_id, v_org, p_role_key, btrim(p_display_name));

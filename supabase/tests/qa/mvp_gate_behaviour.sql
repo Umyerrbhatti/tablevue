@@ -461,6 +461,41 @@ begin
 exception when others then raise notice 'CV0 FAIL harness: % %', sqlstate, sqlerrm;
 end $$;
 
+-- ---------- RX · dynamic roles (0007aq/0007ar): no escalation through role names. Skipped on trees without create_role. ----------
+reset role;
+create or replace function qa.as_u(u text, q text) returns text language plpgsql as $$
+declare v text; begin
+  perform set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000'||u, true);
+  execute 'set local role authenticated';
+  begin execute q into v; exception when others then reset role; return 'ERR '||sqlstate||' '||left(sqlerrm,60); end;
+  reset role; return coalesce(v,'ok');
+end $$;
+grant execute on function qa.as_u(text,text) to authenticated;
+do $$ declare x text; y text; n int; rx uuid := '60000000-0000-0000-0000-0000000000e9';
+begin
+  if to_regprocedure('public.create_role(uuid,text,text,text[])') is null then raise notice 'RX1 SKIP pre-0007aq tree'; return; end if;
+  -- RX1: legacy rank names are reserved: an owner cannot create a custom role called owner (or admin/manager/host variants)
+  x := qa.as_u('a1', $q$select public.create_role('20000000-0000-0000-0000-00000000000a','owner','Owner',array[]::text[])::text$q$);
+  raise notice 'RX1 % an owner cannot create a custom role keyed "owner" (legacy rank 3): %', case when x like 'ERR%' then 'PASS' else 'FAIL' end, x;
+  -- RX2: even if such a role exists, a non-owner staff.assign holder must not be able to hand out a rank-bearing role
+  perform qa.as_u('a1', $q$select public.create_role('20000000-0000-0000-0000-00000000000a','qa_deputy','QA Deputy',array['staff.assign','staff.view'])::text$q$);
+  perform qa.as_u('a1', $q$select public.assign_staff_role('30000000-0000-0000-0000-000000000005','20000000-0000-0000-0000-00000000000a','qa_deputy')::text$q$);
+  y := qa.as_u('a5', $q$select public.assign_staff_role('30000000-0000-0000-0000-000000000004','20000000-0000-0000-0000-00000000000a','owner')::text$q$);
+  raise notice 'RX2 % a staff.assign holder cannot give anyone a role named "owner": %', case when y like 'ERR%' then 'PASS' else 'FAIL' end, y;
+  -- RX3: whatever their role, a staff member without owner status gains no legacy owner/manager rank
+  x := qa.as_u('a4', $q$select app.has_role('20000000-0000-0000-0000-00000000000a','manager')::text$q$);
+  raise notice 'RX3 % Host B (no permission keys) does not pass has_role(manager): %', case when x='false' then 'PASS' else 'FAIL' end, x;
+  -- RX4: reservation delete stays owner-only (res_delete still uses accessible_restaurant_ids('owner'))
+  insert into reservations (id,restaurant_id,guest_id,party_size,starts_at,status)
+    values (rx,'20000000-0000-0000-0000-00000000000a','50000000-0000-0000-0000-000000000001',2,now()+interval '5 days','confirmed') on conflict do nothing;
+  x := qa.as_u('a4', $q$with d as (delete from reservations where id='60000000-0000-0000-0000-0000000000e9' returning 1) select count(*)::text from d$q$);
+  raise notice 'RX4 % a non-owner cannot delete a reservation: deleted %', case when x='0' or x like 'ERR%' then 'PASS' else 'FAIL' end, x;
+  -- RX5: the legacy rank must not be reachable via any assigned role (no staff_restaurant_access row may carry owner)
+  select count(*) into n from staff_restaurant_access where role in ('owner');
+  raise notice 'RX5 % no staff_restaurant_access row carries the role "owner": %', case when n=0 then 'PASS' else 'FAIL' end, n;
+exception when others then raise notice 'RX0 FAIL harness: % %', sqlstate, sqlerrm;
+end $$;
+
 -- ---------- CI · check-in: covered by tests/qa/0007_partial_arrivals_behaviour.sql and 0007_concurrency.sh ----------
 reset role;
 drop table if exists qa_mv; drop table if exists qa_mr; drop table if exists qa_cs;

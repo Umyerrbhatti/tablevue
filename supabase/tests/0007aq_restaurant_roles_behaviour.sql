@@ -76,6 +76,12 @@ select pg_temp.chk('RL09 every key used by a function or policy exists in the ca
      union all
      select (regexp_matches(coalesce(qual,'') || coalesce(with_check,''), '''([a-z]+\.[a-z_]+)''::text', 'g'))[1]
        from pg_policies) x where k not in (select key from permission_keys)), 'none'), 'none');
+select pg_temp.chk('RL10b no function or policy checks a role rank other than host (membership)',
+  ((select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace, 
+          regexp_matches(p.prosrc, '(?:has_role|accessible_restaurant_ids)\(([^)]*)\)', 'g') m
+     where n.nspname in ('app','public') and m[1] !~ '''host''' and m[1] !~ 'p_min')
+   + (select count(*) from pg_policies, regexp_matches(coalesce(qual,'') || ' ' || coalesce(with_check,''),
+          '(?:has_role|accessible_restaurant_ids)\(([^)]*)\)', 'g') m where m[1] !~ '''host'''))::text, '0');
 select pg_temp.chk('RL10 no function or policy checks the manager role by name any more',
   ((select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname in ('app','public')
      and p.prosrc ~ 'has_role\([^)]*''manager''|accessible_restaurant_ids\(''manager''|a\.role = ''manager''')
@@ -213,6 +219,50 @@ update staff_profiles set is_active = false where id = '31000000-0000-0000-0000-
 select pg_temp.chk('RL44 a deactivated manager holds no key',
   app.user_has_permission('00000000-0000-0000-0000-0000000000b2','21000000-0000-0000-0000-00000000000a','covers.view_exceptions')::text, 'false');
 update staff_profiles set is_active = true where id = '31000000-0000-0000-0000-000000000002';
+
+-- Rami RX (17 Dec): no escalation through rank-bearing role names.
+set role authenticated;
+select pg_temp.as_user('b1') \g /dev/null
+select pg_temp.chk('RL48 owner cannot create a custom role keyed owner / manager / host / admin',
+  (select string_agg(pg_temp.try(format($$select public.create_role('21000000-0000-0000-0000-00000000000a',%L,'X','{}')$$, k)), ',')
+     from unnest(array['owner','manager','host','admin']) k),
+  '22023 reserved_role_key,22023 reserved_role_key,22023 reserved_role_key,22023 reserved_role_key');
+select pg_temp.chk('RL49 the CHECK holds even past the RPC (custom role keyed owner)',
+  test.raw_exec($$insert into public.restaurant_roles (restaurant_id, org_id, role_key, display_name)
+                 values ('21000000-0000-0000-0000-00000000000a','11000000-0000-0000-0000-000000000001','owner','Owner')$$),
+  '23514 new row for relation "restaurant_roles" violates check constraint "restaurant_roles_reserved_ck"');
+select pg_temp.chk('RL50 a client cannot create a system role (trigger)',
+  test.raw_exec($$insert into public.restaurant_roles (restaurant_id, org_id, role_key, display_name, is_system)
+                 values ('21000000-0000-0000-0000-00000000000a','11000000-0000-0000-0000-000000000001','boss','Boss',true)$$),
+  '42501 system_role_reserved');
+reset role;
+select set_config('request.jwt.claim.sub', '', false) \g /dev/null
+select pg_temp.chk('RL50b even the service cannot make a system role other than host or manager (CHECK)',
+  pg_temp.try($$insert into public.restaurant_roles (restaurant_id, org_id, role_key, display_name, is_system)
+                values ('21000000-0000-0000-0000-00000000000a','11000000-0000-0000-0000-000000000001','boss','Boss',true)$$),
+  '23514 new row for relation "restaurant_roles" violates check constraint "restaurant_roles_reserved_ck"');
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000b7', false) \g /dev/null
+select pg_temp.chk('RL51 a custom-role member (floor_manager) is a member but never manager or owner rank',
+  ('21000000-0000-0000-0000-00000000000a' in (select app.accessible_restaurant_ids('host')))::text || '/' ||
+  app.has_role('21000000-0000-0000-0000-00000000000a','manager')::text || '/' ||
+  ('21000000-0000-0000-0000-00000000000a' in (select app.accessible_restaurant_ids('owner')))::text, 'true/false/false');
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000b2', false) \g /dev/null
+select pg_temp.chk('RL52 the system manager keeps manager rank, never owner rank',
+  app.has_role('21000000-0000-0000-0000-00000000000a','manager')::text || '/' ||
+  ('21000000-0000-0000-0000-00000000000a' in (select app.accessible_restaurant_ids('owner')))::text, 'true/false');
+select set_config('request.jwt.claim.sub', '', false) \g /dev/null
+insert into reservations (id,restaurant_id,party_size,starts_at,status,source) values
+ ('61000000-0000-0000-0000-000000000001','21000000-0000-0000-0000-00000000000a',2,now() + interval '5 days','confirmed','phone');
+set role authenticated;
+select pg_temp.as_user('b2') \g /dev/null
+select pg_temp.chk('RL53 a manager cannot delete a reservation (owner-only, unchanged)',
+  pg_temp.try($$delete from reservations where id = '61000000-0000-0000-0000-000000000001'$$) || '/' ||
+  (select count(*) from reservations where id = '61000000-0000-0000-0000-000000000001')::text, 'ok/1');
+select pg_temp.as_user('b1') \g /dev/null
+select pg_temp.chk('RL54 the owner still can',
+  pg_temp.try($$delete from reservations where id = '61000000-0000-0000-0000-000000000001'$$), 'ok');
+reset role;
+select set_config('request.jwt.claim.sub', '', false) \g /dev/null
 
 -- Audit: every change is logged, append-only, with ids and keys only.
 select pg_temp.chk('RL45 audit rows for role create, permission change and assignment',
