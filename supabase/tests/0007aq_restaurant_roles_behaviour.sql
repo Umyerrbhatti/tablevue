@@ -322,7 +322,8 @@ select pg_temp.chk('RL59c the guards'' trigger-depth exemption: only the reviewe
       and p.prosrc ~* '(insert\s+into|update|delete\s+from)\s+(public\.)?(restaurant_roles|restaurant_role_permissions|staff_restaurant_access)\M'
       and p.proname not in ('seed_restaurant_roles',               -- restaurant insert trigger (reviewed)
                             'create_role','set_role_permissions','rename_role','delete_role',
-                            'assign_staff_role','revoke_staff_access')),   -- RPCs: depth 0, fully guarded
+                            'assign_staff_role','revoke_staff_access',
+                            'provision_staff','deactivate_staff','set_role_label_ar')), -- RPCs: depth 0, fully guarded (0007as)
      'none'), 'none');
 
 -- Audit: every change is logged, append-only, with ids and keys only.
