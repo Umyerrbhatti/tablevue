@@ -799,3 +799,10 @@ Umair approved the push in Idris's session.
 - **Not in main:** Maya's UI branch feat/mvp-floor-search-checkin (last gated 4a8a128, all green against the client stub).
 - **Next QA step:** an end-to-end check of the iPad and portal against the server RPCs on main (`HEALTH_RPC_LIVE=true`, `check_health_text`, `create_reservation`), then the guest QR screen when Layla publishes it.
 - **Open product call (Umair):** whether role labels that are homoglyphs or phrases ("General Manager", "Co-owner", "Оwner") should be refused. Cosmetic only.
+
+### Decision (Umair, relayed by the lead on 18 Dec): role labels use exact matching only. CLOSED
+
+- Reserved words are refused only as an exact label, after the normalisation already in 251ab05: NFKC, invisible characters, tashkeel and tatweel stripped, Persian ی/ک folded, surrounding punctuation trimmed.
+- Phrases ("General Manager", "Co-owner", "Owner (acting)", "المدير العام", "مالك المطعم") and cross-script look-alikes (Cyrillic "Оwner") **stay allowed by design**.
+- Labels grant no rights; RX1–RX7 are the rights gate.
+- **Accepted:** the label residual is no longer an open item, and no QA test asserts it.
