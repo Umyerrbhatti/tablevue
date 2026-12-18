@@ -806,3 +806,31 @@ Umair approved the push in Idris's session.
 - Phrases ("General Manager", "Co-owner", "Owner (acting)", "المدير العام", "مالك المطعم") and cross-script look-alikes (Cyrillic "Оwner") **stay allowed by design**.
 - Labels grant no rights; RX1–RX7 are the rights gate.
 - **Accepted:** the label residual is no longer an open item, and no QA test asserts it.
+
+### Idris workspace/idris-staff-lifecycle-0007as @ 609c573 (on main 251ab05), 18 Dec 14:50 UTC: **PASS**, with one Low
+
+| Run | 17:30 Riyadh (real) | 01:52 Riyadh (faketime) |
+|---|---|---|
+| run_qa on the chain alone (before SL) | 220/0 | 220/0 |
+| run_qa with drafts (before SL) | 297/0 | 297/0 |
+| run_all from the repo root | **1349 PASS, exit 0** | same |
+| run_qa on the chain alone with SL1–SL9 | **230/0** | (not repeated) |
+| run_qa with drafts with SL1–SL9 | **307/0** | (not repeated) |
+
+SL1–SL9 run only where `deactivate_staff` exists; on main 251ab05 they skip, giving 220/0.
+
+| Check | Rule | Result |
+|---|---|---|
+| SL1 | a host cannot SELECT a colleague's `phone_e164` (42501) | PASS |
+| SL2 | a host cannot `reveal_staff_contact` for a colleague (P0002) | PASS |
+| SL3 | a non-owner staff.assign holder cannot deactivate a manager (42501) | PASS |
+| SL4 | deactivation cuts access in the same session: 33 → 0 reservations; `has_role` false | PASS |
+| SL5 | a host who sets `tv.owner_change` client-side still cannot make themselves owner | PASS (42501, blocked by the missing UPDATE privilege) |
+| SL6a/b | two-step hand-over: a non-nominee cannot accept; the nominee accepts, becomes owner, and the nominator is demoted | PASS |
+| SL7 | the last active owner cannot be deactivated, even by service_role (`last_owner`) | PASS |
+| SL8 | an owner reveal returns the number; the audit row carries no phone or email | PASS |
+| SL9 | an overdue staff notice blocks even the owner, but `accept_staff_notice` restores access, so there is no lockout (run inside a rolled-back block) | PASS |
+
+**Low (hardening, Idris).** `app.staff_profiles_guard` allows an `org_role` change whenever `current_setting('tv.owner_change')='on'`, and any client can set that GUC. Today this is harmless, because clients have no UPDATE on `staff_profiles` and no SECURITY DEFINER RPC writes `org_role` from input. But a future grant or RPC would silently reopen owner self-promotion. Suggestion: additionally require `current_user` to be the definer (migration owner) or `app.is_service()` inside the guard.
+
+Two harness errors in SL5 and SL9 were found and fixed during this gate (a syntax error in the SL5 query, and an exact-match on the "ok" return text in SL9); both are now asserted correctly. **Verdict:** QA PASS; the merge is Umair's call.

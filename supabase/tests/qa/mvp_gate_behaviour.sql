@@ -504,6 +504,65 @@ begin
 exception when others then raise notice 'RX0 FAIL harness: % %', sqlstate, sqlerrm;
 end $$;
 
+-- ---------- SL · staff lifecycle (0007as): privacy, deactivation, hand-over, last owner, notice gate. Skipped on trees without it. ----------
+reset role;
+do $$ declare x text; y text; n int; r0a uuid := '20000000-0000-0000-0000-00000000000a';
+begin
+  if to_regprocedure('public.deactivate_staff(uuid)') is null then raise notice 'SL1 SKIP pre-0007as tree'; return; end if;
+  update staff_profiles set phone_e164='+966500001234', phone_purpose='shift_contact' where id='30000000-0000-0000-0000-000000000004';
+  -- SL1 colleagues' phone is closed to client SELECT
+  x := qa.as_u('a3', $q$select phone_e164 from staff_profiles where id='30000000-0000-0000-0000-000000000004'$q$);
+  raise notice 'SL1 % a host cannot SELECT a colleague phone column: %', case when x like 'ERR 42501%' then 'PASS' else 'FAIL' end, x;
+  -- SL2 host cannot reveal a colleague's contact
+  x := qa.as_u('a3', $q$select coalesce(phone_e164,'') from public.reveal_staff_contact('30000000-0000-0000-0000-000000000004','shift_contact')$q$);
+  raise notice 'SL2 % a host cannot reveal a colleague contact: %', case when x like 'ERR%' then 'PASS' else 'FAIL' end, x;
+  -- SL5 client-set owner_change GUC does not unlock org_role
+  x := qa.as_u('a3', $q$with c as (select set_config('tv.owner_change','on',true) v) update staff_profiles set org_role='owner' where id='30000000-0000-0000-0000-000000000003' and exists (select 1 from c where v='on') returning org_role$q$);
+  select org_role into y from staff_profiles where id='30000000-0000-0000-0000-000000000003';
+  raise notice 'SL5 % setting tv.owner_change client-side cannot make a host owner: % (role now %)', case when y<>'owner' and x like 'ERR%' then 'PASS' else 'FAIL' end, x, y;
+  -- SL3 a staff.assign holder cannot deactivate a manager
+  x := qa.as_u('a5', $q$select public.deactivate_staff('30000000-0000-0000-0000-000000000006')::text$q$);
+  raise notice 'SL3 % a non-owner staff.assign holder cannot deactivate a manager: %', case when x like 'ERR 42501%' then 'PASS' else 'FAIL' end, x;
+  -- SL8 owner reveal is audited without values
+  x := qa.as_u('a1', $q$select phone_e164 from public.reveal_staff_contact('30000000-0000-0000-0000-000000000004','account_admin')$q$);
+  select count(*) into n from audit_log where table_name='staff_profiles' and changes->>'event'='staff_contact_revealed'
+     and changes::text !~ '966500001234|@';
+  select count(*) + n*0 into n from audit_log where table_name='staff_profiles' and changes->>'event'='staff_contact_revealed' and changes::text !~ '966500001234|@';
+  raise notice 'SL8 % owner reveal returns the number and the audit row carries no phone or email: reveal %, clean audit rows %', case when x='+966500001234' and n>=1 and not exists (select 1 from audit_log where changes::text ~ '966500001234') then 'PASS' else 'FAIL' end, x, n;
+  -- SL4 deactivation cuts access at once (same session/JWT)
+  y := qa.as_u('a3', $q$select count(*)::text from reservations where restaurant_id='20000000-0000-0000-0000-00000000000a'$q$);
+  x := qa.as_u('a1', $q$select public.deactivate_staff('30000000-0000-0000-0000-000000000003')::text$q$);
+  x := x || ' / after: ' || qa.as_u('a3', $q$select count(*)::text from reservations where restaurant_id='20000000-0000-0000-0000-00000000000a'$q$)
+         || ' / has_role host: ' || qa.as_u('a3', $q$select app.has_role('20000000-0000-0000-0000-00000000000a','host')::text$q$);
+  raise notice 'SL4 % a deactivated host sees nothing immediately (before % rows): %', case when x ~ 'after: 0 / has_role host: false' and y::int > 0 then 'PASS' else 'FAIL' end, y, x;
+  -- SL9 notice overdue locks the owner out, but accepting the notice restores access (no lockout). Rolled back.
+  begin
+    update legal_gates set approved_at=now(), approved_by='qa' where gate='staff_privacy_notice_wording';
+    insert into staff_notice_versions (version, body_en, body_ar, published_at) values ('staff_notice.qa_v1','EN','AR', now()-interval '8 days');
+    update staff_profiles set created_at = now()-interval '30 days' where id='30000000-0000-0000-0000-000000000001';
+    x := qa.as_u('a1', $q$select app.has_role('20000000-0000-0000-0000-00000000000a','host')::text$q$);
+    y := qa.as_u('a1', $q$select public.accept_staff_notice('staff_notice.qa_v1','ar')::text$q$);
+    y := y || ' / after accept: ' || qa.as_u('a1', $q$select app.has_role('20000000-0000-0000-0000-00000000000a','host')::text$q$);
+    raise exception 'qa_rollback' using detail = x || '|' || y;
+  exception when raise_exception then
+    get stacked diagnostics x = pg_exception_detail;
+    raise notice 'SL9 % overdue notice blocks the owner, and accept_staff_notice restores access (no lockout): %', case when x ~ '^false\|(ok)? / after accept: true$' then 'PASS' else 'FAIL' end, x;
+  end;
+  -- SL6 two-step hand-over: only the nominee can accept
+  y := qa.as_u('a1', $q$select public.nominate_owner('30000000-0000-0000-0000-000000000006', true)::text$q$);
+  x := qa.as_u('a7', format('select public.accept_owner_nomination(%L)::text', y));
+  raise notice 'SL6a % someone other than the nominee cannot accept: %', case when x like 'ERR%' then 'PASS' else 'FAIL' end, x;
+  x := qa.as_u('a6', format('select public.accept_owner_nomination(%L)::text', y));
+  select string_agg(display_name||'='||org_role, ',' order by display_name) into y from staff_profiles where id in ('30000000-0000-0000-0000-000000000001','30000000-0000-0000-0000-000000000006');
+  raise notice 'SL6b % the nominee accepts: new owner, nominator demoted: % (%)', case when y='Manager M1=owner,Owner=member' then 'PASS' else 'FAIL' end, x, y;
+  -- SL7 last owner cannot be removed, even by the service role
+  set local role service_role;
+  begin update staff_profiles set is_active=false where id='30000000-0000-0000-0000-000000000006'; x := 'deactivated'; exception when others then x := sqlstate||' '||sqlerrm; end;
+  reset role;
+  raise notice 'SL7 % the last active owner cannot be deactivated, even by service_role: %', case when x like '42501 last_owner%' then 'PASS' else 'FAIL' end, x;
+exception when others then raise notice 'SL0 FAIL harness: % %', sqlstate, sqlerrm;
+end $$;
+
 -- ---------- CI · check-in: covered by tests/qa/0007_partial_arrivals_behaviour.sql and 0007_concurrency.sh ----------
 reset role;
 drop table if exists qa_mv; drop table if exists qa_mr; drop table if exists qa_cs;
