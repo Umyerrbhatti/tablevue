@@ -40,6 +40,10 @@ const RESTRICTED = ['contact.reveal_full', 'health.read_slip_records', 'health.d
   ok('5 empty save: name and "tick at least one" in EN + AR, focus on name', /Enter a role name/.test(e1.n) && /أدخل اسم الدور/.test(e1.n) && /at least one/.test(e1.pm) && /صلاحية واحدة/.test(e1.pm) && e1.f === 'rf-name', JSON.stringify(e1));
   const vv = await p.evaluate(() => { const f = window.__T.roleValidate, H = [{ role_key: 'host', is_system: true }]; return { res: f({ name: 'Manager', perms: ['staff.view'] }, H).errors.name, ar: f({ name: 'قائد', perms: ['staff.view'] }, H).errors.name, dup: f({ name: 'host', perms: ['staff.view'] }, H).errors.name, restr: f({ name: 'X lead', perms: ['staff.view', 'roles.manage'] }, H).errors.perms, unk: f({ name: 'X lead', perms: ['nope', 'staff.view'] }, H).perms }; });
   ok('5 reserved names, Arabic-only names (no valid key), restricted keys refused; unknown keys dropped', vv.res === 'reserved_role_label' && vv.ar === 'key_invalid' && vv.dup === 'reserved_role_label' && vv.restr === 'restricted_permission' && vv.unk.join() === 'staff.view', JSON.stringify(vv));
+  const ex = await p.evaluate(() => { const f = window.__T.roleValidate, H = [{ role_key: 'host', is_system: true }], e = n => f({ name: n, perms: ['staff.view'] }, H).errors.name || 'ok';
+    return { gm: e('General Manager'), co: e('Co-owner'), hostess: e('Hostess'), admins: e('Admin team'), mgr: e('  MANAGER '), owner: e('Owner'), plat: e('platform') }; });
+  ok('5 exact matching only (Umair, Option 1): "General Manager", "Co-owner", "Hostess", "Admin team" allowed; exact owner/manager/host/admin/platform refused (any case/spacing)',
+    ex.gm === 'ok' && ex.co === 'ok' && ex.hostess === 'ok' && ex.admins === 'ok' && ex.mgr === 'reserved_role_label' && ex.owner === 'reserved_role_label' && ex.plat === 'reserved_role_label', JSON.stringify(ex));
   // create
   await p.fill('#rf-name', 'Floor lead'); for (const k of ['floor-manage_tables', 'floor-undo_others_seat', 'staff-view']) await p.check('#rf-p-' + k);
   await p.click('#rf-save'); await p.waitForTimeout(50);
