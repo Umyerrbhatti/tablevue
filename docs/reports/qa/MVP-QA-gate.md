@@ -834,3 +834,10 @@ SL1–SL9 run only where `deactivate_staff` exists; on main 251ab05 they skip, g
 **Low (hardening, Idris).** `app.staff_profiles_guard` allows an `org_role` change whenever `current_setting('tv.owner_change')='on'`, and any client can set that GUC. Today this is harmless, because clients have no UPDATE on `staff_profiles` and no SECURITY DEFINER RPC writes `org_role` from input. But a future grant or RPC would silently reopen owner self-promotion. Suggestion: additionally require `current_user` to be the definer (migration owner) or `app.is_service()` inside the guard.
 
 Two harness errors in SL5 and SL9 were found and fixed during this gate (a syntax error in the SL5 query, and an exact-match on the "ok" return text in SL9); both are now asserted correctly. **Verdict:** QA PASS; the merge is Umair's call.
+
+## main moved forward: 251ab05 → 609c573 (Umair's typed approval, done by Idris)
+
+- Verified on origin: `main = 609c573`, a fast-forward from 251ab05.
+- **This is the same commit QA-gated PASS above:** run_qa 230/0 on the chain and 307/0 with drafts, run_all 1349.
+- New base for every future gate.
+- **Low (owner_change guard): a fix is local** at Idris (SECURITY INVOKER guard; ST32b/ST32d). It is pending Umair's push, and will be gated when it is on origin.
