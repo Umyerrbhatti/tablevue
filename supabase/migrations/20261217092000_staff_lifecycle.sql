@@ -184,8 +184,12 @@ $$;
 -- ---------------------------------------------------------------------------
 -- 3. Invariants on staff_profiles (cover every writer, service included)
 -- ---------------------------------------------------------------------------
+-- SECURITY INVOKER on purpose: current_user is then the role that issued the UPDATE (the table owner
+-- inside our SECURITY DEFINER RPCs; 'authenticated'/'anon' for a direct client write).
+-- Rami (18 Dec, Low): the tv.owner_change flag alone is not trusted, since a client could set it; a
+-- client role is refused even with the flag, so a future grant or RPC cannot reopen self-promotion.
 create or replace function app.staff_profiles_guard() returns trigger
-language plpgsql security definer set search_path = '' as $$
+language plpgsql security invoker set search_path = '' as $$
 begin
   if tg_op = 'UPDATE' then
     if (new.id, new.org_id) is distinct from (old.id, old.org_id) then
@@ -193,7 +197,8 @@ begin
     end if;
     -- Owner status changes only through the hand-over RPCs or the service emergency path.
     if new.org_role is distinct from old.org_role
-       and coalesce(current_setting('tv.owner_change', true), '') <> 'on' then
+       and (coalesce(current_setting('tv.owner_change', true), '') <> 'on'
+            or current_user::text in ('authenticated', 'anon')) then
       raise exception 'owner_change_via_handover_only' using errcode = '42501';
     end if;
   end if;

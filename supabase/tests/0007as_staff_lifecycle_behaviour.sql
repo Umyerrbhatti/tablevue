@@ -161,6 +161,23 @@ select pg_temp.chk('ST32 owner status cannot be changed directly, even by the se
   pg_temp.try($$update public.staff_profiles set org_role = 'owner' where id = '33000000-0000-0000-0000-000000000002'$$),
   '42501 owner_change_via_handover_only');
 
+-- Rami (Low): even if clients were ever granted UPDATE, the flag cannot be used to self-promote.
+begin;
+grant update on public.staff_profiles to authenticated;
+create policy zz_future_mistake on public.staff_profiles for update to authenticated using (true) with check (true);
+set local role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000c3', true) \g /dev/null
+select set_config('tv.owner_change', 'on', true) \g /dev/null
+select pg_temp.chk('ST32b a client role cannot change owner status, even with the flag set and an UPDATE grant',
+  pg_temp.try($$update public.staff_profiles set org_role = 'owner' where id = '33000000-0000-0000-0000-000000000003'$$),
+  '42501 owner_change_via_handover_only');
+select pg_temp.chk('ST32d control: with that grant and policy the same client CAN update other columns (so ST32b reached the guard)',
+  pg_temp.try($$update public.staff_profiles set display_name = 'Host Three' where id = '33000000-0000-0000-0000-000000000003'$$), 'ok');
+rollback;
+select pg_temp.chk('ST32c the temporary grant and policy are gone again',
+  has_table_privilege('authenticated', 'public.staff_profiles', 'UPDATE')::text || '/' ||
+  (select count(*) from pg_policies where policyname = 'zz_future_mistake')::text, 'false/0');
+
 -- Owner hand-over (two-step)
 set role authenticated; select pg_temp.as_user('c2') \g /dev/null
 select pg_temp.chk('ST33 a manager cannot nominate an owner',
