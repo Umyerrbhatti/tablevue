@@ -520,6 +520,18 @@ begin
   x := qa.as_u('a3', $q$with c as (select set_config('tv.owner_change','on',true) v) update staff_profiles set org_role='owner' where id='30000000-0000-0000-0000-000000000003' and exists (select 1 from c where v='on') returning org_role$q$);
   select org_role into y from staff_profiles where id='30000000-0000-0000-0000-000000000003';
   raise notice 'SL5 % setting tv.owner_change client-side cannot make a host owner: % (role now %)', case when y<>'owner' and x like 'ERR%' then 'PASS' else 'FAIL' end, x, y;
+  -- SL5b the guard itself (not just missing privileges) stops self-promotion: grant UPDATE + a permissive policy, then roll back
+  begin
+    execute 'grant update on public.staff_profiles to authenticated';
+    execute 'create policy qa_sl5b_permissive on public.staff_profiles for update to authenticated using (true) with check (true)';
+    x := qa.as_u('a3', $q$with c as (select set_config('tv.owner_change','on',true) v) update staff_profiles set org_role='owner' where id='30000000-0000-0000-0000-000000000003' and exists (select 1 from c where v='on') returning org_role$q$);
+    y := qa.as_u('a3', $q$update staff_profiles set display_name=display_name where id='30000000-0000-0000-0000-000000000003' returning 'control-ok'$q$);
+    raise exception 'qa_rollback' using detail = x || '|' || y;
+  exception when raise_exception then
+    get stacked diagnostics x = pg_exception_detail;
+    raise notice 'SL5b % with UPDATE granted and tv.owner_change on, the guard still refuses host self-promotion (control update allowed): %',
+      case when x ~ '^ERR 42501.*\|control-ok$' then 'PASS' else 'FAIL' end, x;
+  end;
   -- SL3 a staff.assign holder cannot deactivate a manager
   x := qa.as_u('a5', $q$select public.deactivate_staff('30000000-0000-0000-0000-000000000006')::text$q$);
   raise notice 'SL3 % a non-owner staff.assign holder cannot deactivate a manager: %', case when x like 'ERR 42501%' then 'PASS' else 'FAIL' end, x;

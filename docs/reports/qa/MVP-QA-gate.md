@@ -841,3 +841,22 @@ Two harness errors in SL5 and SL9 were found and fixed during this gate (a synta
 - **This is the same commit QA-gated PASS above:** run_qa 230/0 on the chain and 307/0 with drafts, run_all 1349.
 - New base for every future gate.
 - **Low (owner_change guard): a fix is local** at Idris (SECURITY INVOKER guard; ST32b/ST32d). It is pending Umair's push, and will be gated when it is on origin.
+
+### Idris workspace/idris-staff-lifecycle-0007as @ bb23457 (SECURITY INVOKER owner-change guard; on main 609c573), 19 Dec 10:10 UTC: **PASS**
+
+| Run | 12:53 Riyadh (real) | 01:52 Riyadh (faketime) |
+|---|---|---|
+| run_qa on the chain alone | **231/0** | **231/0** |
+| run_qa with drafts | **308/0** | **308/0** |
+| run_all from the repo root | **1363 PASS, exit 0** | same |
+
+**New SL5b (real guard test).**
+
+- Inside a rolled-back block: `GRANT UPDATE` on `staff_profiles` to authenticated, plus a permissive UPDATE policy.
+- Host a3 sets `tv.owner_change='on'` and updates their own `org_role` to `'owner'`.
+- On **609c573 (the old guard): FAIL**. The host became **owner**, which proves the Low was a real latent self-promotion path.
+- On **bb23457: PASS**. The guard refuses with 42501, while the control update of `display_name` is allowed.
+
+The Low is closed.
+
+**Process note.** bb23457 edits the 0007as migration file already on main instead of adding a new migration. Idris states that no database has applied 0007as yet, so this is acceptable now. **Any change after the first apply must be a new migration;** worth pinning in the release checklist.
