@@ -860,3 +860,9 @@ Two harness errors in SL5 and SL9 were found and fixed during this gate (a synta
 The Low is closed.
 
 **Process note.** bb23457 edits the 0007as migration file already on main instead of adding a new migration. Idris states that no database has applied 0007as yet, so this is acceptable now. **Any change after the first apply must be a new migration;** worth pinning in the release checklist.
+
+## main moved forward: 609c573 → bb23457 (Umair's typed approval, done by Idris)
+
+- Verified on origin: `main = bb23457`, a fast-forward.
+- **This is the same commit QA-gated PASS above:** run_qa 231/0 on the chain and 308/0 with drafts, run_all 1363.
+- New base for every future gate.
